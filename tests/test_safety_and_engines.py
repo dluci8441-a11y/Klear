@@ -5767,8 +5767,8 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
 
     ci_yml = (ROOT_DIR / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     rel_yml = (ROOT_DIR / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    assert "pytest -q" in ci_yml and "macos-14" in ci_yml
-    assert "macos-14" in rel_yml and "macos-15-intel" in rel_yml and "SHA256SUMS.txt" in rel_yml
+    assert "pytest -q" in ci_yml and "runs-on: macos-15" in ci_yml
+    assert "os: macos-15\n" in rel_yml and "os: macos-15-intel" in rel_yml and "contents: write" in rel_yml and "SHA256SUMS.txt" in rel_yml
 
     # 3. Repo-wide zero-leak cleanliness gate across all source, scripts, docs, and workflows
     forbidden = (
