@@ -126,8 +126,10 @@ window.KlearAPI = {
   async openFdaSettings() {
     if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.open_fda_settings === "function") {
       try {
-        await window.pywebview.api.open_fda_settings();
-        return { success: true };
+        const opened = await window.pywebview.api.open_fda_settings();
+        if (opened) {
+          return { success: true };
+        }
       } catch (_err) {
         // Fall through to HTTP endpoint fallback
       }

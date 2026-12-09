@@ -5736,8 +5736,22 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
     assert "README.zh-CN.md" in en_src and "README.md" in zh_src
     assert "com.apple.quarantine" in en_src and "com.apple.quarantine" in zh_src
     assert "Full Disk Access" in en_src and "完全磁盘访问权限" in zh_src
-    assert "docs/screenshots/" not in re.sub(r"<!--.*?-->", "", en_src, flags=re.S)
-    assert "docs/screenshots/" not in re.sub(r"<!--.*?-->", "", zh_src, flags=re.S)
+
+    version_file = ROOT_DIR / "VERSION"
+    assert version_file.is_file()
+    expected_version = version_file.read_text(encoding="utf-8").strip().lstrip("v")
+    assert expected_version == "1.0.1"
+
+    en_clean = re.sub(r"<!--.*?-->", "", en_src, flags=re.S)
+    zh_clean = re.sub(r"<!--.*?-->", "", zh_src, flags=re.S)
+    for shot in (
+        "docs/screenshots/overview-dark.png",
+        "docs/screenshots/space-lens-dark.png",
+        "docs/screenshots/cleanup-light.png",
+    ):
+        assert shot in en_clean, f"Missing screenshot ref in README.md: {shot}"
+        assert shot in zh_clean, f"Missing screenshot ref in README.zh-CN.md: {shot}"
+        assert (ROOT_DIR / shot).is_file(), f"Missing screenshot file: {shot}"
 
     # Verify every local image reference in both READMEs exists on disk
     for md_name, md_text in (("README.md", en_src), ("README.zh-CN.md", zh_src)):
@@ -5748,7 +5762,7 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
                 continue
             assert (ROOT_DIR / rel_url).is_file(), f"Broken local image in {md_name}: {rel_url}"
 
-    # 2. Repo hygiene, PyObjC explicit deps, DMG script & GitHub workflows
+    # 2. Repo hygiene, PyObjC explicit deps, DMG script & GitHub workflows (Node 24 ready)
     assert (ROOT_DIR / "data" / ".gitkeep").is_file()
     gitignore_src = (ROOT_DIR / ".gitignore").read_text(encoding="utf-8")
     for pattern in ("data/*", "!data/.gitkeep", "*.dmg", "wkwebview_probe.json", "assets_preview.png"):
@@ -5762,13 +5776,25 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
     assert dmg_script.is_file() and os.access(dmg_script, os.X_OK)
     dmg_src = dmg_script.read_text(encoding="utf-8")
     assert "hdiutil create" in dmg_src and "codesign --verify --deep --strict" in dmg_src
+    assert 'du -h "$DMG_PATH"' in dmg_src
     build_sh = (ROOT_DIR / "build_app.sh").read_text(encoding="utf-8")
-    assert "--dmg" in build_sh and "build_dmg.sh" in build_sh
+    assert "--dmg" in build_sh and "build_dmg.sh" in build_sh and "VERSION" in build_sh
 
     ci_yml = (ROOT_DIR / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     rel_yml = (ROOT_DIR / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "pytest -q" in ci_yml and "runs-on: macos-15" in ci_yml
+    assert "actions/checkout@v6" in ci_yml and "actions/setup-python@v6" in ci_yml
+    assert "actions/setup-node@v6" in ci_yml and 'node-version: "24"' in ci_yml
     assert "os: macos-15\n" in rel_yml and "os: macos-15-intel" in rel_yml and "contents: write" in rel_yml and "SHA256SUMS.txt" in rel_yml
+    for action_ref in (
+        "actions/checkout@v6",
+        "actions/setup-python@v6",
+        "actions/setup-node@v6",
+        "actions/upload-artifact@v6",
+        "actions/download-artifact@v7",
+        "softprops/action-gh-release@v3",
+    ):
+        assert action_ref in rel_yml
 
     # 3. Repo-wide zero-leak cleanliness gate across all source, scripts, docs, and workflows
     forbidden = (
@@ -5796,6 +5822,7 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
         "SECURITY.md",
         "CONTRIBUTING.md",
         "LICENSE",
+        "VERSION",
         "requirements.txt",
         "requirements-desktop.txt",
         ".gitignore",
@@ -5817,6 +5844,185 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
             if tok in low:
                 hits.append(f"{fp.relative_to(ROOT_DIR)}:{tok}")
     assert hits == [], f"Found privacy/brand leak(s): {hits}"
+
+
+def test_v101_hardening_and_regressions(tmp_path: Path, monkeypatch) -> None:
+    """Verify v1.0.1 P0/P1 regressions: global Klear self-lock, Warp terminal non-collision,
+    spaced proxy argv parsing, MAS Telegram/Slack/DingTalk chat locks, exclusions mtime cache,
+    NEED_FDA trash entry distinction, and single VERSION propagation.
+    """
+    from fastapi.testclient import TestClient
+    from backend.app import create_app
+    from backend.network_doctor import NetworkDoctor
+    from backend.scanner_chat import ChatAppScanner
+
+    home = tmp_path / "home"
+    data = tmp_path / "data"
+    apps_dir = home / "Applications"
+    home.mkdir(parents=True)
+    data.mkdir(parents=True)
+    apps_dir.mkdir(parents=True)
+
+    storage = StorageManager(data_dir=data)
+    guard = SafetyGuard(home_dir=home, storage=storage, app_dirs=[apps_dir])
+
+    # 1. Global Klear self-lock across ALL scopes, without blocking unrelated files/apps
+    klear_app = apps_dir / "Klear.app"
+    (klear_app / "Contents").mkdir(parents=True)
+    klear_sup = home / "Library" / "Application Support" / "Klear"
+    klear_cache = home / "Library" / "Caches" / "Klear"
+    klear_plist = home / "Library" / "Preferences" / "com.klear.app.plist"
+    klear_sup.mkdir(parents=True)
+    klear_cache.mkdir(parents=True)
+    klear_plist.parent.mkdir(parents=True, exist_ok=True)
+    klear_plist.write_bytes(b"bplist00")
+    receipt_json = data / "cleanup_history.json"
+
+    for scope in ("manual_space", "manual_duplicate", "leftover_cleanup", "auto_cleanup", "app_uninstall"):
+        for protected_p in (klear_app, klear_sup, klear_cache, klear_plist, receipt_json):
+            chk = guard.validate_for_scan(str(protected_p), scope=scope)
+            assert chk.allowed is False, f"Expected Klear self path blocked for {scope}: {protected_p}"
+
+    user_note = home / "Downloads" / "klear-notes.txt"
+    user_note.parent.mkdir(parents=True, exist_ok=True)
+    user_note.write_text("ok", encoding="utf-8")
+    unrelated_app = apps_dir / "KlearView.app"
+    (unrelated_app / "Contents").mkdir(parents=True)
+    assert guard.validate_for_scan(str(user_note), scope="manual_space").allowed is True
+    assert guard.validate_for_scan(str(unrelated_app), scope="app_uninstall").allowed is True
+
+    # 2. Warp terminal must NOT be tagged or quit-locked as Cloudflare WARP
+    doc = NetworkDoctor(home_dir=home)
+    fake_rows = {
+        3000: {"pid": 1001, "process": "stable", "port": 3000, "address": "127.0.0.1:3000", "protocol": "TCP", "bind_scope": "仅本机"},
+        9091: {"pid": 1002, "process": "warp-svc", "port": 9091, "address": "127.0.0.1:9091", "protocol": "TCP", "bind_scope": "仅本机"},
+    }
+
+    class _FakeProc:
+        def __init__(self, exe_path: str) -> None:
+            self._exe = exe_path
+
+        def exe(self) -> str:
+            return self._exe
+
+    def _fake_psutil_proc(pid: int) -> _FakeProc:
+        if pid == 1001:
+            return _FakeProc("/Applications/Warp.app/Contents/MacOS/stable")
+        return _FakeProc("/Library/Application Support/Cloudflare/warp-svc")
+
+    monkeypatch.setattr("backend.network_doctor.psutil.Process", _fake_psutil_proc)
+    monkeypatch.setattr(
+        guard,
+        "_read_app_plist_meta",
+        lambda b: {"bundle_id": "dev.warp.Warp-Stable", "name": "Warp", "executable": "stable"}
+        if "Warp.app" in b
+        else {"bundle_id": "", "name": "", "executable": ""},
+    )
+    enriched = doc.enrich_listening_ports(fake_rows, guard=guard)
+    by_pid = {r["pid"]: r for r in enriched}
+    assert by_pid[1001]["proxy_tag"] is None
+    assert by_pid[1001]["is_protected"] is False
+    assert by_pid[1002]["proxy_tag"] == "Cloudflare WARP"
+    assert by_pid[1002]["is_protected"] is True
+
+    # 3. Spaced proxy argv parsing (-f, --config=, spaced .app and Application Support dir)
+    bundles, cfgs = SafetyGuard._parse_proxy_cmdline_args(
+        [
+            "/Applications/Clash Verge.app/Contents/MacOS/clash-verge-service",
+            "-f",
+            str(home / "Library" / "Application Support" / "Clash Verge" / "config.yaml"),
+            "--config=" + str(home / ".config" / "mihomo-custom" / "cfg.yaml"),
+        ],
+        exe_path="/Applications/Mihomo Party.app/Contents/MacOS/mihomo",
+    )
+    assert "/Applications/Mihomo Party.app" in bundles
+    assert "/Applications/Clash Verge.app" in bundles
+    assert any("Application Support/Clash Verge/config.yaml" in c for c in cfgs)
+    assert any(".config/mihomo-custom/cfg.yaml" in c for c in cfgs)
+
+    # 4. MAS Telegram appstore/account-* scan + DB lock, Slack container lock, DingTalk account lock, multi-root partial FDA
+    tg_group = home / "Library" / "Group Containers" / "6N38VWS5BX.ru.keepcoder.Telegram"
+    tg_media_dir = tg_group / "appstore" / "account-123" / "postbox" / "media"
+    tg_db_dir = tg_group / "appstore" / "account-123" / "postbox" / "db"
+    tg_media_dir.mkdir(parents=True)
+    tg_db_dir.mkdir(parents=True)
+    old_tg_file = tg_media_dir / "old_clip.mp4"
+    old_tg_file.write_bytes(b"x" * (1200 * 1024))
+    old_ts = time.time() - (35 * 86400)
+    os.utime(old_tg_file, (old_ts, old_ts))
+
+    slack_c = home / "Library" / "Containers" / "com.tinyspeck.slackmacgap"
+    slack_cache = slack_c / "Data" / "Library" / "Application Support" / "Slack" / "Cache" / "blob"
+    slack_prefs = slack_c / "Data" / "Library" / "Preferences"
+    slack_cache.parent.mkdir(parents=True)
+    slack_cache.write_bytes(b"c" * 2048)
+    slack_prefs.mkdir(parents=True)
+    ding_acc = home / "Library" / "Application Support" / "DingTalkMac" / "Documents" / "user_123"
+    ding_acc.mkdir(parents=True)
+
+    assert guard.validate_for_scan(str(tg_db_dir), scope="chat_cleanup").allowed is False
+    assert guard.validate_for_scan(str(old_tg_file), scope="chat_cleanup").allowed is True
+    assert guard.validate_for_scan(str(slack_prefs), scope="manual_space").allowed is False
+    assert guard.validate_for_scan(str(slack_cache.parent), scope="chat_cleanup").allowed is True
+    assert guard.validate_for_scan(str(ding_acc), scope="manual_space").allowed is False
+
+    # Multi-root Slack: blocked container root must NOT block readable Application Support/Slack
+    slack_sup_cache = home / "Library" / "Application Support" / "Slack" / "Cache"
+    slack_sup_cache.mkdir(parents=True)
+    (slack_sup_cache / "data_0").write_bytes(b"z" * 4096)
+
+    def _fake_du(path_obj: Path, cancel_event=None, timeout=3.0):
+        rp = str(path_obj)
+        if "com.tinyspeck.slackmacgap" in rp:
+            return 0, True, False
+        return 4096, False, False
+
+    monkeypatch.setattr("backend.scanner_chat._fast_dir_size_bytes", _fake_du)
+    chat_scanner = ChatAppScanner(guard=guard)
+    chat_res = chat_scanner.scan_chat_apps()
+    by_app = {a.app_id: a for a in chat_res.apps}
+    assert "telegram" in by_app and any(i.path == os.path.realpath(old_tg_file) for i in by_app["telegram"].items)
+    assert "slack" in by_app and by_app["slack"].needs_fda is True
+    assert any("Cache" in i.path for i in by_app["slack"].items)
+
+    # 5. Exclusion mtime_ns cache reflects add/remove immediately
+    excl_target = home / "Downloads" / "keep_me"
+    excl_target.mkdir(parents=True, exist_ok=True)
+    assert storage._norm_key(str(excl_target)) not in storage.get_exclusion_norm_paths()
+    storage.add_exclusion(str(excl_target), "test")
+    assert storage._norm_key(str(excl_target)) in storage.get_exclusion_norm_paths()
+    storage.remove_exclusion(str(excl_target))
+    assert storage._norm_key(str(excl_target)) not in storage.get_exclusion_norm_paths()
+
+    # 6. is_valid_trash_entry distinguishes PermissionError vs FileNotFoundError
+    trash_dir = home / ".Trash"
+    trash_dir.mkdir(parents=True)
+    sample_trashed = trash_dir / "gone.txt"
+    ok_missing, msg_missing = guard.is_valid_trash_entry(str(sample_trashed))
+    assert ok_missing is False and not msg_missing.startswith("NEED_FDA:")
+
+    orig_lstat = os.lstat
+    target_real = os.path.realpath(str(sample_trashed))
+
+    def _perm_lstat(path_arg, *args, **kwargs):
+        if str(path_arg) == target_real or str(path_arg).endswith("/gone.txt"):
+            raise PermissionError("Operation not permitted")
+        return orig_lstat(path_arg, *args, **kwargs)
+
+    monkeypatch.setattr("backend.safety_guard.os.lstat", _perm_lstat)
+    ok_fda, msg_fda = guard.is_valid_trash_entry(str(sample_trashed))
+    assert ok_fda is False and msg_fda.startswith("NEED_FDA:")
+
+    # 7. Single VERSION propagation into FastAPI & /api/overview
+    tok = "v101-test-token"
+    app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
+    expected_ver = (ROOT_DIR / "VERSION").read_text(encoding="utf-8").strip().lstrip("v")
+    assert app.version == expected_ver
+    client = TestClient(app)
+    resp = client.get("/api/overview", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
+    assert resp.status_code == 200
+    assert resp.json().get("app_version") == expected_ver
+
 
 
 

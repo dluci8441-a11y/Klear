@@ -800,6 +800,62 @@ class ValidationResult:
 class SafetyGuard:
     """Centralized safety guard enforcing all Klear red lines."""
 
+    _TERMINAL_OR_IDE_APP_STEMS: frozenset[str] = frozenset(
+        {
+            "terminal",
+            "iterm",
+            "iterm2",
+            "warp",
+            "alacritty",
+            "kitty",
+            "wezterm",
+            "hyper",
+            "tabby",
+            "rio",
+            "ghostty",
+            "visual studio code",
+            "code",
+            "cursor",
+            "zed",
+            "windsurf",
+            "pycharm",
+            "intellij idea",
+            "webstorm",
+            "goland",
+            "clion",
+            "antigravity",
+        }
+    )
+    _TERMINAL_OR_IDE_BID_PREFIXES: tuple[str, ...] = (
+        "com.apple.terminal",
+        "com.googlecode.iterm2",
+        "dev.warp.",
+        "org.alacritty",
+        "net.kovidgoyal.kitty",
+        "com.github.wez.wezterm",
+        "com.microsoft.vscode",
+        "com.todesktop.230313mzl4w4u92",
+        "dev.zed.",
+        "com.exafunction.windsurf",
+        "com.jetbrains.",
+    )
+    _SHELL_NAMES: frozenset[str] = frozenset(
+        {
+            "launchd",
+            "zsh",
+            "bash",
+            "sh",
+            "fish",
+            "nu",
+            "tcsh",
+            "csh",
+            "dash",
+            "tmux",
+            "screen",
+            "login",
+        }
+    )
+
     @staticmethod
     def _is_klear_self_id(value: str | None) -> bool:
         v = (value or "").strip().lower()
@@ -839,16 +895,18 @@ class SafetyGuard:
         self._trash_lock = threading.Lock()
         self._dup_lock = threading.Lock()
         self._duplicate_groups_by_mode: dict[str, dict[str, list[set[str]]]] = {}
+        self._duplicate_norm_to_real_by_mode: dict[str, dict[str, str]] = {}
         self._proc_cache_lock = threading.Lock()
         self._proc_cache: list[tuple[int, str, str]] = []
         self._proc_cache_ts: float = 0.0
         self._dynamic_proxy_lock = threading.Lock()
+        self._dynamic_proxy_refresh_lock = threading.Lock()
         self._dynamic_proxy_lock_cache: dict[str, frozenset[str]] = {
             "process_names": frozenset(),
             "bundle_ids": frozenset(),
             "config_dirs": frozenset(),
         }
-        self._dynamic_proxy_lock_ts: float = 0.0
+        self._dynamic_proxy_lock_ts: float = -1e9
         self._ql_lock = threading.Lock()
         self._ql_proc: subprocess.Popen[Any] | None = None
         guard_ref = weakref.ref(self)
@@ -1023,6 +1081,58 @@ class SafetyGuard:
                 return os.path.realpath(str(self.home_dir / parts[0] / parts[1] / parts[2] / parts[3]))
         return None
 
+    @staticmethod
+    def _parse_proxy_cmdline_args(argv: list[str] | None, exe_path: str = "") -> tuple[list[str], list[str]]:
+        """Extract .app bundles and config directory args directly from argv tokens without space splitting."""
+        app_bundles: list[str] = []
+        config_candidates: list[str] = []
+        seen_apps: set[str] = set()
+        seen_cfgs: set[str] = set()
+
+        def _maybe_add_app(raw_str: str) -> None:
+            s = (raw_str or "").strip()
+            if ".app/" in s:
+                cand = s.split(".app/", 1)[0] + ".app"
+            elif s.lower().endswith(".app"):
+                cand = s
+            else:
+                return
+            if cand.startswith("/") and cand not in seen_apps:
+                seen_apps.add(cand)
+                app_bundles.append(cand)
+
+        def _add_cfg(raw_val: str) -> None:
+            val = (raw_val or "").strip()
+            if val and not val.startswith("-") and val not in seen_cfgs:
+                seen_cfgs.add(val)
+                config_candidates.append(val)
+
+        if exe_path:
+            _maybe_add_app(exe_path)
+
+        tokens = [str(t) for t in (argv or []) if t is not None]
+        flag_exact = ("--config", "-d", "-f", "-c", "--home")
+        flag_eq = ("--config=", "--home=", "-d=", "-f=", "-c=")
+        idx = 0
+        while idx < len(tokens):
+            tok = tokens[idx]
+            _maybe_add_app(tok)
+            if tok in flag_exact and idx + 1 < len(tokens):
+                _add_cfg(tokens[idx + 1])
+                idx += 2
+                continue
+            matched_eq = False
+            for pfx in flag_eq:
+                if tok.startswith(pfx):
+                    _add_cfg(tok[len(pfx) :])
+                    matched_eq = True
+                    break
+            if not matched_eq and tok.startswith("-d") and len(tok) > 2 and "/" in tok:
+                _add_cfg(tok[2:])
+            idx += 1
+
+        return app_bundles, config_candidates
+
     def _collect_dynamic_proxy_lock(self) -> dict[str, frozenset[str]]:
         """Zero-sudo live proxy/VPN discovery via scutil --proxy, listening lsof, and active .appex helpers."""
         empty = {
@@ -1038,50 +1148,85 @@ class SafetyGuard:
         bundle_ids: set[str] = set()
         config_dirs: set[str] = set()
 
+        def _is_terminal_or_ide_bundle(app_path: str, bid_low: str = "", stem_low: str = "") -> bool:
+            st = stem_low or Path(app_path).stem.strip().lower()
+            if st in self._TERMINAL_OR_IDE_APP_STEMS:
+                return True
+            if bid_low and any(bid_low == pfx or bid_low.startswith(pfx) for pfx in self._TERMINAL_OR_IDE_BID_PREFIXES):
+                return True
+            return False
+
         def _record_app_bundle(app_path: str) -> None:
             meta = self._read_app_plist_meta(app_path)
-            bid = meta["bundle_id"].strip().lower()
+            bid_raw = meta["bundle_id"].strip()
+            bid = bid_raw.lower()
+            stem_raw = Path(app_path).stem.strip()
+            stem = stem_raw.lower()
+            if _is_terminal_or_ide_bundle(app_path, bid_low=bid, stem_low=stem):
+                return
             if bid and not bid.startswith("com.apple."):
                 bundle_ids.add(bid)
                 for parent_rel in ("Library/Application Support", "Library/Containers"):
-                    cand = os.path.realpath(str(self.home_dir / parent_rel / meta["bundle_id"]))
+                    cand = os.path.realpath(str(self.home_dir / parent_rel / bid_raw))
                     if os.path.isdir(cand):
                         safe_dir = self._extract_safe_proxy_config_dir(cand)
                         if safe_dir:
                             config_dirs.add(safe_dir)
-            stem = Path(app_path).stem.strip().lower()
-            for candidate_name in (stem, meta["name"].strip().lower(), meta["executable"].strip().lower()):
-                if candidate_name and len(candidate_name) >= 2:
-                    proc_names.add(candidate_name)
-                    safe_sup = self._extract_safe_proxy_config_dir(
-                        str(self.home_dir / "Library" / "Application Support" / candidate_name)
-                    )
-                    if safe_sup and os.path.isdir(safe_sup):
-                        config_dirs.add(safe_sup)
+            for raw_name in (stem_raw, meta["name"].strip(), meta["executable"].strip()):
+                cand_low = raw_name.lower()
+                if cand_low and len(cand_low) >= 2 and cand_low not in self._TERMINAL_OR_IDE_APP_STEMS:
+                    proc_names.add(cand_low)
+                    for probe_name in (raw_name, cand_low):
+                        safe_sup = self._extract_safe_proxy_config_dir(
+                            str(self.home_dir / "Library" / "Application Support" / probe_name)
+                        )
+                        if safe_sup and os.path.isdir(safe_sup):
+                            config_dirs.add(safe_sup)
 
         def _inspect_pid_tree(pid: int) -> None:
             try:
                 p = psutil.Process(int(pid))
                 pname = (p.name() or "").strip().lower()
-                if pname and not pname.startswith("com.apple."):
+                if (
+                    pname
+                    and not pname.startswith("com.apple.")
+                    and pname not in self._SHELL_NAMES
+                    and pname not in self._TERMINAL_OR_IDE_APP_STEMS
+                ):
                     proc_names.add(pname)
-                cmdline = " ".join(p.cmdline() or [])
-                for m in re.finditer(r"(/[^\s:]+?\.app)(?=/|$|\s)", cmdline):
-                    _record_app_bundle(m.group(1))
-                for tok in re.findall(r"(?:--config|-d|-c|--home)\s+([^\s]+)", cmdline):
+                try:
+                    p_exe_self = (p.exe() or "").strip()
+                except Exception:
+                    p_exe_self = ""
+                try:
+                    argv_self = p.cmdline() or []
+                except Exception:
+                    argv_self = []
+                app_bundles, cfg_cands = self._parse_proxy_cmdline_args(argv_self, p_exe_self)
+                for app_b in app_bundles:
+                    _record_app_bundle(app_b)
+                for tok in cfg_cands:
                     safe_dir = self._extract_safe_proxy_config_dir(tok)
                     if safe_dir:
                         config_dirs.add(safe_dir)
+
                 parent = p.parent()
                 depth = 0
                 while parent is not None and depth < 4:
                     depth += 1
-                    p_exe = (parent.exe() or "").strip()
+                    try:
+                        p_exe = (parent.exe() or "").strip()
+                    except Exception:
+                        p_exe = ""
                     p_name = (parent.name() or "").strip().lower()
+                    if p_name in self._SHELL_NAMES or p_name in self._TERMINAL_OR_IDE_APP_STEMS:
+                        break
                     if ".app/" in p_exe:
                         app_bundle = p_exe.split(".app/", 1)[0] + ".app"
+                        if _is_terminal_or_ide_bundle(app_bundle):
+                            break
                         _record_app_bundle(app_bundle)
-                    elif p_name and p_name not in ("launchd", "zsh", "bash", "sh") and not p_name.startswith("com.apple."):
+                    elif p_name and not p_name.startswith("com.apple."):
                         proc_names.add(p_name)
                     parent = parent.parent()
             except Exception:
@@ -1173,16 +1318,21 @@ class SafetyGuard:
         }
 
     def _get_dynamic_proxy_lock(self, refresh: bool = False) -> dict[str, frozenset[str]]:
-        """Return cached live proxy/VPN locks (20s TTL)."""
-        now = time.time()
+        """Return cached live proxy/VPN locks (20s monotonic TTL with single-flight refresh)."""
+        now = time.monotonic()
         with self._dynamic_proxy_lock:
             if not refresh and (now - self._dynamic_proxy_lock_ts) < 20.0:
                 return self._dynamic_proxy_lock_cache
-        snapshot = self._collect_dynamic_proxy_lock()
-        with self._dynamic_proxy_lock:
-            self._dynamic_proxy_lock_cache = snapshot
-            self._dynamic_proxy_lock_ts = time.time()
-            return self._dynamic_proxy_lock_cache
+        with self._dynamic_proxy_refresh_lock:
+            now2 = time.monotonic()
+            with self._dynamic_proxy_lock:
+                if not refresh and (now2 - self._dynamic_proxy_lock_ts) < 20.0:
+                    return self._dynamic_proxy_lock_cache
+            snapshot = self._collect_dynamic_proxy_lock()
+            with self._dynamic_proxy_lock:
+                self._dynamic_proxy_lock_cache = snapshot
+                self._dynamic_proxy_lock_ts = time.monotonic()
+                return self._dynamic_proxy_lock_cache
 
     def is_proxy_protected(self, real_path: str, scope: ScanScope | str = "auto_cleanup") -> str | None:
         """Enforce absolute proxy & VPN client configuration protection rules (static + dynamic)."""
@@ -1239,6 +1389,27 @@ class SafetyGuard:
                 if self._is_under(real_path, dyn_dir):
                     is_proxy_path = True
                     break
+            if not is_proxy_path and dyn.get("bundle_ids"):
+                watched_bid_parents = (
+                    "application support",
+                    "preferences",
+                    "caches",
+                    "containers",
+                    "group containers",
+                    "logs",
+                    "saved application state",
+                )
+                if len(parts_lower) >= 3 and parts_lower[0] == "library" and parts_lower[1] in watched_bid_parents:
+                    entry_low = parts_lower[2]
+                    for bid in dyn["bundle_ids"]:
+                        if (
+                            entry_low == bid
+                            or entry_low.startswith(bid + ".")
+                            or entry_low == f"{bid}.plist"
+                            or entry_low == f"{bid}.savedstate"
+                        ):
+                            is_proxy_path = True
+                            break
 
         if not is_proxy_path:
             return None
@@ -2363,6 +2534,36 @@ class SafetyGuard:
             return ValidationResult(False, raw_path, real_path, "仅允许读取受支持应用程序目录内的顶层 .app 图标")
         return ValidationResult(True, raw_path, real_path)
 
+    def is_klear_self_path(self, real_path: str) -> str | None:
+        """Protect Klear's own bundle, runtime data directory, and Library state across all scopes."""
+        data_real = os.path.realpath(self.storage.data_dir)
+        if self._is_under(real_path, data_real):
+            return "Klear 自身运行数据与回执目录受保护，禁止删除"
+
+        for app_root in self.allowed_app_roots:
+            own_bundle = os.path.realpath(os.path.join(app_root, "Klear.app"))
+            if self._is_under(real_path, own_bundle):
+                return "Klear 自身应用本体受保护，禁止删除"
+
+        rel = self._rel_to_home(real_path)
+        if rel:
+            parts_low = [p.lower() for p in Path(rel).parts]
+            if len(parts_low) >= 2 and parts_low[0] == "applications":
+                if parts_low[1] == "klear.app" or self._is_klear_self_id(parts_low[1]):
+                    return "Klear 自身应用本体受保护，禁止删除"
+            if len(parts_low) >= 3 and parts_low[0] == "library" and parts_low[1] in (
+                "application support",
+                "caches",
+                "preferences",
+                "containers",
+                "group containers",
+                "logs",
+                "saved application state",
+            ):
+                if self._is_klear_self_id(parts_low[2]):
+                    return "Klear 自身应用数据与配置受保护，禁止删除"
+        return None
+
     def validate_for_scan(self, raw_path: str, scope: ScanScope = "auto_cleanup") -> ValidationResult:
         """First realpath check before exposing an item in scan results."""
         expanded = os.path.abspath(os.path.expanduser(raw_path))
@@ -2387,6 +2588,10 @@ class SafetyGuard:
         abs_err = self._is_absolute_forbidden(real_path)
         if abs_err:
             return ValidationResult(False, raw_path, real_path, abs_err)
+
+        klear_err = self.is_klear_self_path(real_path)
+        if klear_err:
+            return ValidationResult(False, raw_path, real_path, klear_err)
 
         if _norm_str(real_path) in self.storage.get_exclusion_norm_paths():
             return ValidationResult(False, raw_path, real_path, "已在永久排除列表中")
@@ -2474,14 +2679,20 @@ class SafetyGuard:
     def register_duplicate_groups(self, groups: list[list[str]], mode: str = "exact") -> None:
         """Index latest scanned duplicate groups by normalized realpath per mode to enforce keep-at-least-1."""
         index: dict[str, list[set[str]]] = {}
+        norm_to_real: dict[str, str] = {}
         for grp in groups:
-            norm_map = {normalize_macos_path(p) for p in grp}
+            norm_map: set[str] = set()
+            for p in grp:
+                np = normalize_macos_path(p)
+                norm_map.add(np)
+                norm_to_real.setdefault(np, os.path.realpath(os.path.expanduser(p)))
             if len(norm_map) < 2:
                 continue
             for np in norm_map:
                 index.setdefault(np, []).append(norm_map)
         with self._dup_lock:
             self._duplicate_groups_by_mode[mode] = index
+            self._duplicate_norm_to_real_by_mode[mode] = norm_to_real
 
     def validate_for_thumbnail(self, raw_path: str) -> ValidationResult:
         """Strictly validate a local image path before serving thumbnail preview."""
@@ -2540,6 +2751,8 @@ class SafetyGuard:
                                     yield entry.name
                                 continue
                             e_real = os.path.realpath(entry.path)
+                            if self.is_klear_self_path(e_real):
+                                yield entry.name
                             if self.is_proxy_protected(e_real, scope="manual_space"):
                                 yield entry.name
                             if self.is_browser_state_protected(e_real):
@@ -2569,9 +2782,14 @@ class SafetyGuard:
         trashed_norm_paths: set[str] = set()
 
         explicit_group_index: dict[str, list[set[str]]] = {}
+        explicit_norm_to_real: dict[str, str] = {}
         if scope == "manual_duplicate" and duplicate_groups:
             for grp in duplicate_groups:
-                norm_set = {normalize_macos_path(p) for p in grp}
+                norm_set: set[str] = set()
+                for p in grp:
+                    np = normalize_macos_path(p)
+                    norm_set.add(np)
+                    explicit_norm_to_real.setdefault(np, os.path.realpath(os.path.expanduser(p)))
                 if len(norm_set) >= 2:
                     for np in norm_set:
                         explicit_group_index.setdefault(np, []).append(norm_set)
@@ -2579,6 +2797,9 @@ class SafetyGuard:
         with self._trash_lock:
             with self._dup_lock:
                 registered_indices = [idx_map for idx_map in self._duplicate_groups_by_mode.values()]
+                merged_norm_to_real = dict(explicit_norm_to_real)
+                for n2r in self._duplicate_norm_to_real_by_mode.values():
+                    merged_norm_to_real.update(n2r)
 
             for raw_path in paths:
                 check = self.validate_for_trash(raw_path, scope=scope)
@@ -2605,7 +2826,9 @@ class SafetyGuard:
                         surviving = [
                             m
                             for m in grp_norms
-                            if m != check_norm and m not in trashed_norm_paths and os.path.exists(m)
+                            if m != check_norm
+                            and m not in trashed_norm_paths
+                            and os.path.exists(merged_norm_to_real.get(m, m))
                         ]
                         if len(surviving) == 0:
                             would_delete_last = True
@@ -2671,10 +2894,17 @@ class SafetyGuard:
                             recorded_trash_path = None
 
                     if trash_perm_error and recorded_trash_path is None and self._trash_fn is send2trash and sys.platform == "darwin":
-                        recorded_trash_path = self._probe_finder_trash_path(real_p.name)
+                        probed = self._probe_finder_trash_path(real_p.name)
+                        if probed and orig_dev_ino is not None:
+                            try:
+                                probed_st = os.lstat(probed)
+                                if (probed_st.st_dev, probed_st.st_ino) == orig_dev_ino:
+                                    recorded_trash_path = os.path.realpath(probed)
+                            except OSError:
+                                recorded_trash_path = None
 
-                    restore_avail = bool(recorded_trash_path) if trash_perm_error else True
-                    item_needs_fda = bool(trash_perm_error and not recorded_trash_path)
+                    restore_avail = bool(recorded_trash_path) and not trash_perm_error
+                    item_needs_fda = bool(trash_perm_error and not restore_avail)
 
                     trashed_count += 1
                     reclaimed_bytes += item_size
@@ -2777,7 +3007,11 @@ class SafetyGuard:
         real_trash = os.path.realpath(expanded)
         if not self._is_strictly_under(real_trash, trash_root):
             return False, "仅允许从当前用户废纸篓 (.Trash) 目录内还原文件"
-        if not os.path.exists(real_trash):
+        try:
+            os.lstat(real_trash)
+        except PermissionError:
+            return False, "NEED_FDA:读取废纸篓需要「完全磁盘访问权限」，请前往系统设置授权后重启 Klear"
+        except OSError:
             return False, "文件已不在废纸篓中（可能已被手动清空或此前已还原）"
         return True, real_trash
 

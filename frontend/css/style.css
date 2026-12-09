@@ -924,13 +924,7 @@ html[data-theme="dark"] .topbar-health-badge:hover {
     padding: 14px 16px;
   }
 
-  .content-scroll.is-overview-idle .card.has-open-popover,
-.smart-bento-card.has-open-popover {
-  position: relative;
-  z-index: 60;
-}
-
-.card-header {
+  .content-scroll.is-overview-idle .card-header {
     margin-bottom: 8px;
   }
 

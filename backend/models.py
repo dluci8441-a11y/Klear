@@ -103,6 +103,7 @@ class CleanupScanResponse(BaseModel):
     categories: list[dict[str, Any]]
     items: list[CleanupItem]
     read_only_notices: list[dict[str, Any]] = Field(default_factory=list)
+    needs_fda: bool = False
 
 
 class SpaceChildEntry(BaseModel):

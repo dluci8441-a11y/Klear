@@ -6,7 +6,8 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT_DIR"
 
 APP_BUNDLE="${1:-$ROOT_DIR/dist/Klear.app}"
-RAW_VERSION="${2:-${KLEAR_VERSION:-v1.0.0}}"
+DEFAULT_VER="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo 1.0.1)"
+RAW_VERSION="${2:-${KLEAR_VERSION:-v${DEFAULT_VER#v}}}"
 ARCH="${3:-${KLEAR_ARCH:-$(uname -m)}}"
 
 if [ ! -d "$APP_BUNDLE" ]; then
@@ -44,7 +45,7 @@ hdiutil create \
   -format UDZO \
   "$DMG_PATH" >/dev/null
 
-DMG_SIZE="$(ls -lh "$DMG_PATH" | awk '{print $5}')"
+DMG_SIZE="$(du -h "$DMG_PATH" | awk '{print $1}')"
 DMG_SHA256="$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')"
 printf "%s  %s\n" "$DMG_SHA256" "$DMG_NAME" > "${DMG_PATH}.sha256"
 

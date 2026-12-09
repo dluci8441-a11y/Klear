@@ -944,27 +944,38 @@ class ChatAppScanner:
 
         elif spec.app_id == "telegram" and "telegram_native" in roots_map and roots_map["telegram_native"].is_dir():
             tg_group = roots_map["telegram_native"]
-            try:
-                for entry in os.scandir(tg_group):
-                    _check_cancelled(cancel_event)
-                    if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
-                        continue
-                    if not entry.name.lower().startswith("account-"):
-                        continue
-                    media_dir = Path(entry.path) / "postbox" / "media"
-                    extra_items.extend(
-                        self._scan_old_media_files(
-                            app_id=spec.app_id,
-                            app_name=spec.display_name,
-                            media_dir=media_dir,
-                            kind_label="历史接收媒体",
-                            app_running=is_running,
-                            cancel_event=cancel_event,
-                            time_budget=1.5,
+            tg_acc_bases: list[Path] = [tg_group]
+            for sub_env in ("appstore", "stable", "beta"):
+                cand_env = tg_group / sub_env
+                if cand_env.is_dir() and not cand_env.is_symlink():
+                    tg_acc_bases.append(cand_env)
+            seen_media_dirs: set[str] = set()
+            for acc_base in tg_acc_bases:
+                try:
+                    for entry in os.scandir(acc_base):
+                        _check_cancelled(cancel_event)
+                        if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                            continue
+                        if not entry.name.lower().startswith("account-"):
+                            continue
+                        media_dir = Path(entry.path) / "postbox" / "media"
+                        media_real = os.path.realpath(media_dir)
+                        if media_real in seen_media_dirs:
+                            continue
+                        seen_media_dirs.add(media_real)
+                        extra_items.extend(
+                            self._scan_old_media_files(
+                                app_id=spec.app_id,
+                                app_name=spec.display_name,
+                                media_dir=media_dir,
+                                kind_label="历史接收媒体",
+                                app_running=is_running,
+                                cancel_event=cancel_event,
+                                time_budget=1.5,
+                            )
                         )
-                    )
-            except OSError:
-                pass
+                except OSError:
+                    pass
 
         return extra_items, is_estimated
 
@@ -1016,44 +1027,56 @@ class ChatAppScanner:
             )
 
         total_bytes = 0
-        needs_fda = False
+        fda_blocked_root_keys: set[str] = set()
         is_estimated = False
-        for r_path in existing_roots:
+        for root_key, r_path in roots_map.items():
+            if not r_path.exists():
+                continue
             sz, fda_hit, est_hit = _fast_dir_size_bytes(r_path, cancel_event=cancel_event, timeout=3.0)
             total_bytes += sz
-            needs_fda = needs_fda or fda_hit
+            if fda_hit:
+                fda_blocked_root_keys.add(root_key)
             is_estimated = is_estimated or est_hit
+        needs_fda = bool(fda_blocked_root_keys)
 
         items: list[ChatCleanupItem] = []
-        if not needs_fda:
-            for root_key, rel_parts, title, desc in spec.cache_subpaths:
-                _check_cancelled(cancel_event)
-                base_root = roots_map.get(root_key)
-                if base_root is None or not base_root.exists():
-                    continue
-                target = base_root.joinpath(*rel_parts) if rel_parts else base_root
-                if not target.exists() or target.is_symlink():
-                    continue
-                sz, _, est = _fast_dir_size_bytes(target, cancel_event=cancel_event, timeout=1.8)
-                is_estimated = is_estimated or est
-                it = self._make_item(
-                    app_id=spec.app_id,
-                    app_name=spec.display_name,
-                    tier="temp_cache",
-                    tier_label="纯临时缓存与日志",
-                    name=title,
-                    target=target,
-                    size_bytes=sz,
-                    what_is_it=desc,
-                    after_delete="不影响聊天数据库与登录凭证，下次打开按需重建。",
-                    app_running=is_running,
-                )
-                if it:
-                    items.append(it)
+        for root_key, rel_parts, title, desc in spec.cache_subpaths:
+            if root_key in fda_blocked_root_keys:
+                continue
+            _check_cancelled(cancel_event)
+            base_root = roots_map.get(root_key)
+            if base_root is None or not base_root.exists():
+                continue
+            target = base_root.joinpath(*rel_parts) if rel_parts else base_root
+            if not target.exists() or target.is_symlink():
+                continue
+            sz, fda_sub, est = _fast_dir_size_bytes(target, cancel_event=cancel_event, timeout=1.8)
+            if fda_sub:
+                needs_fda = True
+                continue
+            is_estimated = is_estimated or est
+            it = self._make_item(
+                app_id=spec.app_id,
+                app_name=spec.display_name,
+                tier="temp_cache",
+                tier_label="纯临时缓存与日志",
+                name=title,
+                target=target,
+                size_bytes=sz,
+                what_is_it=desc,
+                after_delete="不影响聊天数据库与登录凭证，下次打开按需重建。",
+                app_running=is_running,
+            )
+            if it:
+                items.append(it)
 
+        readable_roots_map = {
+            k: v for k, v in roots_map.items() if k not in fda_blocked_root_keys
+        }
+        if readable_roots_map:
             dyn_items, dyn_est = self._scan_spec_dynamic_subtrees(
                 spec,
-                roots_map,
+                readable_roots_map,
                 is_running=is_running,
                 cancel_event=cancel_event,
             )

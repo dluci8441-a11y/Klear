@@ -5,7 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
 MAKE_DMG=0
-RAW_VERSION="${KLEAR_VERSION:-1.0.0}"
+DEFAULT_VER="$(tr -d '[:space:]' < "$SCRIPT_DIR/VERSION" 2>/dev/null || echo 1.0.1)"
+RAW_VERSION="${KLEAR_VERSION:-$DEFAULT_VER}"
 TARGET_ARCH="${KLEAR_ARCH:-$(uname -m)}"
 
 while [ "$#" -gt 0 ]; do
@@ -31,7 +32,7 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     -h|--help)
-      echo "用法: ./build_app.sh [--dmg] [--version v1.0.0] [--arch arm64|x86_64]"
+      echo "用法: ./build_app.sh [--dmg] [--version v${DEFAULT_VER#v}] [--arch arm64|x86_64]"
       exit 0
       ;;
     *)
@@ -43,6 +44,11 @@ done
 
 APP_VERSION="${RAW_VERSION#v}"
 DMG_VERSION="v${APP_VERSION}"
+HOST_ARCH="$(uname -m)"
+if [ "$TARGET_ARCH" != "$HOST_ARCH" ]; then
+  echo "[Klear] 架构不匹配：当前宿主机为 ${HOST_ARCH}，无法直接打包原生 ${TARGET_ARCH} 二进制（请使用 --arch ${HOST_ARCH} 或在对应架构 Mac 构建）。"
+  exit 1
+fi
 
 _is_usable_python() {
   local cand="$1"
@@ -57,16 +63,20 @@ _find_system_python() {
   local cand=""
   for cand in \
     "${PYTHON_BIN:-}" \
+    "/opt/homebrew/bin/python3.13" \
     "/opt/homebrew/bin/python3.12" \
     "/opt/homebrew/bin/python3.11" \
     "/opt/homebrew/bin/python3.10" \
     "/opt/homebrew/bin/python3" \
+    "/usr/local/bin/python3.13" \
     "/usr/local/bin/python3.12" \
     "/usr/local/bin/python3.11" \
     "/usr/local/bin/python3.10" \
     "/usr/local/bin/python3" \
+    "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3" \
     "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3" \
     "/Library/Frameworks/Python.framework/Versions/3.11/bin/python3" \
+    "$(command -v python3.13 || true)" \
     "$(command -v python3.12 || true)" \
     "$(command -v python3.11 || true)" \
     "$(command -v python3.10 || true)" \
@@ -79,31 +89,49 @@ _find_system_python() {
   return 1
 }
 
-if [ -n "${PYTHON_BIN:-}" ] && _is_usable_python "$PYTHON_BIN"; then
-  ACTIVE_PYTHON="$PYTHON_BIN"
-elif [ -x "$SCRIPT_DIR/.venv/bin/python" ] && _is_usable_python "$SCRIPT_DIR/.venv/bin/python"; then
-  ACTIVE_PYTHON="$SCRIPT_DIR/.venv/bin/python"
+VENV_PYTHON="$SCRIPT_DIR/.venv/bin/python"
+if [ -n "${PYTHON_BIN:-}" ]; then
+  if ! _is_usable_python "$PYTHON_BIN"; then
+    echo "[Klear] 指定的 PYTHON_BIN 不可用（需 Python 3.10+ 且包含 venv 模块）: $PYTHON_BIN"
+    exit 1
+  fi
+  if [ -x "$VENV_PYTHON" ] && [ "$PYTHON_BIN" = "$VENV_PYTHON" ]; then
+    ACTIVE_PYTHON="$VENV_PYTHON"
+  else
+    if [ -d "$SCRIPT_DIR/.venv" ] && ! _is_usable_python "$VENV_PYTHON"; then
+      echo "[0/5] 检测到已损坏的 .venv，正在清理重建..."
+      rm -rf "$SCRIPT_DIR/.venv"
+    fi
+    if [ ! -d "$SCRIPT_DIR/.venv" ]; then
+      echo "[0/5] 使用指定 PYTHON_BIN ($PYTHON_BIN) 初始化独立虚拟环境 (.venv)..."
+      "$PYTHON_BIN" -m venv "$SCRIPT_DIR/.venv"
+    fi
+    ACTIVE_PYTHON="$VENV_PYTHON"
+  fi
+elif [ -x "$VENV_PYTHON" ] && _is_usable_python "$VENV_PYTHON"; then
+  ACTIVE_PYTHON="$VENV_PYTHON"
 else
+  if [ -d "$SCRIPT_DIR/.venv" ]; then
+    echo "[0/5] 检测到已损坏或不兼容的 .venv，正在重建..."
+    rm -rf "$SCRIPT_DIR/.venv"
+  fi
   HOST_PYTHON="$(_find_system_python || true)"
   if [ -z "$HOST_PYTHON" ]; then
     echo "[Klear] 未检测到可用的 Python 3.10+ 运行环境（已跳过 /usr/bin/python3 占位符）。"
     echo "        请通过 Homebrew 安装: brew install python@3.11，或设置 PYTHON_BIN 环境变量。"
     exit 1
   fi
-  if [ ! -d "$SCRIPT_DIR/.venv" ]; then
-    echo "[0/5] 首次初始化独立虚拟环境 (.venv) using $HOST_PYTHON..."
-    "$HOST_PYTHON" -m venv "$SCRIPT_DIR/.venv"
-  fi
-  ACTIVE_PYTHON="$SCRIPT_DIR/.venv/bin/python"
+  echo "[0/5] 首次初始化独立虚拟环境 (.venv) using $HOST_PYTHON..."
+  "$HOST_PYTHON" -m venv "$SCRIPT_DIR/.venv"
+  ACTIVE_PYTHON="$VENV_PYTHON"
 fi
 
-PIP_BIN="$(dirname "$ACTIVE_PYTHON")/pip"
 PYINSTALLER_BIN="$(dirname "$ACTIVE_PYTHON")/pyinstaller"
 
 echo "[1/5] 检查 PyWebView 与 PyInstaller 打包依赖..."
-if ! "$ACTIVE_PYTHON" -c "import webview, PyInstaller, objc, Cocoa, WebKit, Quartz" >/dev/null 2>&1; then
+if ! "$ACTIVE_PYTHON" -c "import fastapi, uvicorn, send2trash, psutil, PIL, webview, PyInstaller, objc, Cocoa, WebKit, Quartz" >/dev/null 2>&1; then
   "$ACTIVE_PYTHON" -m pip install --upgrade pip >/dev/null 2>&1 || true
-  "$PIP_BIN" install -r "$SCRIPT_DIR/requirements-desktop.txt"
+  "$ACTIVE_PYTHON" -m pip install -r "$SCRIPT_DIR/requirements-desktop.txt"
 fi
 
 echo "[2/5] 生成 macOS 应用图标 (assets/Klear.icns)..."
@@ -127,6 +155,7 @@ fi
   --icon "$SCRIPT_DIR/assets/Klear.icns" \
   --osx-bundle-identifier "com.klear.app" \
   --add-data "$SCRIPT_DIR/frontend:frontend" \
+  --add-data "$SCRIPT_DIR/VERSION:." \
   --hidden-import "uvicorn" \
   --hidden-import "uvicorn.logging" \
   --hidden-import "uvicorn.loops" \
@@ -194,7 +223,7 @@ info.update(
         "CFBundleName": "Klear",
         "CFBundleDisplayName": "Klear",
         "CFBundleShortVersionString": short_ver,
-        "CFBundleVersion": "1",
+        "CFBundleVersion": short_ver,
         "NSHighResolutionCapable": True,
         "LSMinimumSystemVersion": "12.0",
         "LSApplicationCategoryType": "public.app-category.utilities",

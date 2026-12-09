@@ -643,6 +643,8 @@ class LeftoverScanner:
                 ename = entry.name
                 if ename.startswith(".") or ename in {".DS_Store", ".localized"}:
                     continue
+                if SafetyGuard._is_klear_self_id(ename):
+                    continue
 
                 epath = Path(entry.path)
                 resolved_bundle_id: str | None = None

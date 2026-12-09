@@ -57,6 +57,25 @@ def _resolve_frontend_dir() -> Path:
 FRONTEND_DIR = _resolve_frontend_dir()
 
 
+def _read_app_version() -> str:
+    candidates: list[Path] = []
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        candidates.append(Path(sys._MEIPASS) / "VERSION")
+    candidates.append(Path(__file__).resolve().parent.parent / "VERSION")
+    for cand in candidates:
+        try:
+            if cand.is_file():
+                raw = cand.read_text(encoding="utf-8").strip().lstrip("v")
+                if raw:
+                    return raw
+        except OSError:
+            continue
+    return "1.0.1"
+
+
+APP_VERSION = _read_app_version()
+
+
 def create_app(
     home_dir: Path | str | None = None,
     data_dir: Path | str | None = None,
@@ -64,7 +83,7 @@ def create_app(
     session_token: str | None = None,
     allowed_port: int | None = None,
     boot_nonce: str | None = None,
-    boot_nonce_ttl: float = 15.0,
+    boot_nonce_ttl: float = 45.0,
 ) -> FastAPI:
     storage = StorageManager(data_dir=data_dir)
     guard = SafetyGuard(home_dir=home_dir, storage=storage, app_dirs=app_dirs)
@@ -96,7 +115,7 @@ def create_app(
     app = FastAPI(
         title="Klear",
         description="macOS 本地安全清理、空间分析与代理网络优化工具",
-        version="1.0.0",
+        version=APP_VERSION,
     )
 
     # Store instances on app.state for testability & cancellation
@@ -126,20 +145,21 @@ def create_app(
     _PRE_CANCEL_TTL = 15.0
     _MAX_PRE_CANCELS = 128
 
-    def _init_progress(sid: str, phase: str = "准备扫描") -> Any:
+    def _init_progress(sid: str, phase: str = "准备扫描") -> tuple[Any, Any]:
+        entry = {
+            "scan_id": sid,
+            "phase": phase,
+            "current_item": "",
+            "files_scanned": 0,
+            "bytes_scanned": 0,
+            "bytes_human": "0 B",
+            "done": False,
+            "found": True,
+            "updated_at": time.monotonic(),
+        }
         with app.state.progress_lock:
             app.state.scan_progress.pop(sid, None)
-            app.state.scan_progress[sid] = {
-                "scan_id": sid,
-                "phase": phase,
-                "current_item": "",
-                "files_scanned": 0,
-                "bytes_scanned": 0,
-                "bytes_human": "0 B",
-                "done": False,
-                "found": True,
-                "updated_at": time.monotonic(),
-            }
+            app.state.scan_progress[sid] = entry
             while len(app.state.scan_progress) > _MAX_PROGRESS_ENTRIES:
                 done_key = next(
                     (k for k, v in app.state.scan_progress.items() if k != sid and v.get("done")),
@@ -152,26 +172,26 @@ def create_app(
             safe_bytes = max(0, int(bytes_scanned))
             safe_files = max(0, int(files_scanned))
             with app.state.progress_lock:
-                entry = app.state.scan_progress.get(sid)
-                if entry is None:
+                cur = app.state.scan_progress.get(sid)
+                if cur is not entry:
                     return
-                entry["phase"] = str(phase_text or "")[:64]
-                entry["current_item"] = str(current_item or "")[:80]
-                mono_files = max(int(entry.get("files_scanned") or 0), safe_files)
-                mono_bytes = max(int(entry.get("bytes_scanned") or 0), safe_bytes)
-                entry["files_scanned"] = mono_files
-                entry["bytes_scanned"] = mono_bytes
-                entry["bytes_human"] = format_bytes(mono_bytes)
-                entry["updated_at"] = time.monotonic()
+                cur["phase"] = str(phase_text or "")[:64]
+                cur["current_item"] = str(current_item or "")[:80]
+                mono_files = max(int(cur.get("files_scanned") or 0), safe_files)
+                mono_bytes = max(int(cur.get("bytes_scanned") or 0), safe_bytes)
+                cur["files_scanned"] = mono_files
+                cur["bytes_scanned"] = mono_bytes
+                cur["bytes_human"] = format_bytes(mono_bytes)
+                cur["updated_at"] = time.monotonic()
 
-        return _report
+        def _finish() -> None:
+            with app.state.progress_lock:
+                cur = app.state.scan_progress.get(sid)
+                if cur is entry:
+                    cur["done"] = True
+                    cur["updated_at"] = time.monotonic()
 
-    def _finish_progress(sid: str) -> None:
-        with app.state.progress_lock:
-            entry = app.state.scan_progress.get(sid)
-            if entry is not None:
-                entry["done"] = True
-                entry["updated_at"] = time.monotonic()
+        return _report, _finish
 
     def _prune_pre_cancels_locked(now: float) -> None:
         expired = [k for k, ts in app.state.pre_cancels.items() if (now - ts) > _PRE_CANCEL_TTL]
@@ -333,7 +353,9 @@ def create_app(
 
     @app.get("/api/overview")
     def overview() -> dict[str, Any]:
-        return get_overview_snapshot(guard, network_doctor)
+        snap = get_overview_snapshot(guard, network_doctor)
+        snap["app_version"] = APP_VERSION
+        return snap
 
     @app.get("/api/ui/emblems")
     def ui_emblems() -> dict[str, Any]:
@@ -405,7 +427,7 @@ def create_app(
         scan_id: str | None = Query(default=None),
     ) -> Any:
         sid, cancel_ev = _register_cancel(scan_id)
-        progress_cb = _init_progress(sid, phase="正在准备分析空间目录")
+        progress_cb, finish_progress = _init_progress(sid, phase="正在准备分析空间目录")
         try:
             return space_scanner.scan_space_lens(
                 target_dir=path,
@@ -418,7 +440,7 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
-            _finish_progress(sid)
+            finish_progress()
             _unregister_cancel(sid, cancel_ev)
 
     @app.post("/api/scan/duplicates")
@@ -427,7 +449,7 @@ def create_app(
         scan_id: str | None = Query(default=None),
     ) -> Any:
         sid, cancel_ev = _register_cancel(scan_id)
-        progress_cb = _init_progress(sid, phase="正在检索重复文件")
+        progress_cb, finish_progress = _init_progress(sid, phase="正在检索重复文件")
         try:
             return space_scanner.scan_duplicates(
                 target_dir=req.path,
@@ -440,7 +462,7 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
-            _finish_progress(sid)
+            finish_progress()
             _unregister_cancel(sid, cancel_ev)
 
     @app.post("/api/scan/similar-images")
@@ -485,13 +507,13 @@ def create_app(
     @app.get("/api/scan/apps")
     def scan_apps(scan_id: str | None = Query(default=None)) -> Any:
         sid, cancel_ev = _register_cancel(scan_id)
-        progress_cb = _init_progress(sid, phase="正在读取已安装应用")
+        progress_cb, finish_progress = _init_progress(sid, phase="正在读取已安装应用")
         try:
             return app_scanner.scan_installed_apps(cancel_event=cancel_ev, progress_cb=progress_cb)
         except ScanCancelledError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         finally:
-            _finish_progress(sid)
+            finish_progress()
             _unregister_cancel(sid, cancel_ev)
 
     @app.get("/api/scan/launch-agents")
@@ -695,7 +717,9 @@ def create_app(
                 is_restored = bool(it_copy.get("restored"))
                 trash_p = it_copy.get("trash_path")
                 if not is_restored and trash_p:
-                    can_res, _ = guard.is_valid_trash_entry(trash_p)
+                    can_res, reason = guard.is_valid_trash_entry(trash_p)
+                    if not can_res and str(reason).startswith("NEED_FDA:"):
+                        it_copy["needs_fda"] = True
                 else:
                     can_res = False
                 it_copy["can_restore"] = can_res

@@ -123,6 +123,7 @@
     availableEmblemPngs: new Set(),
     isSidebarCollapsed: false,
     activeScan: null, // { controller, seq, scanId }
+    chatScanId: null,
     viewEpoch: 0,
   };
 
@@ -213,7 +214,7 @@
         closeBentoInfoPopovers();
       }
     });
-    window.addEventListener("scroll", () => closeContextMenu(), true);
+    window.addEventListener("scroll", () => closeContextMenu(), { capture: true, passive: true });
     window.addEventListener("blur", () => {
       closeContextMenu();
       closeSpaceDirMenus();
@@ -428,6 +429,7 @@
 
   function refreshCurrentView() {
     if (state.view === "overview") {
+      if (state.smartScanState === "scanning") return;
       loadOverview();
     } else if (state.view === "cleanup") {
       if (state.cleanupScanning) return;
@@ -515,6 +517,15 @@
       e.preventDefault();
       closeBentoInfoPopovers();
       return;
+    }
+
+    if (e.key === "Escape" && (state.activeScan || state.smartScanState === "scanning" || state.cleanupScanning)) {
+      const stopBtn = document.getElementById("btn-stop-scan");
+      if (stopBtn && !stopBtn.disabled) {
+        e.preventDefault();
+        stopBtn.click();
+        return;
+      }
     }
     if (e.key === "Tab" && modalOpen) {
       const modalCard = document.getElementById("modal-card");
@@ -1305,6 +1316,7 @@
       }
       state.activeScan = null;
     }
+    const cancelledChatScanId = state.chatScanId;
     if (state.chatScanController) {
       try {
         state.chatScanController.abort();
@@ -1312,11 +1324,17 @@
         // Ignore abort error
       }
       state.chatScanController = null;
+      state.chatScanId = null;
       state.chatLoading = false;
     }
     state.cleanupScanning = false;
-    if (notifyServer && cancelledScanId) {
-      await api.cancelScan(cancelledScanId);
+    if (notifyServer) {
+      if (cancelledScanId) {
+        await api.cancelScan(cancelledScanId);
+      }
+      if (cancelledChatScanId && cancelledChatScanId !== cancelledScanId) {
+        await api.cancelScan(cancelledChatScanId);
+      }
     }
   }
 
@@ -1361,7 +1379,7 @@
     document.getElementById("btn-open-fda").onclick = async () => {
       try {
         await api.openFdaSettings();
-        showToast("已打开系统设置「完全磁盘访问权限」，请勾选 Klear");
+        showToast("已打开系统设置「完全磁盘访问权限」，请勾选 Klear 并重启 Klear 使权限生效");
       } catch (err) {
         showToast(err.message);
       }
@@ -1506,8 +1524,10 @@
     const container = document.getElementById("view-container");
     if (!container) return;
     const isIdle = state.view === "overview" && state.smartScanState === "idle";
+    const fdaSlot = document.getElementById("fda-banner-slot");
+    const hasFdaBanner = Boolean(fdaSlot && !fdaSlot.classList.contains("hidden") && fdaSlot.innerHTML.trim());
     container.classList.toggle("is-overview-idle", isIdle);
-    container.classList.toggle("has-expanded-details", Boolean(isIdle && state.healthDetailsOpen));
+    container.classList.toggle("has-expanded-details", Boolean(isIdle && (state.healthDetailsOpen || hasFdaBanner)));
   }
 
   function renderScanningOrb(title, subtitle, onCancel, targetEl = null, opts = {}) {
@@ -1766,6 +1786,7 @@
       state.smartScanState = "idle";
     }
     clearScanProgressTimer();
+    renderFdaBanner(false);
     closeSpaceDirMenus();
     closeBentoInfoPopovers();
     setSidebarCollapsed(false);
@@ -1993,20 +2014,24 @@
     // 2. Trash staging > 5 GiB
     const trash = overview && overview.trash;
     if (trash) {
-      const trashBytes = Number(trash.size_bytes) || 0;
-      if (trashBytes > 5 * GIB) {
-        score -= 8;
-        deductions.push({
-          key: "trash_staging",
-          label: "废纸篓暂存体积较大",
-          detail: `废纸篓已暂存 ${trash.size_human}（超过 5 GB），确认无误后可手动清空`,
-          points: -8,
-          actionLabel: "打开废纸篓",
-          actionType: "open_trash",
-          actionTarget: "",
-        });
+      if (trash.needs_fda) {
+        checks.push("废纸篓未授权（跳过体积检测）");
       } else {
-        checks.push("废纸篓暂无大额积压");
+        const trashBytes = Number(trash.size_bytes) || 0;
+        if (trashBytes > 5 * GIB) {
+          score -= 8;
+          deductions.push({
+            key: "trash_staging",
+            label: "废纸篓暂存体积较大",
+            detail: `废纸篓已暂存 ${trash.size_human}（超过 5 GB），确认无误后可手动清空`,
+            points: -8,
+            actionLabel: "打开废纸篓",
+            actionType: "open_trash",
+            actionTarget: "",
+          });
+        } else {
+          checks.push("废纸篓暂无大额积压");
+        }
       }
     }
 
@@ -2384,6 +2409,7 @@
   }
 
   async function loadOverview() {
+    if (state.smartScanState === "scanning") return;
     const epoch = state.viewEpoch;
     const actions = document.getElementById("topbar-actions");
     actions.innerHTML = `<button class="btn" id="btn-refresh-overview">${icons.refresh} 刷新状态</button>`;
@@ -2419,18 +2445,16 @@
     try {
       o = await api.getOverview();
     } catch (err) {
-      if (epoch !== state.viewEpoch || state.view !== "overview") return;
+      if (epoch !== state.viewEpoch || state.view !== "overview" || state.smartScanState === "scanning") return;
       if (!state.overview) {
         document.getElementById("view-container").innerHTML = `<div class="banner banner-danger">${escapeHtml(err.message)}</div>`;
       }
       return;
     }
 
-    if (epoch !== state.viewEpoch || state.view !== "overview") return;
+    if (epoch !== state.viewEpoch || state.view !== "overview" || state.smartScanState === "scanning") return;
     state.overview = o;
-    if (state.smartScanState !== "scanning") {
-      renderOverview();
-    }
+    renderOverview();
     api.checkSystemTime().then((t) => {
       if (epoch !== state.viewEpoch || state.view !== "overview") return;
       state.timeData = t;
@@ -2550,13 +2574,18 @@
       paintScanStage();
       await sleep(stepDwell);
       if (!isCurrentScan(token) || epoch !== state.viewEpoch || state.view !== "overview") {
-        if (state.smartScanState === "scanning") state.smartScanState = "idle";
-        setSidebarCollapsed(false);
+        if (isCurrentScan(token) || !state.activeScan) {
+          if (state.smartScanState === "scanning") state.smartScanState = "idle";
+          setSidebarCollapsed(false);
+        }
         return;
       }
 
       scanCards[1].status = "done";
-      scanCards[1].metric = `可用 ${overviewRes.disk.free_human} · 废纸篓 ${overviewRes.trash.size_human}`;
+      const smartTrashTxt = overviewRes.trash && overviewRes.trash.needs_fda
+        ? "需授权"
+        : ((overviewRes.trash && overviewRes.trash.size_human) || "0 B");
+      scanCards[1].metric = `可用 ${overviewRes.disk.free_human} · 废纸篓 ${smartTrashTxt}`;
       scanCards[2].status = "active";
       scanCards[2].metric = "正在核对代理保护与时钟…";
       paintScanStage();
@@ -2566,8 +2595,10 @@
       const rem2 = stepDwell - (Date.now() - netStarted);
       if (rem2 > 0) await sleep(rem2);
       if (!isCurrentScan(token) || epoch !== state.viewEpoch || state.view !== "overview") {
-        if (state.smartScanState === "scanning") state.smartScanState = "idle";
-        setSidebarCollapsed(false);
+        if (isCurrentScan(token) || !state.activeScan) {
+          if (state.smartScanState === "scanning") state.smartScanState = "idle";
+          setSidebarCollapsed(false);
+        }
         return;
       }
 
@@ -2580,8 +2611,10 @@
       paintScanStage();
       await sleep(stepDwell);
       if (!isCurrentScan(token) || epoch !== state.viewEpoch || state.view !== "overview") {
-        if (state.smartScanState === "scanning") state.smartScanState = "idle";
-        setSidebarCollapsed(false);
+        if (isCurrentScan(token) || !state.activeScan) {
+          if (state.smartScanState === "scanning") state.smartScanState = "idle";
+          setSidebarCollapsed(false);
+        }
         return;
       }
 
@@ -2597,8 +2630,10 @@
       paintScanStage();
       await sleep(220);
       if (!isCurrentScan(token) || epoch !== state.viewEpoch || state.view !== "overview") {
-        if (state.smartScanState === "scanning") state.smartScanState = "idle";
-        setSidebarCollapsed(false);
+        if (isCurrentScan(token) || !state.activeScan) {
+          if (state.smartScanState === "scanning") state.smartScanState = "idle";
+          setSidebarCollapsed(false);
+        }
         return;
       }
 
@@ -2621,12 +2656,15 @@
 
       renderOverview();
     } catch (err) {
+      const wasActiveToken = isCurrentScan(token);
       finishScanToken(token);
-      setSidebarCollapsed(false);
-      if (state.smartScanState === "scanning") {
-        state.smartScanState = "idle";
+      if (wasActiveToken || !state.activeScan) {
+        setSidebarCollapsed(false);
+        if (state.smartScanState === "scanning") {
+          state.smartScanState = "idle";
+        }
       }
-      if (err && err.isAbort) return;
+      if (!wasActiveToken || (err && err.isAbort)) return;
       if (epoch !== state.viewEpoch || state.view !== "overview") return;
       renderOverview();
       showToast(err.message || "体检未完成，请重试");
@@ -2863,7 +2901,7 @@
           </div>
           <div class="bento-info-popover" id="bento-popover-space">统计系统容器真实 APFS 可用余量与当前废纸篓暂存体积，支持进入双环旭日图和 Quick Look 透视清理。</div>
           <div class="metric-big">${escapeHtml(o.disk.free_human)}</div>
-          <div class="muted tabular">总容量 ${escapeHtml(o.disk.total_human)} · 已用 ${o.disk.used_percent}% · 废纸篓 ${escapeHtml(o.trash.size_human)}</div>
+          <div class="muted tabular">总容量 ${escapeHtml(o.disk.total_human)} · 已用 ${o.disk.used_percent}% · 废纸篓 ${escapeHtml(o.trash.needs_fda ? "需授权" : o.trash.size_human)}</div>
           <div class="smart-bento-bottom">
             <span class="badge ${diskHealthy ? "badge-green" : "badge-yellow"}">${diskHealthy ? "空间充足" : "建议腾挪"}</span>
             <button type="button" class="btn btn-sm btn-glass-soft" data-goto="space">查看</button>
@@ -2976,6 +3014,8 @@
     const modalBody = document.getElementById("modal-body");
     const modalFooter = document.getElementById("modal-footer");
     if (!modalBody || !modalFooter) return;
+    const prevPillsEl = modalBody.querySelector(".chat-app-pills");
+    const prevPillsScrollLeft = prevPillsEl ? prevPillsEl.scrollLeft : 0;
 
     const chat = state.chatAppsData;
     const installedApps = chat ? (chat.apps || []).filter((a) => a.installed) : [];
@@ -3226,13 +3266,16 @@
       const selectedItems = allChatItems.filter(
         (i) => state.chatSelected.has(i.path) && !i.is_blocked
       );
+      const selectableTemp = filteredItems.filter(
+        (it) => it.tier === "temp_cache" && !it.is_blocked
+      );
       const selBytes = selectedItems.reduce((s, x) => s + (x.size_bytes || 0), 0);
       modalFooter.innerHTML = `
         <div class="muted tabular" style="margin-right:auto;">
           已选专清 <strong>${selectedItems.length}</strong> 项 · 预计移入废纸篓 <strong>${formatSize(selBytes)}</strong>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button class="btn btn-sm" id="btn-chat-select-temp" ${!filteredItems.length || state.chatLoading ? "disabled" : ""}>仅选纯缓存与日志</button>
+          <button class="btn btn-sm" id="btn-chat-select-temp" ${!selectableTemp.length || state.chatLoading ? "disabled" : ""}>仅选纯缓存与日志</button>
           <button class="btn btn-sm" id="btn-chat-clear" ${!allChatItems.length || state.chatLoading ? "disabled" : ""}>清空勾选</button>
           <button class="btn btn-danger btn-sm" id="btn-chat-trash" ${
             selectedItems.length === 0 || state.chatLoading ? "disabled" : ""
@@ -3242,9 +3285,12 @@
       const chatSelTempBtn = document.getElementById("btn-chat-select-temp");
       if (chatSelTempBtn) {
         chatSelTempBtn.onclick = () => {
-          state.chatSelected.clear();
           filteredItems.forEach((it) => {
-            if (it.tier === "temp_cache" && !it.is_blocked) state.chatSelected.add(it.path);
+            if (it.tier === "temp_cache" && !it.is_blocked) {
+              state.chatSelected.add(it.path);
+            } else {
+              state.chatSelected.delete(it.path);
+            }
           });
           modalBody.querySelectorAll(".chat-cb").forEach((cb) => {
             const it = filteredItems[Number(cb.dataset.chatidx)];
@@ -3277,7 +3323,9 @@
                 closeModal({ skipRestoreParent: true });
                 showCombinedReceipt([receipt], async () => {
                   await loadChatAppsAsync(true);
-                  renderCleanupView();
+                  if (state.view === "cleanup") {
+                    renderCleanupView();
+                  }
                 });
               };
             },
@@ -3356,6 +3404,14 @@
       };
     });
 
+    const nextPillsEl = modalBody.querySelector(".chat-app-pills");
+    if (nextPillsEl) {
+      nextPillsEl.scrollLeft = prevPillsScrollLeft;
+      const activePill = nextPillsEl.querySelector(".chat-app-pill.active");
+      if (activePill && typeof activePill.scrollIntoView === "function") {
+        activePill.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    }
     if (restoreScrollTop !== null && Number.isFinite(restoreScrollTop)) {
       const scroller = modalBody.querySelector(".chat-modal-scroll");
       if (scroller) scroller.scrollTop = restoreScrollTop;
@@ -3412,10 +3468,14 @@
   async function loadChatAppsAsync(force = false) {
     if (!force && state.chatLoading) return;
     if (state.chatScanController) {
+      const prevChatScanId = state.chatScanId;
       try {
         state.chatScanController.abort();
       } catch (_err) {
         // Ignore abort
+      }
+      if (prevChatScanId) {
+        api.cancelScan(prevChatScanId);
       }
     }
     const epoch = state.viewEpoch;
@@ -3424,6 +3484,7 @@
     const chatScanId = `chat_${seq}`;
     const controller = new AbortController();
     state.chatScanController = controller;
+    state.chatScanId = chatScanId;
     state.chatLoading = true;
     state.chatError = null;
     if (epoch === state.viewEpoch && state.view === "cleanup") {
@@ -3434,6 +3495,7 @@
       const chatRes = await api.scanChatApps(controller.signal, chatScanId);
       if (state.chatScanSeq !== seq) return;
       state.chatScanController = null;
+      state.chatScanId = null;
       state.chatLoading = false;
       state.chatError = null;
       state.chatAppsData = chatRes;
@@ -3453,6 +3515,7 @@
     } catch (err) {
       if (state.chatScanSeq !== seq) return;
       state.chatScanController = null;
+      state.chatScanId = null;
       state.chatLoading = false;
       if (err && err.isAbort) {
         if (epoch === state.viewEpoch && state.view === "cleanup") {
@@ -3592,6 +3655,11 @@
     const residentBytes = residentItems.reduce((s, i) => s + i.size_bytes, 0);
     if (subtitleEl) {
       subtitleEl.textContent = `共 ${actionableItems.length} 项 · 可考虑清理 ${d.total_reclaimable_human} · 全部仅移入废纸篓`;
+    }
+    if (d.needs_fda) {
+      renderFdaBanner(true, "部分受隐私保护的备份或容器目录需要完全磁盘访问权限后才能完整检测（授权后重启 Klear 生效）。");
+    } else {
+      renderFdaBanner(false);
     }
 
     if (state.cleanupScanning) {
@@ -3934,6 +4002,7 @@
       "按需核查应用缓存、开发构建产物与聊天工具临时文件，聊天库与代理配置全程锁定",
       async () => {
         state.cleanupScanning = false;
+        const stoppedChatScanId = state.chatScanId;
         if (state.chatScanController) {
           try {
             state.chatScanController.abort();
@@ -3941,7 +4010,11 @@
             // Ignore abort error
           }
           state.chatScanController = null;
+          state.chatScanId = null;
           state.chatLoading = false;
+        }
+        if (stoppedChatScanId) {
+          api.cancelScan(stoppedChatScanId);
         }
         await cancelActiveScan(true, token.scanId);
         if (epoch !== state.viewEpoch || state.view !== "cleanup") return;
@@ -3977,9 +4050,12 @@
         renderCleanupView();
       }
     } catch (err) {
+      const wasActiveToken = isCurrentScan(token);
       finishScanToken(token);
-      state.cleanupScanning = false;
-      if (err && err.isAbort) return;
+      if (wasActiveToken || !state.activeScan) {
+        state.cleanupScanning = false;
+      }
+      if (!wasActiveToken || (err && err.isAbort)) return;
       if (epoch !== state.viewEpoch || state.view !== "cleanup") return;
       renderCleanupView();
       showToast(err.message || "常规缓存扫描失败");
@@ -4784,6 +4860,27 @@
         }
 
         if (trashedResults.length > 0) {
+          const anyNeedsFda = trashedResults.some(
+            (x) => x.needs_fda || x.restore_available === false || !x.trash_path
+          );
+          if (anyNeedsFda) {
+            showToast(
+              `已将 ${receipt.trashed_count} 项移入废纸篓，但未授予完全磁盘访问权限无法自动还原，请前往系统废纸篓手动放回或授权后重启 Klear`,
+              {
+                durationMs: 7000,
+                actionLabel: "打开废纸篓",
+                onAction: async () => {
+                  try {
+                    const res = await api.openTrash();
+                    showToast(res.message || "已在访达中打开废纸篓");
+                  } catch (err) {
+                    showToast((err && err.message) || "无法打开废纸篓");
+                  }
+                },
+              }
+            );
+            return;
+          }
           showToast(
             `已将 ${receipt.trashed_count} 项 (${receipt.reclaimed_human}) 移入废纸篓`,
             {
@@ -8048,10 +8145,15 @@
   }
 
   function showCombinedReceipt(receipts, afterReloadFn = null) {
+    const originEpoch = state.viewEpoch;
+    const originView = state.view;
     const totalTrashed = receipts.reduce((s, r) => s + r.trashed_count, 0);
     const totalBlocked = receipts.reduce((s, r) => s + r.blocked_count, 0);
     const totalBytes = receipts.reduce((s, r) => s + r.reclaimed_bytes, 0);
     const rows = receipts.flatMap((r) => r.results);
+    const anyNeedsFda = rows.some(
+      (x) => x.status === "trashed" && (x.needs_fda || x.restore_available === false || !x.trash_path)
+    );
 
     openModal(
       "清理完成报告",
@@ -8062,6 +8164,16 @@
             <div class="tabular">已安全移入废纸篓 <strong>${totalTrashed}</strong> 项 (<strong id="receipt-reclaimed-count">0 B</strong>) · 安全保护拦截 <strong>${totalBlocked}</strong> 项</div>
           </div>
         </div>
+        ${
+          anyNeedsFda
+            ? `
+              <div class="banner banner-warn" style="margin-top:8px; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                <span class="muted">未授予「完全磁盘访问权限」，上述项目已安全移入系统废纸篓但暂无法自动记录还原路径；授权后需重启 Klear 生效。</span>
+                <button class="btn btn-sm" id="btn-receipt-open-fda">前往系统设置授权</button>
+              </div>
+            `
+            : ""
+        }
         ${rows
           .map(
             (x) => `
@@ -8086,13 +8198,24 @@
       {
         onClose: async () => {
           invalidateAfterDataMutation({ invalidateOverview: true });
-          if (typeof afterReloadFn === "function") {
+          if (typeof afterReloadFn === "function" && state.viewEpoch === originEpoch && state.view === originView) {
             await afterReloadFn();
           }
         },
       }
     );
     animateCountUp(document.getElementById("receipt-reclaimed-count"), totalBytes);
+    const receiptFdaBtn = document.getElementById("btn-receipt-open-fda");
+    if (receiptFdaBtn) {
+      receiptFdaBtn.onclick = async () => {
+        try {
+          await api.openFdaSettings();
+          showToast("已打开系统设置「完全磁盘访问权限」，请勾选 Klear 并重启 Klear 使权限生效");
+        } catch (err) {
+          showToast((err && err.message) || "无法打开系统设置");
+        }
+      };
+    }
     document.getElementById("modal-open-trash").onclick = async () => {
       try {
         const res = await api.openTrash();
@@ -8270,10 +8393,10 @@
                     <button class="btn btn-sm" data-hist-restore="${hIdx}:${iIdx}">${icons.undo} 一键还原</button>
                     <button class="icon-action-btn" data-hist-trash="${hIdx}:${iIdx}" title="在废纸篓中查看">${icons.folder} <span>废纸篓中查看</span></button>
                   `;
+                } else if (it.needs_fda || it.restore_available === false) {
+                  actionHtml = `<button class="btn btn-sm" data-hist-open-fda="1" title="移入时缺少完全磁盘访问权限，请前往授权并重启 Klear 后再手动放回">需完全磁盘访问权限</button>`;
                 } else if (it.trash_path) {
                   actionHtml = `<span class="badge badge-muted">已不在废纸篓</span>`;
-                } else if (it.needs_fda || it.restore_available === false) {
-                  actionHtml = `<span class="badge badge-muted" title="移入时缺少完全磁盘访问权限，未记录废纸篓路径">需完全磁盘访问权限</span>`;
                 }
                 return `
                   <div class="history-item-row">
@@ -8407,6 +8530,16 @@
             if (it && it.trash_path) revealByPath(it.trash_path);
           };
         });
+        listSlot.querySelectorAll("[data-hist-open-fda]").forEach((btn) => {
+          btn.onclick = async () => {
+            try {
+              await api.openFdaSettings();
+              showToast("已打开系统设置「完全磁盘访问权限」，请勾选 Klear 并重启 Klear 使权限生效");
+            } catch (err) {
+              showToast((err && err.message) || "无法打开系统设置");
+            }
+          };
+        });
       };
 
       renderHistoryList();
@@ -8469,7 +8602,7 @@
           <div class="banner banner-warn" style="margin-top:8px;">
             <div>
               <strong>读取废纸篓需要「完全磁盘访问权限」</strong>
-              <div class="muted" style="margin-top:3px;">macOS 受系统隐私保护限制，未授权时无法直接列举 ~/.Trash 文件或记录一键还原路径。请前往系统设置授权后点击刷新。</div>
+              <div class="muted" style="margin-top:3px;">macOS 受系统隐私保护限制，未授权时无法直接列举 ~/.Trash 文件或记录一键还原路径。请前往系统设置授权并重启 Klear 后生效。</div>
             </div>
             <button class="btn btn-sm" id="btn-trash-open-fda">打开系统设置</button>
           </div>
@@ -8521,7 +8654,11 @@
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
             <div>
               <strong>废纸篓总占用：</strong><span class="tabular" style="font-weight:700;">${escapeHtml(needsFda ? "需授权" : (data && data.total_human) || "0 B")}</span>
-              <span class="muted tabular">（共 ${Number((data && data.total_count) || 0)} 项，展示前 ${items.length} 大占用项）</span>
+              ${
+                needsFda
+                  ? `<span class="muted">（授权并重启 Klear 后可查看明细与一键还原）</span>`
+                  : `<span class="muted tabular">（共 ${Number((data && data.total_count) || 0)} 项，展示前 ${items.length} 大占用项）</span>`
+              }
             </div>
           </div>
           <div class="muted" style="margin-top:4px;">仅由 Klear 清理移入且保留回执的记录支持「一键还原」，外部移入项仅支持在访达中定位。本工具绝不提供永久清空按钮，如需释放空间请前往访达废纸篓确认清空。</div>
@@ -8722,10 +8859,11 @@
       if (state.view === "overview") renderOverview();
     };
 
+    const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.0.1");
     openModal(
       "偏好设置",
       bodyHtml,
-      `<span class="muted" style="margin-right:auto; font-size:11.6px;">快捷键 ⌘, 打开 · 更改已自动持久保存至本机</span><button class="btn btn-primary btn-sm" id="btn-pref-close">完成</button>`,
+      `<span class="muted" style="margin-right:auto; font-size:11.6px;">Klear v${appVersionLabel} · 快捷键 ⌘, 打开 · 更改已自动持久保存至本机</span><button class="btn btn-primary btn-sm" id="btn-pref-close">完成</button>`,
       "",
       {
         onClose: () => {
@@ -8815,7 +8953,7 @@
   // ---------------------------------------------------------------------------
   function closeContextMenu() {
     const el = document.getElementById("ctx-menu");
-    if (!el) return;
+    if (!el || el.classList.contains("hidden")) return;
     el.classList.add("hidden");
     el.innerHTML = "";
   }
@@ -9032,6 +9170,7 @@
       { id: "mod-trash", group: "窗口与弹窗", title: "透视废纸篓占用 Top 30", hint: "废纸篓", icon: icons.trashOpen, action: openTrashInspectorModal },
       { id: "mod-exclusions", group: "窗口与弹窗", title: "管理永久排除列表", hint: "安全", icon: icons.ban, action: openExclusionsModal },
       { id: "mod-hardware", group: "窗口与弹窗", title: "查看本机详细硬件与电池健康度", hint: "硬件", icon: icons.shield, action: openHardwareDetailsModal },
+      { id: "mod-chat-cleaner", group: "工具", title: "打开聊天工具专清（微信/企业微信/飞书/钉钉/QQ/Telegram/Slack/Discord）", aliases: "微信 企业微信 飞书 钉钉 QQ Telegram Slack Discord 聊天 专清", hint: "专清", icon: icons.sparkles, action: () => { switchView("cleanup"); setTimeout(() => { if (state.view === "cleanup") openChatCleanerModal(); }, 40); } },
 
       { id: "theme-toggle", group: "外观与强调色", title: "切换浅色 / 暗色外观", hint: "外观", icon: icons.moon, action: () => window.__klearToggleTheme && window.__klearToggleTheme() },
       { id: "acc-blue", group: "外观与强调色", title: "切换强调色：海湾蓝 (Blue)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "blue" }) },

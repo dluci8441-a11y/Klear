@@ -347,6 +347,7 @@ class SpaceScanner:
         top_files = 0
         top_file_bytes = 0
         _flush_progress("正在读取一级目录结构", Path(real_target).name or "~", force=True)
+        _check_cancel()
         try:
             with os.scandir(target_path) as top_it:
                 for entry in top_it:
@@ -615,12 +616,16 @@ class SpaceScanner:
                                 if int(st_dir.st_dev) != root_dev:
                                     continue
                                 e_real = os.path.realpath(ep)
-                                # Skip sensitive/proxy/high-risk protected folders during traversal
+                                # Skip sensitive/proxy/high-risk/klear/chat-db protected folders during traversal
                                 if self.guard._is_absolute_forbidden(e_real):
+                                    continue
+                                if self.guard.is_klear_self_path(e_real):
                                     continue
                                 if self.guard.is_proxy_protected(e_real, scope="manual_duplicate"):
                                     continue
                                 if self.guard.is_browser_state_protected(e_real):
+                                    continue
+                                if self.guard.is_chat_core_protected(e_real, scope="manual_duplicate"):
                                     continue
                                 if self.guard.is_high_risk_protected(e_real, scope="manual_duplicate"):
                                     continue

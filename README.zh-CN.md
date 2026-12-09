@@ -17,7 +17,22 @@
 
 ---
 
-<!-- Screenshots placeholder: 后续可在 docs/screenshots/ 放入实机截图后于此处挂载 -->
+## 界面预览
+
+<p align="center">
+  <img src="docs/screenshots/overview-dark.png" width="820" alt="Klear 智能体检 — 流光深境暗色模式" />
+  <br />
+  <sub><em>智能体检首页 — 真实磁盘余量、本机硬件状态与可解释健康评分</em></sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/space-lens-dark.png" width="48%" alt="Klear 空间透视 — 双环旭日图与目录占比" />
+  <img src="docs/screenshots/cleanup-light.png" width="48%" alt="Klear 垃圾清理 — Mist Light 浅色模式" />
+  <br />
+  <sub><em>左：空间透视双环旭日图与目录分布 · 右：Mist Light 浅色模式与 8 款聊天工具专清入口</em></sub>
+</p>
+
+---
 
 ## 核心安全底线
 
@@ -115,7 +130,7 @@ python desktop_app.py
 ./build_app.sh
 ```
 
-构建 `Klear.app` 并调用 macOS 原生 `hdiutil` 自动封装拖拽安装镜像 `dist/Klear-v1.0.0-<arch>.dmg`（附 SHA-256 校验值）：
+构建 `Klear.app` 并调用 macOS 原生 `hdiutil` 自动封装拖拽安装镜像 `dist/Klear-v1.0.1-<arch>.dmg`（附 SHA-256 校验值）：
 
 ```bash
 ./build_app.sh --dmg
@@ -124,7 +139,7 @@ python desktop_app.py
 常用环境变量与参数：
 - `PYTHON_BIN=/opt/homebrew/bin/python3.11`：显式指定 Python 解释器路径
 - `KLEAR_SIGN_IDENTITY="Klear Local"`：指定本机代码签名证书（若未创建则自动平滑降级为 ad-hoc `-` 签名，确保任意 Mac 均可无痛构建）
-- `--version v1.0.0 --arch arm64`：覆盖镜像版本号或架构后缀
+- `--version v1.0.1 --arch arm64`：覆盖镜像版本号或架构后缀
 
 ---
 

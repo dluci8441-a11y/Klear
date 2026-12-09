@@ -453,13 +453,15 @@ class CleanupScanner:
                 }
             )
 
+        readonly_notices, readonly_needs_fda = self._scan_readonly_notices(cancel_event=cancel_event)
         return CleanupScanResponse(
             scanned_at=datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
             total_reclaimable_bytes=total_bytes,
             total_reclaimable_human=format_bytes(total_bytes),
             categories=cat_summary,
             items=deduped,
-            read_only_notices=self._scan_readonly_notices(cancel_event=cancel_event),
+            read_only_notices=readonly_notices,
+            needs_fda=readonly_needs_fda,
         )
 
     def _scan_docker_readonly_notice(self) -> list[dict[str, Any]]:
@@ -498,11 +500,11 @@ class CleanupScanner:
     def _scan_ios_backup_readonly_notices(
         self,
         cancel_event: threading.Event | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> tuple[list[dict[str, Any]], bool]:
         """Read-only scan of iOS/iPadOS local MobileSync backups (never added to trashable items)."""
         backup_root = self.home / "Library" / "Application Support" / "MobileSync" / "Backup"
         if not backup_root.is_dir() or backup_root.is_symlink():
-            return []
+            return [], False
 
         subdirs: list[tuple[str, Path]] = []
         try:
@@ -514,11 +516,13 @@ class CleanupScanner:
                         continue
                     if entry.is_dir(follow_symlinks=False):
                         subdirs.append((entry.name, Path(entry.path)))
+        except PermissionError:
+            return [], True
         except OSError:
-            return []
+            return [], False
 
         if not subdirs:
-            return []
+            return [], False
 
         size_map = batch_du_size_bytes(
             [p for _, p in subdirs],
@@ -586,7 +590,7 @@ class CleanupScanner:
                 }
             )
         notices.sort(key=lambda n: n.get("size_bytes", 0), reverse=True)
-        return notices
+        return notices, False
 
     def _scan_xcode_blackhole_readonly_notices(
         self,
@@ -640,13 +644,14 @@ class CleanupScanner:
             )
         return notices
 
-    def _scan_readonly_notices(self, cancel_event: threading.Event | None = None) -> list[dict[str, Any]]:
+    def _scan_readonly_notices(self, cancel_event: threading.Event | None = None) -> tuple[list[dict[str, Any]], bool]:
         """Collect all read-only large space notices (Docker VM, iOS backups, Xcode blackholes)."""
         notices: list[dict[str, Any]] = []
         notices.extend(self._scan_docker_readonly_notice())
-        notices.extend(self._scan_ios_backup_readonly_notices(cancel_event=cancel_event))
+        ios_notices, ios_needs_fda = self._scan_ios_backup_readonly_notices(cancel_event=cancel_event)
+        notices.extend(ios_notices)
         notices.extend(self._scan_xcode_blackhole_readonly_notices(cancel_event=cancel_event))
-        return notices
+        return notices, ios_needs_fda
 
     def _scan_app_caches(self, cancel_event: threading.Event | None = None) -> list[CleanupItem]:
         results: list[CleanupItem] = []
@@ -671,7 +676,7 @@ class CleanupScanner:
                         continue
                     if entry.name.lower() in IGNORED_METADATA_NAMES or entry.name.startswith("."):
                         continue
-                    if entry.name.lower() in ("klear", "com.klear.app"):
+                    if SafetyGuard._is_klear_self_id(entry.name):
                         continue
                     entry_path = Path(entry.path)
                     real_p = os.path.realpath(entry_path)
@@ -867,7 +872,7 @@ class CleanupScanner:
                         continue
                     if entry.name.lower() in IGNORED_METADATA_NAMES or entry.name.startswith("."):
                         continue
-                    if entry.name.lower() in ("klear", "com.klear.app"):
+                    if SafetyGuard._is_klear_self_id(entry.name):
                         continue
                     entry_path = Path(entry.path)
                     # Proxy logs under ~/Library/Logs are handled by dedicated proxy_logs scanner

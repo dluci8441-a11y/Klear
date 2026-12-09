@@ -62,6 +62,8 @@ class StorageManager:
 
     def __init__(self, data_dir: Path | str | None = None) -> None:
         self._lock = threading.RLock()
+        self._excl_cache_mtime_ns: int | None = None
+        self._excl_cache_norm_paths: frozenset[str] | None = None
         self.data_dir = Path(data_dir) if data_dir is not None else _default_data_dir()
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.exclusions_file = self.data_dir / "exclusions.json"
@@ -124,11 +126,26 @@ class StorageManager:
 
     def get_exclusion_norm_paths(self) -> set[str]:
         with self._lock:
+            try:
+                cur_mtime: int | None = os.stat(self.exclusions_file).st_mtime_ns
+            except OSError:
+                cur_mtime = None
+            if (
+                self._excl_cache_norm_paths is not None
+                and cur_mtime is not None
+                and self._excl_cache_mtime_ns == cur_mtime
+            ):
+                return set(self._excl_cache_norm_paths)
             result: set[str] = set()
             for entry in self._read_json_list(self.exclusions_file):
                 rp = entry.get("real_path") or entry.get("path")
                 if rp:
                     result.add(self._norm_key(str(rp)))
+            self._excl_cache_norm_paths = frozenset(result)
+            try:
+                self._excl_cache_mtime_ns = os.stat(self.exclusions_file).st_mtime_ns
+            except OSError:
+                self._excl_cache_mtime_ns = None
             return result
 
     def add_exclusion(self, path: str, note: str | None = None) -> dict[str, Any]:
@@ -150,6 +167,8 @@ class StorageManager:
             }
             items.insert(0, record)
             self._write_json_atomic(self.exclusions_file, items)
+            self._excl_cache_norm_paths = None
+            self._excl_cache_mtime_ns = None
             return record
 
     def remove_exclusion(self, path: str) -> bool:
@@ -167,6 +186,8 @@ class StorageManager:
             if len(filtered) == len(items):
                 return False
             self._write_json_atomic(self.exclusions_file, filtered)
+            self._excl_cache_norm_paths = None
+            self._excl_cache_mtime_ns = None
             return True
 
     def get_history(self, limit: int = 100) -> list[dict[str, Any]]:

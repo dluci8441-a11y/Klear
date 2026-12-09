@@ -30,19 +30,21 @@ def build_icns(assets_dir: Path) -> Path:
         (512, "icon_512x512.png"),
         (1024, "icon_512x512@2x.png"),
     ]
-    for px, fname in specs:
+    try:
+        for px, fname in specs:
+            subprocess.run(
+                ["sips", "-z", str(px), str(px), str(png_1024), "--out", str(iconset_dir / fname)],
+                check=True,
+                capture_output=True,
+            )
+
         subprocess.run(
-            ["sips", "-z", str(px), str(px), str(png_1024), "--out", str(iconset_dir / fname)],
+            ["iconutil", "-c", "icns", str(iconset_dir), "-o", str(icns_path)],
             check=True,
             capture_output=True,
         )
-
-    subprocess.run(
-        ["iconutil", "-c", "icns", str(iconset_dir), "-o", str(icns_path)],
-        check=True,
-        capture_output=True,
-    )
-    shutil.rmtree(iconset_dir, ignore_errors=True)
+    finally:
+        shutil.rmtree(iconset_dir, ignore_errors=True)
     return icns_path
 
 

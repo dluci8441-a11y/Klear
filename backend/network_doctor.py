@@ -832,9 +832,23 @@ class NetworkDoctor:
                         bundle_id = None
 
             hay = f"{proc_name} {exe_path or ''} {bundle_id or ''}".lower()
+            is_warp_terminal = bool(
+                (bundle_id and bundle_id.lower().startswith("dev.warp."))
+                or (exe_path and "/warp.app/" in exe_path.lower())
+                or (proc_name.lower() == "warp" and "cloudflare" not in hay)
+            )
             proxy_tag: str | None = None
+            short_boundary_tokens = {"surge", "stash", "xray"}
             for tok, label in proxy_patterns:
-                if tok in hay:
+                if is_warp_terminal and "warp" in label.lower():
+                    continue
+                if tok == "surge" and "surge xt" in hay:
+                    continue
+                if tok in short_boundary_tokens:
+                    if re.search(rf"(?<![a-z0-9]){re.escape(tok)}(?![a-z0-9])", hay):
+                        proxy_tag = label
+                        break
+                elif tok in hay:
                     proxy_tag = label
                     break
 

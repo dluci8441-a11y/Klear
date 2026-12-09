@@ -17,7 +17,22 @@ English | [简体中文](README.zh-CN.md)
 
 ---
 
-<!-- Screenshots placeholder: add PNG assets under docs/screenshots/ and reference them here when ready -->
+## Preview
+
+<p align="center">
+  <img src="docs/screenshots/overview-dark.png" width="820" alt="Klear Smart Overview — Dark Mode" />
+  <br />
+  <sub><em>Smart Overview — Real disk space, hardware vitals, and transparent health scoring</em></sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/space-lens-dark.png" width="48%" alt="Klear Space Lens — Sunburst & Directory Breakdown" />
+  <img src="docs/screenshots/cleanup-light.png" width="48%" alt="Klear Mist Light Theme — Junk & 8-App Chat Cleaner" />
+  <br />
+  <sub><em>Left: Space Lens dual-ring sunburst & directory breakdown · Right: Mist Light theme & 8-app chat cleaner entry</em></sub>
+</p>
+
+---
 
 ## Core Safety Guarantees
 
@@ -113,7 +128,7 @@ Build a standalone `dist/Klear.app` bundle:
 ./build_app.sh
 ```
 
-Build and package a drag-to-install `dist/Klear-v1.0.0-<arch>.dmg` using native `hdiutil`:
+Build and package a drag-to-install `dist/Klear-v1.0.1-<arch>.dmg` using native `hdiutil`:
 
 ```bash
 ./build_app.sh --dmg
@@ -122,7 +137,7 @@ Build and package a drag-to-install `dist/Klear-v1.0.0-<arch>.dmg` using native 
 Optional environment variables & flags:
 - `PYTHON_BIN=/opt/homebrew/bin/python3.11` — choose a specific Python interpreter
 - `KLEAR_SIGN_IDENTITY="Klear Local"` — sign with a local keychain code-signing certificate (falls back automatically to ad-hoc `-` signing if absent)
-- `--version v1.0.0 --arch arm64` — override version or architecture tag in the DMG filename
+- `--version v1.0.1 --arch arm64` — override version or architecture tag in the DMG filename
 
 ---
 

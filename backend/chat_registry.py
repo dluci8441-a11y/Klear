@@ -299,13 +299,8 @@ def match_chat_root(parts_low: tuple[str, ...]) -> tuple[str, tuple[str, ...]] |
             return "dingtalk_container", parts_low[3:]
         if leaf == "com.tencent.qq":
             return "qq", parts_low[3:]
-        if (
-            leaf == "com.tinyspeck.slackmacgap"
-            and len(parts_low) >= 6
-            and parts_low[3:6] == ("data", "library", "application support")
-        ):
-            if len(parts_low) == 6 or parts_low[6] == "slack":
-                return ("slack_container", parts_low[7:]) if len(parts_low) >= 7 else None
+        if leaf == "com.tinyspeck.slackmacgap":
+            return "slack_container", parts_low[3:]
     elif parent == "application support":
         if leaf == "com.tencent.xinwechat":
             return "wechat_legacy", parts_low[3:]
@@ -412,7 +407,9 @@ def is_chat_core_protected_path(
         if "documents" in sub:
             doc_idx = sub.index("documents")
             rel_doc = sub[doc_idx + 1 :]
-            if len(rel_doc) <= 2 and (not rel_doc or rel_doc[-1] in ("file", "image", "video", "files", "images", "videos")):
+            if len(rel_doc) == 0 or len(rel_doc) == 1:
+                return "钉钉账号与文档核心目录受保护"
+            if len(rel_doc) == 2 and rel_doc[-1] in ("file", "image", "video", "files", "images", "videos"):
                 return "钉钉文档与接收媒体根目录受保护，仅允许逐项清理超期单文件"
 
     elif root_kind == "qq":
@@ -426,7 +423,11 @@ def is_chat_core_protected_path(
                 return "QQ 接收媒体根目录受保护，仅允许逐项清理超期单文件"
 
     elif root_kind == "telegram_native":
-        if joined in {"appstore"} or (len(sub) == 2 and sub[0] == "appstore"):
+        if (
+            joined in {"appstore", "stable", "beta"}
+            or (len(sub) == 1 and sub[0].startswith("account-"))
+            or (len(sub) == 2 and sub[0] in ("appstore", "stable", "beta"))
+        ):
             return "Telegram 账号主目录受保护"
         if "postbox" in sub:
             pb_idx = sub.index("postbox")
@@ -439,7 +440,23 @@ def is_chat_core_protected_path(
             if len(sub) == 1 or sub[1] != "user_data":
                 return "Telegram Desktop tdata 根目录及加密密钥文件受铁律保护，严禁删除"
 
-    elif root_kind in ("slack_support", "slack_container", "discord"):
+    elif root_kind == "slack_container":
+        if joined in {
+            "data",
+            "data/library",
+            "data/library/preferences",
+            "data/library/application support",
+            "data/library/application support/slack",
+        }:
+            return "Slack 核心容器根目录受保护"
+        if len(sub) >= 4 and sub[:4] == ("data", "library", "application support", "slack"):
+            slack_sub = sub[4:]
+            if slack_sub and slack_sub[0] in ("network", "storage", "service worker") and len(slack_sub) == 1:
+                return "聊天应用登录与存储根目录受保护"
+            if len(slack_sub) >= 2 and slack_sub[:2] == ("storage", "root-state.json"):
+                return "Slack 工作区核心状态文件受铁律保护"
+
+    elif root_kind in ("slack_support", "discord"):
         if sub[0] in ("network", "storage", "service worker") and len(sub) == 1:
             return "聊天应用登录与存储根目录受保护"
         if len(sub) >= 2 and sub[:2] == ("storage", "root-state.json"):
@@ -554,7 +571,16 @@ def is_allowed_chat_cleanup_path(parts_low: tuple[str, ...], real_path: str) -> 
             return None
         return "Telegram Desktop 仅允许清理 tdata/user_data 媒体缓存，密钥目录已锁定"
 
-    if root_kind in ("slack_support", "slack_container"):
+    if root_kind == "slack_container":
+        if len(sub) >= 5 and sub[:4] == ("data", "library", "application support", "slack"):
+            slack_sub = sub[4:]
+            if slack_sub[0] in ("cache", "code cache", "gpucache", "dawngraphitecache", "dawnwebgpucache", "logs"):
+                return None
+            if len(slack_sub) >= 2 and slack_sub[0] == "service worker" and slack_sub[1] in ("cachestorage", "scriptcache"):
+                return None
+        return "该 Slack 路径不在安全专清允许范围内"
+
+    if root_kind == "slack_support":
         if sub and sub[0] in ("cache", "code cache", "gpucache", "dawngraphitecache", "dawnwebgpucache", "logs"):
             return None
         if len(sub) >= 2 and sub[0] == "service worker" and sub[1] in ("cachestorage", "scriptcache"):
