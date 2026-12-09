@@ -1,0 +1,35 @@
+# Virtual environments & env files
+.venv/
+venv/
+.env
+.env.*
+
+# Python caches & test artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# macOS metadata
+.DS_Store
+._*
+
+# Local runtime data & receipts (preserve empty directory placeholder)
+data/*
+!data/.gitkeep
+*.log
+
+# Local debug / probe / preview outputs
+wkwebview_probe.json
+*_probe.json
+assets_preview.png
+
+# Desktop & DMG packaging artifacts
+build/
+dist/
+*.spec
+*.dmg
+*.app/
+assets/*.iconset/

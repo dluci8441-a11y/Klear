@@ -1,0 +1,6 @@
+-r requirements.txt
+pywebview>=5.1,<7.0
+pyinstaller>=6.10,<7.0
+pyobjc-framework-Cocoa>=10.0,<14.0
+pyobjc-framework-WebKit>=10.0,<14.0
+pyobjc-framework-Quartz>=10.0,<14.0

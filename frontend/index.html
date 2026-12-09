@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-view="overview">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Klear — Mac 安全清理与空间整理</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Full-Window One-Page-One-Color Aurora Canvas (Pre-Composited Opacity Layers) -->
+    <div class="aurora-bg" id="aurora-bg" aria-hidden="true">
+      <div class="aurora-layer" data-aurora-view="overview"></div>
+      <div class="aurora-layer" data-aurora-view="cleanup"></div>
+      <div class="aurora-layer" data-aurora-view="space"></div>
+      <div class="aurora-layer" data-aurora-view="apps"></div>
+      <div class="aurora-layer" data-aurora-view="network"></div>
+    </div>
+
+    <!-- macOS Translucent Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="sidebar-traffic-spacer pywebview-drag-region"></div>
+        <div class="brand-header pywebview-drag-region">
+          <div class="brand-logo" id="brand-logo-slot"></div>
+          <div class="brand-copy">
+            <div class="brand-title">Klear</div>
+            <div class="brand-sub">本地运行 · 随时可还原</div>
+          </div>
+        </div>
+
+        <nav class="nav-list" id="nav-list" aria-label="主导航">
+          <button class="nav-item active" data-view="overview">
+            <span class="nav-icon" data-icon="dashboard"></span>
+            <span>智能体检</span>
+          </button>
+          <button class="nav-item" data-view="cleanup">
+            <span class="nav-icon" data-icon="sparkles"></span>
+            <span>垃圾清理</span>
+          </button>
+          <button class="nav-item" data-view="space">
+            <span class="nav-icon" data-icon="layers"></span>
+            <span>空间透视</span>
+          </button>
+          <button class="nav-item" data-view="leftovers">
+            <span class="nav-icon" data-icon="archive"></span>
+            <span>应用程序</span>
+          </button>
+          <button class="nav-item" data-view="network">
+            <span class="nav-icon" data-icon="wifi"></span>
+            <span>网络诊断</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-protect-line" title="仅移入废纸篓 · 代理配置已锁定 · 零隐私上传">
+          <span class="status-dot dot-green"></span>
+          <span class="sb-micro-text">代理与隐私保护中</span>
+        </div>
+
+        <div class="sidebar-tool-dock" role="toolbar" aria-label="常用工具">
+          <button class="tool-icon-btn" id="btn-open-exclusions" title="永久排除列表" aria-label="永久排除列表">
+            <span class="nav-icon" data-icon="ban"></span>
+          </button>
+          <button class="tool-icon-btn" id="btn-open-history" title="清理回执记录" aria-label="清理回执记录">
+            <span class="nav-icon" data-icon="history"></span>
+          </button>
+          <button class="tool-icon-btn" id="btn-open-preferences" title="偏好设置 (⌘,)" aria-label="偏好设置">
+            <span class="nav-icon" data-icon="settings"></span>
+          </button>
+          <button class="tool-icon-btn" id="btn-toggle-theme" title="切换亮色外观" aria-label="切换亮色外观">
+            <span class="nav-icon" data-icon="sun" id="theme-icon-slot"></span>
+            <span id="theme-label" class="sr-only">切换亮色外观</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-area">
+      <div class="main-drag-spacer pywebview-drag-region"></div>
+      <header class="topbar">
+        <div class="topbar-meta">
+          <h1 class="view-title" id="view-title">智能体检</h1>
+          <p class="view-subtitle" id="view-subtitle">一键检测低风险缓存、硬盘余量与代理保护</p>
+        </div>
+        <div class="topbar-actions" id="topbar-actions"></div>
+      </header>
+
+      <div id="fda-banner-slot" class="fda-banner-slot hidden"></div>
+
+      <div class="content-scroll" id="view-container">
+        <!-- Rendered dynamically by app.js -->
+      </div>
+
+      <div id="action-dock-slot" class="action-dock-slot hidden"></div>
+    </main>
+  </div>
+
+  <!-- Modal -->
+  <div class="modal-backdrop hidden" id="modal-backdrop">
+    <div class="modal-card" id="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-header">
+        <h3 id="modal-title">详情</h3>
+        <button class="icon-close" id="modal-close" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-footer" id="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Global Command Palette (⌘K) -->
+  <div class="cmdk-backdrop hidden" id="cmdk-backdrop" role="dialog" aria-modal="true" aria-label="快速命令面板">
+    <div class="cmdk-card" id="cmdk-card">
+      <div class="cmdk-input-row">
+        <span class="cmdk-search-icon" data-icon="search"></span>
+        <input class="cmdk-input" id="cmdk-input" type="text" autocomplete="off" spellcheck="false" placeholder="搜索页面、操作、已安装软件或钉选目录…" />
+        <span class="cmdk-kbd">Esc</span>
+      </div>
+      <div class="cmdk-list" id="cmdk-list" role="listbox"></div>
+      <div class="cmdk-footer">
+        <span>↑↓ 选择</span>
+        <span>↵ 执行</span>
+        <span>⌘K 打开/关闭</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Native-feel Context Menu -->
+  <div class="ctx-menu hidden" id="ctx-menu" role="menu"></div>
+
+  <div class="toast-container" id="toast-container"></div>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/emblems.js"></script>
+  <script src="/static/js/charts.js"></script>
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

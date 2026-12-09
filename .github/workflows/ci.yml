@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test-macos:
+    name: Verify & Pytest (macOS Apple Silicon)
+    runs-on: macos-14
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Create virtual environment & install dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/pip install -r requirements-desktop.txt pytest httpx
+
+      - name: Check shell scripts
+        run: bash -n build_app.sh scripts/build_dmg.sh start.command
+
+      - name: Check frontend JS syntax & CSS brace balance
+        run: |
+          node --check frontend/js/api.js
+          node --check frontend/js/icons.js
+          node --check frontend/js/emblems.js
+          node --check frontend/js/charts.js
+          node --check frontend/js/app.js
+          .venv/bin/python -c 's=open("frontend/css/style.css", encoding="utf-8").read(); assert s.count("{")==s.count("}"); print("CSS braces:", s.count("{"))'
+
+      - name: Run full pytest safety & engine suite
+        run: .venv/bin/python -m pytest -q
