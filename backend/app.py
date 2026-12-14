@@ -26,6 +26,7 @@ from .models import (
     PathRequest,
     PreferencesPayload,
     QuitAppRequest,
+    ReleaseOpenRequest,
     RestoreRequest,
     SimilarImageScanRequest,
     TrashRequest,
@@ -39,7 +40,12 @@ from .scanner_launch_agents import LaunchAgentScanner
 from .scanner_leftovers import LeftoverScanner
 from .scanner_space import ScanCancelledError, SpaceScanner
 from .storage import StorageManager
-from .system_info import get_hardware_details, get_overview_snapshot, invalidate_trash_cache
+from .system_info import (
+    check_github_latest_release,
+    get_hardware_details,
+    get_overview_snapshot,
+    invalidate_trash_cache,
+)
 
 THUMBNAIL_MIME_MAP: dict[str, str] = {
     ".webp": "image/webp",
@@ -430,6 +436,10 @@ def create_app(
     def system_hardware(refresh: bool = Query(default=False)) -> dict[str, Any]:
         return get_hardware_details(force_refresh=refresh)
 
+    @app.get("/api/system/check-update")
+    def system_check_update() -> dict[str, Any]:
+        return check_github_latest_release(APP_VERSION)
+
     @app.get("/api/scan/cleanup")
     def scan_cleanup(scan_id: str | None = Query(default=None)) -> Any:
         sid, cancel_ev = _register_cancel(scan_id)
@@ -713,6 +723,7 @@ def create_app(
                 "large_file_threshold_mb": req.large_file_threshold_mb,
                 "pinned_space_dirs": validated_pins[:2],
                 "display_name": req.display_name,
+                "language": req.language,
             }
         )
         if pruned_pins:
@@ -757,6 +768,19 @@ def create_app(
             return {"success": True, "url": url}
         except Exception as exc:
             raise HTTPException(status_code=500, detail="无法打开系统设置，请手动前往隐私与安全性") from exc
+
+    @app.post("/api/actions/open-release-page")
+    def action_open_release_page(req: ReleaseOpenRequest | None = None) -> dict[str, Any]:
+        raw = str(req.url if req is not None else "").strip()
+        official_prefix = "https://github.com/dluci8441-a11y/Klear"
+        target_url = raw if raw else f"{official_prefix}/releases"
+        if not target_url.startswith(official_prefix):
+            raise HTTPException(status_code=400, detail="仅允许打开 Klear 官方 GitHub Release 页面")
+        try:
+            subprocess.run(["open", target_url], check=False, timeout=5)
+            return {"success": True, "url": target_url}
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail="无法在浏览器中打开发布页面") from exc
 
     @app.get("/api/exclusions")
     def get_exclusions() -> dict[str, Any]:

@@ -225,6 +225,25 @@ class DesktopBridge:
             _apply_theme()
         return True
 
+    def set_window_language(self, lang: str = "zh-CN") -> bool:
+        """Sync native macOS menu bar items with the active UI language."""
+        norm = "en" if str(lang).lower().startswith("en") else "zh-CN"
+        win = self._window
+        if win is not None and getattr(win, "_klear_menu_lang", None) == norm:
+            return True
+        try:
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(lambda: _install_macos_menu(window=win, lang=norm))
+            if win is not None:
+                try:
+                    win._klear_menu_lang = norm
+                except Exception:
+                    pass
+            return True
+        except Exception:
+            return False
+
     def perform_titlebar_double_click(self) -> bool:
         """Respect macOS System Settings AppleActionOnDoubleClick on custom drag titlebar."""
         try:
@@ -484,14 +503,15 @@ def _get_menu_target_class() -> Any:
     return _MENU_TARGET_CLASS
 
 
-def _install_macos_menu(window: Any = None) -> list[str]:
-    """Install native macOS Edit / View / Window menu items alongside PyWebView's app menu."""
+def _install_macos_menu(window: Any = None, lang: str = "zh-CN") -> list[str]:
+    """Install native macOS Edit / Go / View / Window menu items alongside PyWebView's app menu."""
     global _MENU_TARGET_REF
     try:
         import AppKit
     except ImportError:
         return []
 
+    is_en = str(lang).lower().startswith("en")
     target_cls = _get_menu_target_class()
 
     app = AppKit.NSApplication.sharedApplication()
@@ -508,7 +528,8 @@ def _install_macos_menu(window: Any = None) -> list[str]:
     shift_mask = getattr(AppKit, "NSEventModifierFlagShift", 1 << 17)
     ctrl_mask = getattr(AppKit, "NSEventModifierFlagControl", 1 << 18)
 
-    # 0. Ensure 偏好设置… (⌘,) exists in Application Menu (index 0)
+    pref_title = "Settings…" if is_en else "偏好设置…"
+    # 0. Ensure 偏好设置… / Settings… (⌘,) exists in Application Menu (index 0)
     if main_menu.numberOfItems() > 0:
         app_menu_item = main_menu.itemAtIndex_(0)
         app_submenu = app_menu_item.submenu() if app_menu_item is not None else None
@@ -516,12 +537,17 @@ def _install_macos_menu(window: Any = None) -> list[str]:
             has_pref = False
             for idx in range(app_submenu.numberOfItems()):
                 it = app_submenu.itemAtIndex_(idx)
-                if it is not None and (it.keyEquivalent() == "," or "偏好" in str(it.title() or "")):
+                if it is not None and (
+                    it.keyEquivalent() == ","
+                    or "偏好" in str(it.title() or "")
+                    or "Settings" in str(it.title() or "")
+                ):
+                    it.setTitle_(pref_title)
                     has_pref = True
                     break
             if not has_pref:
                 pref_mi = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-                    "偏好设置…", "openPreferences:", ","
+                    pref_title, "openPreferences:", ","
                 )
                 pref_mi.setTarget_(_MENU_TARGET_REF)
                 pref_mi.setKeyEquivalentModifierMask_(cmd_mask)
@@ -529,39 +555,41 @@ def _install_macos_menu(window: Any = None) -> list[str]:
                 app_submenu.insertItem_atIndex_(AppKit.NSMenuItem.separatorItem(), insert_pos)
                 app_submenu.insertItem_atIndex_(pref_mi, insert_pos)
 
-    # 1. 编辑 (First-Responder native bindings)
-    edit_item = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("编辑", None, "")
-    edit_menu = AppKit.NSMenu.alloc().initWithTitle_("编辑")
-    edit_menu.addItemWithTitle_action_keyEquivalent_("撤销", "undo:", "z")
-    redo_item = edit_menu.addItemWithTitle_action_keyEquivalent_("重做", "redo:", "z")
+    # 1. 编辑 / Edit (First-Responder native bindings)
+    edit_title = "Edit" if is_en else "编辑"
+    edit_item = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(edit_title, None, "")
+    edit_menu = AppKit.NSMenu.alloc().initWithTitle_(edit_title)
+    edit_menu.addItemWithTitle_action_keyEquivalent_("Undo" if is_en else "撤销", "undo:", "z")
+    redo_item = edit_menu.addItemWithTitle_action_keyEquivalent_("Redo" if is_en else "重做", "redo:", "z")
     redo_item.setKeyEquivalentModifierMask_(cmd_mask | shift_mask)
     edit_menu.addItem_(AppKit.NSMenuItem.separatorItem())
     for title, selector, key in (
-        ("剪切", "cut:", "x"),
-        ("复制", "copy:", "c"),
-        ("粘贴", "paste:", "v"),
-        ("全选", "selectAll:", "a"),
+        ("Cut" if is_en else "剪切", "cut:", "x"),
+        ("Copy" if is_en else "复制", "copy:", "c"),
+        ("Paste" if is_en else "粘贴", "paste:", "v"),
+        ("Select All" if is_en else "全选", "selectAll:", "a"),
     ):
         edit_menu.addItemWithTitle_action_keyEquivalent_(title, selector, key)
     edit_item.setSubmenu_(edit_menu)
     main_menu.addItem_(edit_item)
 
-    # 2. 前往 (快速命令面板 ⌘K + 5 个主模块 ⌘1~⌘5)
-    goto_item = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("前往", None, "")
-    goto_menu = AppKit.NSMenu.alloc().initWithTitle_("前往")
+    # 2. 前往 / Go (⌘K + 5 Modules ⌘1~⌘5 + Analyze Folder ⌘O)
+    goto_title = "Go" if is_en else "前往"
+    goto_item = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(goto_title, None, "")
+    goto_menu = AppKit.NSMenu.alloc().initWithTitle_(goto_title)
     cmdk_mi = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-        "快速命令面板…", "openCommandPalette:", "k"
+        "Command Palette…" if is_en else "快速命令面板…", "openCommandPalette:", "k"
     )
     cmdk_mi.setTarget_(_MENU_TARGET_REF)
     cmdk_mi.setKeyEquivalentModifierMask_(cmd_mask)
     goto_menu.addItem_(cmdk_mi)
     goto_menu.addItem_(AppKit.NSMenuItem.separatorItem())
     for title, sel, key in (
-        ("智能体检", "gotoOverview:", "1"),
-        ("垃圾清理", "gotoCleanup:", "2"),
-        ("空间透视", "gotoSpace:", "3"),
-        ("应用程序", "gotoApps:", "4"),
-        ("网络诊断", "gotoNetwork:", "5"),
+        ("Smart Scan" if is_en else "智能体检", "gotoOverview:", "1"),
+        ("Junk Cleanup" if is_en else "垃圾清理", "gotoCleanup:", "2"),
+        ("Space Lens" if is_en else "空间透视", "gotoSpace:", "3"),
+        ("Applications" if is_en else "应用程序", "gotoApps:", "4"),
+        ("Network Doctor" if is_en else "网络诊断", "gotoNetwork:", "5"),
     ):
         mi = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, sel, key)
         mi.setTarget_(_MENU_TARGET_REF)
@@ -569,7 +597,7 @@ def _install_macos_menu(window: Any = None) -> list[str]:
         goto_menu.addItem_(mi)
     goto_menu.addItem_(AppKit.NSMenuItem.separatorItem())
     open_dir_mi = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-        "选择文件夹进行空间透视…", "openSpaceFolder:", "o"
+        "Analyze Folder…" if is_en else "选择文件夹进行空间透视…", "openSpaceFolder:", "o"
     )
     open_dir_mi.setTarget_(_MENU_TARGET_REF)
     open_dir_mi.setKeyEquivalentModifierMask_(cmd_mask)
@@ -577,44 +605,52 @@ def _install_macos_menu(window: Any = None) -> list[str]:
     goto_item.setSubmenu_(goto_menu)
     main_menu.addItem_(goto_item)
 
-    # 3. 显示
-    view_item = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("显示", None, "")
-    view_menu = AppKit.NSMenu.alloc().initWithTitle_("显示")
+    # 3. 显示 / View
+    view_title = "View" if is_en else "显示"
+    view_item = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(view_title, None, "")
+    view_menu = AppKit.NSMenu.alloc().initWithTitle_(view_title)
     theme_mi = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-        "切换浅色 / 暗色外观", "toggleAppearance:", ""
+        "Toggle Light / Dark Appearance" if is_en else "切换浅色 / 暗色外观", "toggleAppearance:", ""
     )
     theme_mi.setTarget_(_MENU_TARGET_REF)
     view_menu.addItem_(theme_mi)
     refresh_mi = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-        "刷新当前页面", "refreshCurrentPage:", "r"
+        "Refresh Current View" if is_en else "刷新当前页面", "refreshCurrentPage:", "r"
     )
     refresh_mi.setTarget_(_MENU_TARGET_REF)
     view_menu.addItem_(refresh_mi)
     diag_mi = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-        "复制本机只读诊断摘要", "copyDiagSummary:", ""
+        "Copy Read-Only Diagnostics" if is_en else "复制本机只读诊断摘要", "copyDiagSummary:", ""
     )
     diag_mi.setTarget_(_MENU_TARGET_REF)
     view_menu.addItem_(diag_mi)
     view_menu.addItem_(AppKit.NSMenuItem.separatorItem())
     fs_mi = view_menu.addItemWithTitle_action_keyEquivalent_(
-        "进入 / 退出全屏", "toggleFullScreen:", "f"
+        "Toggle Full Screen" if is_en else "进入 / 退出全屏", "toggleFullScreen:", "f"
     )
     fs_mi.setKeyEquivalentModifierMask_(cmd_mask | ctrl_mask)
     view_item.setSubmenu_(view_menu)
     main_menu.addItem_(view_item)
 
-    # 4. 窗口
-    win_item = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("窗口", None, "")
-    win_menu = AppKit.NSMenu.alloc().initWithTitle_("窗口")
-    win_menu.addItemWithTitle_action_keyEquivalent_("最小化", "performMiniaturize:", "m")
-    win_menu.addItemWithTitle_action_keyEquivalent_("缩放", "performZoom:", "")
+    # 4. 窗口 / Window
+    win_title = "Window" if is_en else "窗口"
+    win_item = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(win_title, None, "")
+    win_menu = AppKit.NSMenu.alloc().initWithTitle_(win_title)
+    win_menu.addItemWithTitle_action_keyEquivalent_("Minimize" if is_en else "最小化", "performMiniaturize:", "m")
+    win_menu.addItemWithTitle_action_keyEquivalent_("Zoom" if is_en else "缩放", "performZoom:", "")
     win_menu.addItem_(AppKit.NSMenuItem.separatorItem())
-    win_menu.addItemWithTitle_action_keyEquivalent_("关闭窗口", "performClose:", "w")
+    win_menu.addItemWithTitle_action_keyEquivalent_("Close Window" if is_en else "关闭窗口", "performClose:", "w")
     win_item.setSubmenu_(win_menu)
     main_menu.addItem_(win_item)
     app.setWindowsMenu_(win_menu)
 
-    return ["编辑", "前往", "显示", "窗口"]
+    if window is not None:
+        try:
+            window._klear_menu_lang = "en" if is_en else "zh-CN"
+        except Exception:
+            pass
+
+    return [edit_title, goto_title, view_title, win_title]
 
 
 def _configure_macos_window(

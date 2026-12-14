@@ -16,7 +16,9 @@ import {
   renderScanningOrb,
   animateRemovedRows,
   syncAllSegIndicators,
+  bindShiftRangeSelect,
 } from "./ui.js";
+import { tr } from "./i18n.js";
 import { confirmTrashItems, quickLookByPath, revealByPath, showCombinedReceipt, openImageLightbox } from "./actions.js";
 import { bindSpaceCrumbBarEvents, formatSpaceIdleTargetLabel, renderSpaceDirMenuHtml } from "./space.js";
 
@@ -56,8 +58,8 @@ export function renderDuplicateTab() {
   const modeBarHtml = `
     <div class="subtab-bar">
       <div class="seg-control">
-        <button class="seg-btn ${state.dupMode === "exact" ? "active" : ""}" id="dup-mode-exact">完全相同的文件</button>
-        <button class="seg-btn ${state.dupMode === "similar" ? "active" : ""}" id="dup-mode-similar">画面相似的图片</button>
+        <button class="seg-btn ${state.dupMode === "exact" ? "active" : ""}" id="dup-mode-exact">${tr("完全相同的文件", "Exact Duplicates")}</button>
+        <button class="seg-btn ${state.dupMode === "similar" ? "active" : ""}" id="dup-mode-similar">${tr("画面相似的图片", "Similar Photos")}</button>
       </div>
     </div>
   `;
@@ -247,9 +249,9 @@ export function renderDuplicateTab() {
           })}
           <label class="toggle-pill" title="关闭后可找出 1 KB ~ 1 MB 的零碎小文件">
             <input type="checkbox" id="cb-dup-skip-small" ${state.dupSkipSmall ? "checked" : ""} />
-            <span>跳过 &lt;1 MB</span>
+            <span>${tr("跳过 <1 MB", "Skip <1 MB")}</span>
           </label>
-          <button class="btn btn-primary btn-sm" id="btn-run-dup">${icons.search} ${d ? "重新查找" : "查找重复文件"}</button>
+          <button class="btn btn-primary btn-sm" id="btn-run-dup">${icons.search} ${d ? tr("重新查找", "Rescan") : tr("查找重复文件", "Find Duplicates")}</button>
         </div>
       </div>
     </div>
@@ -326,11 +328,11 @@ export function renderDuplicateTab() {
     renderActionDock(`
       <div class="dock-summary">
         <span class="status-dot ${nextCount > 0 ? "dot-blue" : "dot-muted"}"></span>
-        <span>已选 <strong>${nextCount}</strong> 个副本 · 预计移入废纸篓 <strong>${formatSize(nextBytes)}</strong></span>
+        <span>${tr(`已选 <strong>${nextCount}</strong> 个副本 · 预计移入废纸篓 <strong>${formatSize(nextBytes)}</strong>`, `Selected <strong>${nextCount}</strong> copies · Trash <strong>${formatSize(nextBytes)}</strong>`)}</span>
       </div>
       <div class="dock-actions">
-        <button class="btn btn-sm" id="btn-dup-clear">清空选择</button>
-        <button class="btn btn-danger" id="btn-dup-trash" ${nextCount === 0 ? "disabled" : ""}>${icons.trash} 移入废纸篓 (${nextCount})</button>
+        <button class="btn btn-sm" id="btn-dup-clear">${tr("清空选择", "Clear")}</button>
+        <button class="btn btn-danger" id="btn-dup-trash" ${nextCount === 0 ? "disabled" : ""}>${icons.trash} ${tr(`移入废纸篓 (${nextCount})`, `Move to Trash (${nextCount})`)}</button>
       </div>
     `);
     bindDupDockEvents();
@@ -366,13 +368,13 @@ export function renderDuplicateTab() {
         badge.classList.remove("badge-muted", "badge-red", "badge-green");
         if (!f.can_trash) {
           badge.classList.add("badge-muted");
-          badge.textContent = "受保护";
+          badge.textContent = tr("受保护", "Protected");
         } else if (checked) {
           badge.classList.add("badge-red");
-          badge.textContent = "待移入废纸篓";
+          badge.textContent = tr("待移入废纸篓", "Will Trash");
         } else {
           badge.classList.add("badge-green");
-          badge.textContent = isLastSurvivor ? "至少保留 1 份" : "将保留";
+          badge.textContent = isLastSurvivor ? tr("至少保留 1 份", "Keep at least 1") : tr("将保留", "Keep");
         }
       }
     });
@@ -451,7 +453,7 @@ export function renderDuplicateTab() {
           const unchecked = g.files.filter((x) => !state.dupSelected.has(x.path)).length;
           if (unchecked <= 1) {
             cb.checked = false;
-            showToast("每组重复文件至少需保留 1 份");
+            showToast(tr("每组重复文件至少需保留 1 份", "Keep at least 1 copy per duplicate group"));
             return;
           }
           state.dupSelected.add(f.path);
@@ -461,6 +463,25 @@ export function renderDuplicateTab() {
         syncDupGroupUI(gidx);
         updateDupDockOnly();
       };
+    });
+    bindShiftRangeSelect(container, ".dup-cb", (box, _k, targetChecked) => {
+      const gidx = Number(box.dataset.dg);
+      const g = visibleGroups[gidx];
+      const f = g && g.files[Number(box.dataset.df)];
+      if (!g || !f || !f.can_trash) return false;
+      if (targetChecked) {
+        const unchecked = g.files.filter((x) => !state.dupSelected.has(x.path)).length;
+        if (unchecked <= 1) {
+          showToast(tr("每组重复文件至少需保留 1 份", "Keep at least 1 copy per duplicate group"));
+          return false;
+        }
+        state.dupSelected.add(f.path);
+      } else {
+        state.dupSelected.delete(f.path);
+      }
+      syncDupGroupUI(gidx);
+      updateDupDockOnly();
+      return true;
     });
 
     container.querySelectorAll(".dup-file-row[data-ql-path]").forEach((row) => {
@@ -860,7 +881,7 @@ export function renderSimilarImagesTab(container, modeBarHtml) {
           const unchecked = g.files.filter((x) => !state.simSelected.has(x.path)).length;
           if (unchecked <= 1) {
             cb.checked = false;
-            showToast("每组相似图片至少需保留 1 张");
+            showToast(tr("每组相似图片至少需保留 1 张", "Keep at least 1 photo per similar group"));
             return;
           }
           state.simSelected.add(f.path);
@@ -870,6 +891,25 @@ export function renderSimilarImagesTab(container, modeBarHtml) {
         syncSimGroupUI(gidx);
         updateSimDockOnly();
       };
+    });
+    bindShiftRangeSelect(container, ".sim-cb", (box, _k, targetChecked) => {
+      const gidx = Number(box.dataset.sg);
+      const g = d.groups[gidx];
+      const f = g && g.files[Number(box.dataset.sf)];
+      if (!g || !f || !f.can_trash) return false;
+      if (targetChecked) {
+        const unchecked = g.files.filter((x) => !state.simSelected.has(x.path)).length;
+        if (unchecked <= 1) {
+          showToast(tr("每组相似图片至少需保留 1 张", "Keep at least 1 photo per similar group"));
+          return false;
+        }
+        state.simSelected.add(f.path);
+      } else {
+        state.simSelected.delete(f.path);
+      }
+      syncSimGroupUI(gidx);
+      updateSimDockOnly();
+      return true;
     });
   }
 }

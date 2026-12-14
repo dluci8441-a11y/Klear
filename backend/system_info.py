@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import plistlib
@@ -10,6 +11,8 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -750,3 +753,129 @@ def get_overview_snapshot(guard: SafetyGuard, net_doctor: NetworkDoctor) -> dict
         "trash": trash_info,
         "permissions": fda_info,
     }
+
+
+def parse_semver_tuple(raw: str | None) -> tuple[int, int, int]:
+    """Parse a semantic version string such as 'v1.2.0' into a comparable 3-int tuple."""
+    text = str(raw or "").strip().lstrip("vV")
+    m = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", text)
+    if not m:
+        return (0, 0, 0)
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+
+
+def _resolve_system_proxy_map() -> dict[str, str]:
+    """Read macOS HTTP/HTTPS proxy from env or scutil --proxy for manual update checks."""
+    proxies: dict[str, str] = {}
+    env_http = os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy")
+    env_https = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    if env_http:
+        proxies["http"] = env_http
+    if env_https:
+        proxies["https"] = env_https
+    if proxies:
+        return proxies
+    try:
+        proc = subprocess.run(
+            ["scutil", "--proxy"],
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            check=False,
+        )
+        if proc.returncode != 0 or not proc.stdout:
+            return proxies
+        kv: dict[str, str] = {}
+        for line in proc.stdout.splitlines():
+            if ":" in line:
+                k, v = line.split(":", 1)
+                kv[k.strip()] = v.strip()
+        if kv.get("HTTPSEnable") == "1" and kv.get("HTTPSProxy") and kv.get("HTTPSPort"):
+            proxies["https"] = f"http://{kv['HTTPSProxy']}:{kv['HTTPSPort']}"
+        if kv.get("HTTPEnable") == "1" and kv.get("HTTPProxy") and kv.get("HTTPPort"):
+            proxies["http"] = f"http://{kv['HTTPProxy']}:{kv['HTTPPort']}"
+    except Exception:
+        pass
+    return proxies
+
+
+def check_github_latest_release(
+    current_version: str,
+    repo: str = "dluci8441-a11y/Klear",
+    timeout: float = 5.0,
+) -> dict[str, Any]:
+    """User-triggered manual check against GitHub Releases API (never called in background)."""
+    clean_cur = str(current_version or "0.0.0").strip().lstrip("vV") or "0.0.0"
+    default_releases_url = f"https://github.com/{repo}/releases"
+    api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+    req = urllib.request.Request(
+        api_url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"Klear/{clean_cur}",
+        },
+        method="GET",
+    )
+    proxy_map = _resolve_system_proxy_map()
+    opener = (
+        urllib.request.build_opener(urllib.request.ProxyHandler(proxy_map))
+        if proxy_map
+        else urllib.request.build_opener()
+    )
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", 200)
+            raw_bytes = resp.read(256 * 1024)
+        if int(status) >= 400:
+            return {
+                "checked": False,
+                "current_version": clean_cur,
+                "latest_version": "",
+                "has_update": False,
+                "release_url": default_releases_url,
+                "published_at": "",
+                "error": f"GitHub API 返回状态码 {status}",
+            }
+        data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
+        if not isinstance(data, dict):
+            raise ValueError("Invalid release payload")
+        tag_name = str(data.get("tag_name") or data.get("name") or "").strip()
+        latest_clean = tag_name.lstrip("vV")
+        raw_html = str(data.get("html_url") or "").strip()
+        release_url = (
+            raw_html
+            if raw_html.startswith(default_releases_url)
+            else default_releases_url
+        )
+        has_update = bool(
+            latest_clean and parse_semver_tuple(latest_clean) > parse_semver_tuple(clean_cur)
+        )
+        return {
+            "checked": True,
+            "current_version": clean_cur,
+            "latest_version": latest_clean or clean_cur,
+            "has_update": has_update,
+            "release_url": release_url,
+            "published_at": str(data.get("published_at") or "").strip(),
+            "error": None,
+        }
+    except urllib.error.HTTPError as exc:
+        return {
+            "checked": False,
+            "current_version": clean_cur,
+            "latest_version": "",
+            "has_update": False,
+            "release_url": default_releases_url,
+            "published_at": "",
+            "error": f"GitHub API 请求受限或失败 (HTTP {exc.code})",
+        }
+    except Exception as exc:
+        return {
+            "checked": False,
+            "current_version": clean_cur,
+            "latest_version": "",
+            "has_update": False,
+            "release_url": default_releases_url,
+            "published_at": "",
+            "error": str(exc) or "网络连接超时或无法访问 GitHub",
+        }

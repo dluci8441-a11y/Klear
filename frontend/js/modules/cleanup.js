@@ -22,7 +22,10 @@ import {
   animateRemovedRows,
   applyRestoredRowHighlight,
   handleGracefulQuit,
+  bindShiftRangeSelect,
+  enhanceSearchClearButton,
 } from "./ui.js";
+import { tr } from "./i18n.js";
 import { confirmTrashItems, excludeByPath, revealByPath, showCombinedReceipt, openImageLightbox } from "./actions.js";
 
 export function renderChatCleanerModalContent(restoreScrollTop = null) {
@@ -69,7 +72,7 @@ export function renderChatCleanerModalContent(restoreScrollTop = null) {
     ? `
       <div class="chat-app-pills" role="tablist" aria-label="已安装聊天工具">
         <button type="button" class="chat-app-pill ${state.chatActiveApp === "all" ? "active" : ""}" data-chat-app-filter="all">
-          <span>全部已安装 (${installedApps.length})</span>
+          <span>${tr(`全部已安装 (${installedApps.length})`, `All Installed (${installedApps.length})`)}</span>
         </button>
         ${installedApps
           .map((app) => {
@@ -253,11 +256,11 @@ export function renderChatCleanerModalContent(restoreScrollTop = null) {
     ? `
       <div class="chat-filter-toolbar">
         <div class="chat-tier-pills">
-          <button type="button" class="chat-app-pill ${state.chatTierFilter === "all" ? "active" : ""}" data-chat-tier-filter="all">全部类型</button>
-          <button type="button" class="chat-app-pill ${state.chatTierFilter === "temp_cache" ? "active" : ""}" data-chat-tier-filter="temp_cache">纯缓存与日志</button>
-          <button type="button" class="chat-app-pill ${state.chatTierFilter === "old_media" ? "active" : ""}" data-chat-tier-filter="old_media">30 天前媒体</button>
+          <button type="button" class="chat-app-pill ${state.chatTierFilter === "all" ? "active" : ""}" data-chat-tier-filter="all">${tr("全部类型", "All Types")}</button>
+          <button type="button" class="chat-app-pill ${state.chatTierFilter === "temp_cache" ? "active" : ""}" data-chat-tier-filter="temp_cache">${tr("纯缓存与日志", "Caches & Logs")}</button>
+          <button type="button" class="chat-app-pill ${state.chatTierFilter === "old_media" ? "active" : ""}" data-chat-tier-filter="old_media">${tr("30 天前媒体", "Media > 30d")}</button>
         </div>
-        <button class="btn btn-sm" id="btn-chat-modal-refresh" ${state.chatLoading ? "disabled" : ""}>${icons.refresh} 重新统计</button>
+        <button class="btn btn-sm" id="btn-chat-modal-refresh" ${state.chatLoading ? "disabled" : ""}>${icons.refresh} ${tr("重新统计", "Rescan")}</button>
       </div>
     `
     : "";
@@ -288,14 +291,14 @@ export function renderChatCleanerModalContent(restoreScrollTop = null) {
     const selBytes = selectedItems.reduce((s, x) => s + (x.size_bytes || 0), 0);
     modalFooter.innerHTML = `
       <div class="muted tabular" style="margin-right:auto;">
-        已选专清 <strong>${selectedItems.length}</strong> 项 · 预计移入废纸篓 <strong>${formatSize(selBytes)}</strong>
+        ${tr(`已选专清 <strong>${selectedItems.length}</strong> 项 · 预计移入废纸篓 <strong>${formatSize(selBytes)}</strong>`, `Selected <strong>${selectedItems.length}</strong> items · Trash <strong>${formatSize(selBytes)}</strong>`)}
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button class="btn btn-sm" id="btn-chat-select-temp" ${!selectableTemp.length || state.chatLoading ? "disabled" : ""}>仅选纯缓存与日志</button>
-        <button class="btn btn-sm" id="btn-chat-clear" ${!allChatItems.length || state.chatLoading ? "disabled" : ""}>清空勾选</button>
+        <button class="btn btn-sm" id="btn-chat-select-temp" ${!selectableTemp.length || state.chatLoading ? "disabled" : ""}>${tr("仅选纯缓存与日志", "Select Caches Only")}</button>
+        <button class="btn btn-sm" id="btn-chat-clear" ${!allChatItems.length || state.chatLoading ? "disabled" : ""}>${tr("清空勾选", "Clear")}</button>
         <button class="btn btn-danger btn-sm" id="btn-chat-trash" ${
           selectedItems.length === 0 || state.chatLoading ? "disabled" : ""
-        }>${icons.trash} 安全移入废纸篓 (${selectedItems.length})</button>
+        }>${icons.trash} ${tr(`安全移入废纸篓 (${selectedItems.length})`, `Move to Trash (${selectedItems.length})`)}</button>
       </div>
     `;
     const chatSelTempBtn = document.getElementById("btn-chat-select-temp");
@@ -435,7 +438,7 @@ export function renderChatCleanerModalContent(restoreScrollTop = null) {
 }
 
 export function openChatCleanerModal(restoreScrollTop = 0) {
-  openModal("聊天工具专清", "", "", "modal-chat");
+  openModal(tr("聊天工具专清", "Chat Apps Cleaner"), "", "", "modal-chat");
   renderChatCleanerModalContent(restoreScrollTop);
   if (!state.chatAppsData && !state.chatLoading && !state.chatError) {
     loadChatAppsAsync(false);
@@ -454,13 +457,13 @@ export const CLEANUP_CATEGORY_SHORT_LABELS = {
 export function renderTopbarChatCleanerBtnHtml() {
   const chat = state.chatAppsData;
   const suffix = state.chatLoading && !chat
-    ? " (检测中…)"
+    ? tr(" (检测中…)", " (Checking…)")
     : chat && chat.total_reclaimable_human && chat.total_reclaimable_bytes > 0
       ? ` (${escapeHtml(chat.total_reclaimable_human)})`
       : "";
   return `
-    <button type="button" class="btn btn-topbar-chat" id="btn-topbar-chat-cleaner" title="查看与清理聊天工具临时缓存与超期媒体（聊天记录绝对锁定）">
-      ${icons.messageCircle} <span>聊天工具专清${suffix}</span>
+    <button type="button" class="btn btn-topbar-chat" id="btn-topbar-chat-cleaner" title="${tr("查看与清理聊天工具临时缓存与超期媒体（聊天记录绝对锁定）", "Clean chat app caches & old media (chat databases stay strictly locked)")}">
+      ${icons.messageCircle} <span>${tr("聊天工具专清", "Chat Cleaner")}${suffix}</span>
     </button>
   `;
 }
@@ -470,11 +473,11 @@ export function updateChatCleanerSlot() {
   if (topChatBtn && state.view === "cleanup") {
     const chat = state.chatAppsData;
     const suffix = state.chatLoading && !chat
-      ? " (检测中…)"
+      ? tr(" (检测中…)", " (Checking…)")
       : chat && chat.total_reclaimable_human && chat.total_reclaimable_bytes > 0
         ? ` (${escapeHtml(chat.total_reclaimable_human)})`
         : "";
-    topChatBtn.innerHTML = `${icons.messageCircle} <span>聊天工具专清${suffix}</span>`;
+    topChatBtn.innerHTML = `${icons.messageCircle} <span>${tr("聊天工具专清", "Chat Cleaner")}${suffix}</span>`;
   }
   if (state.chatModalOpen) {
     renderChatCleanerModalContent();
@@ -549,24 +552,24 @@ export async function loadChatAppsAsync(force = false) {
 export function renderCleanupRow(item, idxAttrName, idxVal) {
   const checked = state.cleanupSelected.has(item.path) && !item.is_blocked;
   const singleBadge = item.running_app
-    ? `<span class="badge badge-red"><span class="status-dot dot-red"></span> 使用中：${escapeHtml(item.running_app)}</span>`
+    ? `<span class="badge badge-red"><span class="status-dot dot-red"></span> ${tr("使用中：", "Running: ")}${escapeHtml(item.running_app)}</span>`
     : item.is_system_resident
-      ? `<span class="badge badge-muted">系统常驻</span>`
+      ? `<span class="badge badge-muted">${tr("系统常驻", "System Resident")}</span>`
       : item.risk_level === "low"
-        ? `<span class="badge badge-muted"><span class="status-dot dot-green"></span> 放心清理</span>`
-        : `<span class="badge badge-muted"><span class="status-dot dot-yellow"></span> 建议核对</span>`;
+        ? `<span class="badge badge-muted"><span class="status-dot dot-green"></span> ${tr("放心清理", "Safe")}</span>`
+        : `<span class="badge badge-muted"><span class="status-dot dot-yellow"></span> ${tr("建议核对", "Review")}</span>`;
   const crumb = formatPathBreadcrumb(item.path);
-  const lockTitle = item.block_reason || (item.running_app ? `${item.running_app} 正在运行，已锁定保护` : "受系统保护");
+  const lockTitle = item.block_reason || (item.running_app ? tr(`${item.running_app} 正在运行，已锁定保护`, `${item.running_app} is running and locked`) : tr("受系统保护", "Protected"));
   const leftIndicator = item.is_blocked
-    ? `<span class="space-lock-cell" title="${escapeHtml(lockTitle)}" aria-label="受保护">${icons.lock}</span>`
-    : `<input type="checkbox" class="cleanup-cb" ${idxAttrName}="${idxVal}" ${checked ? "checked" : ""} aria-label="选择 ${escapeHtml(item.name)}" />`;
+    ? `<span class="space-lock-cell" title="${escapeHtml(lockTitle)}" aria-label="${tr("受保护", "Protected")}">${icons.lock}</span>`
+    : `<input type="checkbox" class="cleanup-cb" ${idxAttrName}="${idxVal}" ${checked ? "checked" : ""} aria-label="${tr("选择", "Select")} ${escapeHtml(item.name)}" />`;
   const quitBtnHtml =
     item.running_app && item.is_blocked && item.can_graceful_quit && !item.is_system_resident
-      ? `<button type="button" class="btn btn-sm" data-quit-app-cleanup="1" data-quit-bid="${escapeHtml(item.running_bundle_id || "")}" data-quit-name="${escapeHtml(item.running_app)}">优雅退出</button>`
+      ? `<button type="button" class="btn btn-sm" data-quit-app-cleanup="1" data-quit-bid="${escapeHtml(item.running_bundle_id || "")}" data-quit-name="${escapeHtml(item.running_app)}">${tr("优雅退出", "Quit App")}</button>`
       : "";
   const detailNotes = [
     joinExplain(item.what_is_it, item.after_delete),
-    item.block_reason ? `已自动保护：${item.block_reason}` : "",
+    item.block_reason ? `${tr("已自动保护：", "Locked: ")}${item.block_reason}` : "",
   ].filter(Boolean);
   const isExpanded = state.cleanupExpandedPaths.has(item.path);
   return `
@@ -581,7 +584,7 @@ export function renderCleanupRow(item, idxAttrName, idxVal) {
             </div>
             <div class="cleanup-row-line2">
               <span class="cleanup-row-summary" title="${escapeHtml(item.path)}">${escapeHtml(crumb)}</span>
-              <button type="button" class="cleanup-detail-toggle" data-c-detail-toggle="1" aria-expanded="${isExpanded ? "true" : "false"}">${isExpanded ? "收起 ▴" : "详情 ▾"}</button>
+              <button type="button" class="cleanup-detail-toggle" data-c-detail-toggle="1" aria-expanded="${isExpanded ? "true" : "false"}">${isExpanded ? tr("收起 ▴", "Hide ▴") : tr("详情 ▾", "Details ▾")}</button>
             </div>
           </div>
         </div>
@@ -589,8 +592,8 @@ export function renderCleanupRow(item, idxAttrName, idxVal) {
           <div class="size-tag">${item.size_human}</div>
           <div class="row-actions">
             ${quitBtnHtml}
-            <button type="button" class="icon-action-btn" data-c-reveal-path="${escapeHtml(item.path)}" title="在访达中定位">${icons.folder} <span>定位</span></button>
-            <button type="button" class="icon-action-btn" data-c-exclude-path="${escapeHtml(item.path)}" title="加入永久排除列表">${icons.ban} <span>排除</span></button>
+            <button type="button" class="icon-action-btn" data-c-reveal-path="${escapeHtml(item.path)}" title="${tr("在访达中定位", "Reveal in Finder")}">${icons.folder} <span>${tr("定位", "Reveal")}</span></button>
+            <button type="button" class="icon-action-btn" data-c-exclude-path="${escapeHtml(item.path)}" title="${tr("加入永久排除列表", "Add to Exclusions")}">${icons.ban} <span>${tr("排除", "Exclude")}</span></button>
           </div>
         </div>
       </div>
@@ -648,16 +651,16 @@ export function renderCleanupView() {
     const cleanupStageHtml = renderImmersiveStageHtml({
       emblemKey: "cleanup",
       stageClass: "cleanup-launchpad",
-      title: "按需扫描垃圾与缓存",
-      desc: "仅在您主动点击后开始磁盘扫描。全程仅移入 macOS 废纸篓，自动锁定运行中软件、浏览器登录态与代理配置。",
+      title: tr("按需扫描垃圾与缓存", "Scan Junk & Caches On Demand"),
+      desc: tr("仅在您主动点击后开始磁盘扫描。全程仅移入 macOS 废纸篓，自动锁定运行中软件、浏览器登录态与代理配置。", "Only scans when triggered. Moves items to Trash only and keeps running apps, browser logins, and proxy configs locked."),
       features: [
-        { icon: icons.featSparkles, text: "应用纯缓存、浏览器磁盘缓存与系统安全日志" },
-        { icon: icons.featDev, text: "Xcode、Homebrew、uv/pip/npm/Gradle 与 AI 模型缓存" },
-        { icon: icons.featLock, text: "Docker 虚拟盘、iOS 整机备份与 Xcode 归档仅只读提示" },
+        { icon: icons.featSparkles, text: tr("应用纯缓存、浏览器磁盘缓存与系统安全日志", "App caches, browser disk caches, and safe system logs") },
+        { icon: icons.featDev, text: tr("Xcode、Homebrew、uv/pip/npm/Gradle 与 AI 模型缓存", "Xcode, Homebrew, uv/pip/npm/Gradle & AI model caches") },
+        { icon: icons.featLock, text: tr("Docker 虚拟盘、iOS 整机备份与 Xcode 归档仅只读提示", "Docker VM disks, iOS backups & Xcode archives shown read-only") },
       ],
       ctaId: "btn-start-cleanup-inline",
-      ctaLabel: "扫描",
-      ctaAria: "开始扫描垃圾与缓存",
+      ctaLabel: tr("扫描", "Scan"),
+      ctaAria: tr("开始扫描垃圾与缓存", "Start Junk & Cache Scan"),
     });
     container.innerHTML = cleanupStageHtml;
     bindStageParallax(container);
@@ -670,10 +673,13 @@ export function renderCleanupView() {
   const residentItems = d.items.filter((i) => i.is_system_resident);
   const residentBytes = residentItems.reduce((s, i) => s + i.size_bytes, 0);
   if (subtitleEl) {
-    subtitleEl.textContent = `共 ${actionableItems.length} 项 · 可考虑清理 ${d.total_reclaimable_human} · 全部仅移入废纸篓`;
+    subtitleEl.textContent = tr(
+      `共 ${actionableItems.length} 项 · 可考虑清理 ${d.total_reclaimable_human} · 全部仅移入废纸篓`,
+      `${actionableItems.length} items · ${d.total_reclaimable_human} reclaimable · Move to Trash only`
+    );
   }
   if (d.needs_fda) {
-    renderFdaBanner(true, "部分受隐私保护的备份或容器目录需要完全磁盘访问权限后才能完整检测（授权后重启 Klear 生效）。");
+    renderFdaBanner(true, tr("部分受隐私保护的备份或容器目录需要完全磁盘访问权限后才能完整检测（授权后重启 Klear 生效）。", "Full Disk Access is required to inspect some protected backups or containers (restart Klear after granting)."));
   } else {
     renderFdaBanner(false);
   }
@@ -683,7 +689,7 @@ export function renderCleanupView() {
   } else {
     actions.innerHTML = `
       ${renderTopbarChatCleanerBtnHtml()}
-      <button class="btn" id="btn-scan-cleanup">${icons.refresh} 重新扫描</button>
+      <button class="btn" id="btn-scan-cleanup">${icons.refresh} ${tr("重新扫描", "Rescan")}</button>
     `;
     const topChatBtn = document.getElementById("btn-topbar-chat-cleaner");
     if (topChatBtn) {
@@ -710,10 +716,19 @@ export function renderCleanupView() {
     });
   };
 
+  const enShortLabels = {
+    app_cache: "App Caches",
+    app_residuals: "Media & Updates",
+    user_logs: "System Logs",
+    proxy_logs: "Proxy Logs",
+    old_installers: "Installers",
+    dev_ai_cache: "Dev & AI",
+  };
   const catPills = [
-    `<button class="cat-pill ${state.cleanupCategory === "all" ? "active" : ""}" data-cat="all">全部 (${actionableItems.length})</button>`,
+    `<button class="cat-pill ${state.cleanupCategory === "all" ? "active" : ""}" data-cat="all">${tr(`全部 (${actionableItems.length})`, `All (${actionableItems.length})`)}</button>`,
     ...nonEmptyCats.map((c) => {
-      const shortLabel = CLEANUP_CATEGORY_SHORT_LABELS[c.key] || c.label;
+      const zhShort = CLEANUP_CATEGORY_SHORT_LABELS[c.key] || c.label;
+      const shortLabel = tr(zhShort, enShortLabels[c.key] || c.label);
       return `<button class="cat-pill ${state.cleanupCategory === c.key ? "active" : ""}" data-cat="${c.key}" title="${escapeHtml(c.label)} · ${escapeHtml(c.size_human)}">${escapeHtml(shortLabel)} (${c.count})</button>`;
     }),
   ].join("");
@@ -722,8 +737,8 @@ export function renderCleanupView() {
     ? `
       <details class="uncertain-drawer">
         <summary class="uncertain-drawer-summary">
-          <span>系统常驻受保护缓存与日志（一般无需手动处理 · 共 <strong class="tabular">${residentItems.length}</strong> 项 · ${formatSize(residentBytes)}）</span>
-          <span class="muted">点击展开查看 ▾</span>
+          <span>${tr(`系统常驻受保护缓存与日志（一般无需手动处理 · 共 <strong class="tabular">${residentItems.length}</strong> 项 · ${formatSize(residentBytes)}）`, `System Resident Protected Items (<strong class="tabular">${residentItems.length}</strong> items · ${formatSize(residentBytes)})`)}</span>
+          <span class="muted">${tr("点击展开查看 ▾", "Expand ▾")}</span>
         </summary>
         <div class="item-list">
           ${residentItems.map((item, ridx) => renderCleanupRow(item, "data-ridx", ridx)).join("")}
@@ -740,9 +755,9 @@ export function renderCleanupView() {
         <summary class="readonly-notices-summary">
           <span class="readonly-notices-summary-main">
             ${icons.lock}
-            <span>大型只读空间提示：<strong>${escapeHtml(notices[0].title)} ${escapeHtml(notices[0].size_human)}</strong>${notices.length > 1 ? ` 等 ${notices.length} 项 · 共 ${escapeHtml(formatSize(noticesTotalBytes))}` : ""}（受保护不删）</span>
+            <span>${tr(`大型只读空间提示：<strong>${escapeHtml(notices[0].title)} ${escapeHtml(notices[0].size_human)}</strong>${notices.length > 1 ? ` 等 ${notices.length} 项 · 共 ${escapeHtml(formatSize(noticesTotalBytes))}` : ""}（受保护不删）`, `Large Read-Only Spaces: <strong>${escapeHtml(notices[0].title)} ${escapeHtml(notices[0].size_human)}</strong>${notices.length > 1 ? ` + ${notices.length - 1} more · ${escapeHtml(formatSize(noticesTotalBytes))}` : ""} (Protected)`)}</span>
           </span>
-          <span class="readonly-notices-toggle">${state.cleanupReadonlyOpen ? "收起 ▴" : "展开查看 ▾"}</span>
+          <span class="readonly-notices-toggle">${state.cleanupReadonlyOpen ? tr("收起 ▴", "Hide ▴") : tr("展开查看 ▾", "View ▾")}</span>
         </summary>
         <div class="readonly-notices-body">
           ${notices
@@ -784,7 +799,7 @@ export function renderCleanupView() {
     <div class="sticky-bar">
       <div class="cleanup-filter-bar">
         <div class="category-tabs">${catPills}</div>
-        <input class="text-input cleanup-search-input" id="cleanup-search-input" value="${escapeHtml(state.cleanupQuery || "")}" placeholder="筛选名称或路径…" />
+        <input class="text-input cleanup-search-input" id="cleanup-search-input" value="${escapeHtml(state.cleanupQuery || "")}" placeholder="${tr("筛选名称或路径…", "Filter by name or path…")}" />
       </div>
     </div>
     <div id="cleanup-list-slot" style="display:flex; flex-direction:column; gap:10px;"></div>
@@ -832,12 +847,12 @@ export function renderCleanupView() {
     renderActionDock(`
       <div class="dock-summary">
         <span class="status-dot ${selectedCount > 0 ? "dot-blue" : "dot-muted"}"></span>
-        <span>已选 <strong>${selectedCount}</strong> 项 · 预计移入废纸篓 <strong>${formatSize(selectedBytes)}</strong></span>
+        <span>${tr(`已选 <strong>${selectedCount}</strong> 项 · 预计移入废纸篓 <strong>${formatSize(selectedBytes)}</strong>`, `Selected <strong>${selectedCount}</strong> items · Trash <strong>${formatSize(selectedBytes)}</strong>`)}</span>
       </div>
       <div class="dock-actions">
         <button class="btn btn-sm" id="btn-select-low-risk">${selectLowRiskLabel}</button>
-        <button class="btn btn-sm" id="btn-clear-cleanup-sel">取消全选</button>
-        <button class="btn btn-danger" id="btn-trash-cleanup" ${selectedCount === 0 ? "disabled" : ""}>${icons.trash} 移入废纸篓 (${selectedCount})</button>
+        <button class="btn btn-sm" id="btn-clear-cleanup-sel">${tr("取消全选", "Clear")}</button>
+        <button class="btn btn-danger" id="btn-trash-cleanup" ${selectedCount === 0 ? "disabled" : ""}>${icons.trash} ${tr(`移入废纸篓 (${selectedCount})`, `Move to Trash (${selectedCount})`)}</button>
       </div>
     `);
 
@@ -937,6 +952,16 @@ export function renderCleanupView() {
         updateCleanupDockOnly();
       };
     });
+    bindShiftRangeSelect(bindScopeRoot, ".cleanup-cb", (box, _k, targetChecked) => {
+      const item = box.hasAttribute("data-cidx")
+        ? visibleItems[Number(box.getAttribute("data-cidx"))]
+        : residentItems[Number(box.getAttribute("data-ridx"))];
+      if (!item || item.is_blocked) return false;
+      if (targetChecked) state.cleanupSelected.add(item.path);
+      else state.cleanupSelected.delete(item.path);
+      updateCleanupDockOnly();
+      return true;
+    });
     bindScopeRoot.querySelectorAll("[data-c-reveal-path]").forEach((btn) => {
       btn.onclick = () => revealByPath(btn.getAttribute("data-c-reveal-path"));
     });
@@ -1003,6 +1028,7 @@ export function renderCleanupView() {
       state.cleanupVisibleLimit = PAGE_SIZE_ITEMS;
       renderCleanupListAndDock();
     });
+    enhanceSearchClearButton(searchInput);
   }
 }
 
@@ -1015,8 +1041,8 @@ export async function runCleanupScan() {
   renderActionDock("");
   const container = document.getElementById("view-container");
   renderScanningOrb(
-    "正在扫描垃圾与缓存…",
-    "按需核查应用缓存、开发构建产物与聊天工具临时文件，聊天库与代理配置全程锁定",
+    tr("正在扫描垃圾与缓存…", "Scanning Junk & Caches…"),
+    tr("按需核查应用缓存、开发构建产物与聊天工具临时文件，聊天库与代理配置全程锁定", "Checking app caches, dev artifacts & chat temp files with databases and proxies locked"),
     async () => {
       state.cleanupScanning = false;
       const stoppedChatScanId = state.chatScanId;
@@ -1036,15 +1062,15 @@ export async function runCleanupScan() {
       await cancelActiveScan(true, token.scanId);
       if (epoch !== state.viewEpoch || state.view !== "cleanup") return;
       renderCleanupView();
-      showToast("已停止当前扫描");
+      showToast(tr("已停止当前扫描", "Scan stopped"));
     },
     container,
     {
       emblemKey: "cleanup",
       stages: [
-        "正在检索常规应用与浏览器纯缓存",
-        "正在扫描开发工具与 AI 模型缓存",
-        "正在同步核查聊天工具空间分布",
+        tr("正在检索常规应用与浏览器纯缓存", "Scanning app & browser disk caches"),
+        tr("正在扫描开发工具与 AI 模型缓存", "Scanning developer & AI model caches"),
+        tr("正在同步核查聊天工具空间分布", "Inspecting chat app temp footprints"),
       ],
     }
   );

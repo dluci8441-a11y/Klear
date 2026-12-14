@@ -26,7 +26,10 @@ import {
   syncAllSegIndicators,
   triggerViewEnter,
   closeSpaceDirMenus,
+  bindShiftRangeSelect,
+  enhanceSearchClearButton,
 } from "./ui.js";
+import { tr } from "./i18n.js";
 import { confirmTrashItems, quickLookByPath, revealByPath, showCombinedReceipt } from "./actions.js";
 
 export async function openFolderForSpaceScan() {
@@ -49,14 +52,14 @@ export function renderSpaceView() {
     state.spaceData && Array.isArray(state.spaceData.large_files)
       ? state.spaceData.large_files.length
       : null;
-  const largeTabLabel = largeCount !== null ? `大文件速查 (${largeCount})` : "大文件速查";
+  const largeTabLabel = largeCount !== null ? `${tr("大文件速查", "Large Files")} (${largeCount})` : tr("大文件速查", "Large Files");
   const showTopRescan = Boolean(state.spaceData && state.spaceSubTab !== "dup");
   actions.innerHTML = `
-    ${showTopRescan ? `<button class="btn" id="btn-run-space">${icons.refresh} 重新分析</button>` : ""}
+    ${showTopRescan ? `<button class="btn" id="btn-run-space">${icons.refresh} ${tr("重新分析", "Re-analyze")}</button>` : ""}
     <div class="seg-control">
-      <button class="seg-btn ${state.spaceSubTab === "lens" ? "active" : ""}" id="sub-lens">空间占比分析</button>
+      <button class="seg-btn ${state.spaceSubTab === "lens" ? "active" : ""}" id="sub-lens">${tr("空间占比分析", "Space Lens")}</button>
       <button class="seg-btn ${state.spaceSubTab === "large" ? "active" : ""}" id="sub-large">${largeTabLabel}</button>
-      <button class="seg-btn ${state.spaceSubTab === "dup" ? "active" : ""}" id="sub-dup">精准找重复文件</button>
+      <button class="seg-btn ${state.spaceSubTab === "dup" ? "active" : ""}" id="sub-dup">${tr("精准找重复文件", "Duplicates")}</button>
     </div>
   `;
   const topRescanBtn = document.getElementById("btn-run-space");
@@ -345,9 +348,9 @@ export function updateLocalSnapshotSlot() {
 
 export function formatSpaceIdleTargetLabel(pathStr) {
   const p = String(pathStr || "~").trim() || "~";
-  if (p === "~") return "主目录 (~)";
-  if (p === "~/Downloads") return "下载 (~/Downloads)";
-  if (p === "~/Library") return "资源库 (~/Library)";
+  if (p === "~") return tr("主目录 (~)", "Home (~)");
+  if (p === "~/Downloads") return tr("下载 (~/Downloads)", "Downloads (~/Downloads)");
+  if (p === "~/Library") return tr("资源库 (~/Library)", "Library (~/Library)");
   const base = p.split("/").filter(Boolean).pop() || p;
   return base;
 }
@@ -356,9 +359,9 @@ export function renderSpaceIdleTargetStripHtml(curPath) {
   const active = curPath || "~";
   const pinnedDirs = Array.isArray(state.prefs.pinned_space_dirs) ? state.prefs.pinned_space_dirs : [];
   const presets = [
-    { path: "~", label: "主目录" },
-    { path: "~/Downloads", label: "下载" },
-    { path: "~/Library", label: "资源库" },
+    { path: "~", label: tr("主目录", "Home") },
+    { path: "~/Downloads", label: tr("下载", "Downloads") },
+    { path: "~/Library", label: tr("资源库", "Library") },
     ...pinnedDirs.map((dirPath) => ({
       path: dirPath,
       label: dirPath.split("/").filter(Boolean).pop() || dirPath,
@@ -367,15 +370,15 @@ export function renderSpaceIdleTargetStripHtml(curPath) {
   const chipsHtml = presets
     .map(
       (item) =>
-        `<button type="button" class="space-idle-chip ${active === item.path ? "is-active" : ""}" data-idle-space-target="${escapeHtml(item.path)}" title="切换分析目录：${escapeHtml(item.path)}">${escapeHtml(item.label)}</button>`
+        `<button type="button" class="space-idle-chip ${active === item.path ? "is-active" : ""}" data-idle-space-target="${escapeHtml(item.path)}" title="${tr("切换分析目录：", "Switch folder: ")}${escapeHtml(item.path)}">${escapeHtml(item.label)}</button>`
     )
     .join("");
   const pickHtml = api.isDesktop()
-    ? `<button type="button" class="space-idle-chip" id="btn-idle-pick-space-dir" title="从访达选择自定义文件夹">选择文件夹…</button>`
+    ? `<button type="button" class="space-idle-chip" id="btn-idle-pick-space-dir" title="${tr("从访达选择自定义文件夹", "Choose custom folder in Finder")}">${tr("选择文件夹…", "Choose Folder…")}</button>`
     : "";
   return `
     <div class="space-idle-target-strip" id="space-idle-target-strip">
-      <span class="space-idle-target-label">分析目标：<strong style="color:var(--text-primary); font-weight:600;" title="${escapeHtml(active)}">${escapeHtml(formatSpaceIdleTargetLabel(active))}</strong></span>
+      <span class="space-idle-target-label">${tr("分析目标：", "Target: ")}<strong style="color:var(--text-primary); font-weight:600;" title="${escapeHtml(active)}">${escapeHtml(formatSpaceIdleTargetLabel(active))}</strong></span>
       ${chipsHtml}
       ${pickHtml}
     </div>
@@ -447,7 +450,7 @@ export function renderSpaceDirMenuHtml(curPath, { extraPresets = [], allowPin = 
     `
     : "";
   const pickHtml = api.isDesktop()
-    ? `<button type="button" class="space-dir-menu-item" id="btn-pick-space-dir">${icons.folderOpen} <span>选择文件夹…</span></button>`
+    ? `<button type="button" class="space-dir-menu-item" id="btn-pick-space-dir">${icons.folderOpen} <span>${tr("选择文件夹…", "Choose Folder…")}</span></button>`
     : "";
   const homeRootReal =
     state.spaceData &&
@@ -460,16 +463,16 @@ export function renderSpaceDirMenuHtml(curPath, { extraPresets = [], allowPin = 
   const isPinned = pinnedDirs.includes(active);
   const pinActionHtml = allowPin
     ? isPinned
-      ? `<button type="button" class="space-dir-menu-item" id="btn-unpin-current-space-dir">${icons.pin} <span>取消钉选当前目录</span></button>`
+      ? `<button type="button" class="space-dir-menu-item" id="btn-unpin-current-space-dir">${icons.pin} <span>${tr("取消钉选当前目录", "Unpin Current Folder")}</span></button>`
       : !isPresetOrHome && pinnedDirs.length < 2
-        ? `<button type="button" class="space-dir-menu-item" id="btn-pin-space-dir">${icons.pin} <span>钉选当前目录</span></button>`
+        ? `<button type="button" class="space-dir-menu-item" id="btn-pin-space-dir">${icons.pin} <span>${tr("钉选当前目录", "Pin Current Folder")}</span></button>`
         : ""
     : "";
   const footerSep = pickHtml || pinActionHtml ? `<div class="space-dir-menu-sep"></div>` : "";
   return `
     <div class="space-dir-menu-wrap">
       <button type="button" class="btn btn-sm btn-glass-soft space-dir-trigger" id="btn-space-dir-menu" aria-haspopup="menu" aria-expanded="false">
-        ${icons.folderOpen} <span>切换目录 ▾</span>
+        ${icons.folderOpen} <span>${tr("切换目录 ▾", "Switch Folder ▾")}</span>
       </button>
       <div class="space-dir-popover hidden" id="space-dir-popover" role="menu">
         ${presetsHtml}
@@ -500,12 +503,12 @@ export function renderSpaceCrumbBarHtml(curPath, { showHistory = true, breadcrum
         ${breadcrumbs
           .map(
             (b, bidx) =>
-              `<button type="button" class="crumb-btn" data-crumb-idx="${bidx}">${escapeHtml(b.name === "~" ? "主目录" : b.name)}</button>`
+              `<button type="button" class="crumb-btn" data-crumb-idx="${bidx}">${escapeHtml(b.name === "~" ? tr("主目录", "Home") : b.name)}</button>`
           )
           .join(`<span class="muted" style="display:inline-flex;">${icons.chevronRight}</span>`)}
       </div>
     `
-    : `<span class="muted tabular" title="${escapeHtml(curPath)}">当前目录：<strong style="color:var(--text-primary);">${escapeHtml(formatSpaceIdleTargetLabel(curPath))}</strong></span>`;
+    : `<span class="muted tabular" title="${escapeHtml(curPath)}">${tr("当前目录：", "Folder: ")}<strong style="color:var(--text-primary);">${escapeHtml(formatSpaceIdleTargetLabel(curPath))}</strong></span>`;
   return `
     <div class="space-crumb-bar">
       <div class="space-crumb-left">
@@ -763,11 +766,11 @@ export function renderSpaceActionDock() {
   renderActionDock(`
     <div class="dock-summary">
       <span class="status-dot dot-blue"></span>
-      <span>已选 <strong>${chosen.length}</strong> 项 · 预计移入废纸篓 <strong>${formatSize(selBytes)}</strong></span>
+      <span>${tr(`已选 <strong>${chosen.length}</strong> 项 · 预计移入废纸篓 <strong>${formatSize(selBytes)}</strong>`, `Selected <strong>${chosen.length}</strong> items · Trash <strong>${formatSize(selBytes)}</strong>`)}</span>
     </div>
     <div class="dock-actions">
-      <button class="btn btn-sm" id="btn-clear-space-sel">取消选择</button>
-      <button class="btn btn-danger" id="btn-trash-space-batch">${icons.trash} 移入废纸篓 (${chosen.length})</button>
+      <button class="btn btn-sm" id="btn-clear-space-sel">${tr("取消选择", "Clear")}</button>
+      <button class="btn btn-danger" id="btn-trash-space-batch">${icons.trash} ${tr(`移入废纸篓 (${chosen.length})`, `Move to Trash (${chosen.length})`)}</button>
     </div>
   `);
   const clearBtn = document.getElementById("btn-clear-space-sel");
@@ -932,7 +935,7 @@ export function renderSpaceLensTab() {
         <div class="space-hero-grid">
           <div class="card sunburst-card">
             ${charts.renderSunburst(d)}
-            <div class="muted sunburst-caption">内环一级 · 外环二级 · 点击文件夹深入</div>
+            <div class="muted sunburst-caption">${tr("内环一级 · 外环二级 · 点击文件夹深入", "Inner: top level · Outer: subfolders · Click folder to drill down")}</div>
           </div>
           <div class="item-list">
             ${charts.renderSpaceBars(d.top_entries, state.spaceSelected)}
@@ -942,16 +945,16 @@ export function renderSpaceLensTab() {
     `
     : renderImmersiveStageHtml({
         emblemKey: "space",
-        title: "透视磁盘空间与隐藏大文件",
-        desc: "交互式双环旭日图穿透定位体积大户，支持空格 Quick Look 预览与右键快捷整理。",
+        title: tr("透视磁盘空间与隐藏大文件", "Visualize Disk Space & Large Files"),
+        desc: tr("交互式双环旭日图穿透定位体积大户，支持空格 Quick Look 预览与右键快捷整理。", "Interactive dual-ring sunburst reveals storage hogs with Spacebar Quick Look and right-click actions."),
         features: [
-          { icon: icons.featLayers, text: "双环旭日图悬浮联动与 ⌘[ / ⌘] 历史目录前进后退" },
-          { icon: icons.featEye, text: "选中行按空格呼出 macOS 原生 Quick Look 快速预览" },
-          { icon: icons.featShield, text: "自动加锁 .git 代码仓库、虚拟机镜像与软件本体文件" },
+          { icon: icons.featLayers, text: tr("双环旭日图悬浮联动与 ⌘[ / ⌘] 历史目录前进后退", "Dual-ring sunburst chart with ⌘[ / ⌘] folder history") },
+          { icon: icons.featEye, text: tr("选中行按空格呼出 macOS 原生 Quick Look 快速预览", "Press Spacebar on any file row for macOS Quick Look") },
+          { icon: icons.featShield, text: tr("自动加锁 .git 代码仓库、虚拟机镜像与软件本体文件", "Automatically locks .git repos, VMs, and app bundles") },
         ],
         ctaId: "btn-start-space-inline",
-        ctaLabel: "分析",
-        ctaAria: "开始分析空间占用",
+        ctaLabel: tr("分析", "Analyze"),
+        ctaAria: tr("开始分析空间占用", "Start Space Analysis"),
         footnoteHtml: renderSpaceIdleTargetStripHtml(curPath),
       });
 
@@ -1006,6 +1009,14 @@ export function renderSpaceLensTab() {
         else state.spaceSelected.delete(entry.path);
         renderSpaceActionDock();
       };
+    });
+    bindShiftRangeSelect(container, ".space-cb", (box, _k, targetChecked) => {
+      const entry = d.top_entries[Number(box.dataset.spaceSel)];
+      if (!entry || !entry.can_trash) return false;
+      if (targetChecked) state.spaceSelected.add(entry.path);
+      else state.spaceSelected.delete(entry.path);
+      renderSpaceActionDock();
+      return true;
     });
     bindSunburstInteractions(container, d.top_entries);
     if (state.spaceTweenFromBytes !== null && state.spaceTweenFromBytes !== d.total_size_bytes) {
@@ -1130,10 +1141,10 @@ export function renderSpaceLargeFilesTab() {
     state.spaceLargeFilter = "all";
   }
   const typePillsHtml = [
-    `<button class="cat-pill ${state.spaceLargeFilter === "all" ? "active" : ""}" data-large-filter="all">全部 (${typeCounts.all})</button>`,
-    `<button class="cat-pill ${state.spaceLargeFilter === "cleanable" ? "active" : ""}" data-large-filter="cleanable">仅看可清理 (${typeCounts.cleanable})</button>`,
-    `<button class="cat-pill ${state.spaceLargeFilter === "archive" ? "active" : ""}" data-large-filter="archive">压缩包与安装包 (${typeCounts.archive})</button>`,
-    `<button class="cat-pill ${state.spaceLargeFilter === "media" ? "active" : ""}" data-large-filter="media">视频与媒体 (${typeCounts.media})</button>`,
+    `<button class="cat-pill ${state.spaceLargeFilter === "all" ? "active" : ""}" data-large-filter="all">${tr("全部", "All")} (${typeCounts.all})</button>`,
+    `<button class="cat-pill ${state.spaceLargeFilter === "cleanable" ? "active" : ""}" data-large-filter="cleanable">${tr("仅看可清理", "Cleanable")} (${typeCounts.cleanable})</button>`,
+    `<button class="cat-pill ${state.spaceLargeFilter === "archive" ? "active" : ""}" data-large-filter="archive">${tr("压缩包与安装包", "Archives & Installers")} (${typeCounts.archive})</button>`,
+    `<button class="cat-pill ${state.spaceLargeFilter === "media" ? "active" : ""}" data-large-filter="media">${tr("视频与媒体", "Video & Media")} (${typeCounts.media})</button>`,
     ...optionalTypeDefs
       .filter(([key]) => typeCounts[key] > 0)
       .map(
@@ -1154,33 +1165,33 @@ export function renderSpaceLargeFilesTab() {
       ${renderSpaceCrumbBarHtml(curPath, { showHistory: true, breadcrumbs: d.breadcrumbs })}
       <div class="card-header" style="flex-wrap:wrap;">
         <div>
-          <span class="card-title" id="space-large-summary-slot">大于 ${escapeHtml(thresholdLabel)} 的大文件</span>
-          <div class="muted">代码仓库、软件内部包与系统虚拟磁盘已自动加锁防误删 · 选中行按空格可快速预览</div>
+          <span class="card-title" id="space-large-summary-slot">${tr(`大于 ${escapeHtml(thresholdLabel)} 的大文件`, `Files Larger Than ${escapeHtml(thresholdLabel)}`)}</span>
+          <div class="muted">${tr("代码仓库、软件内部包与系统虚拟磁盘已自动加锁防误删 · 选中行按空格可快速预览", "Repos, app bundles & VM disks are locked · Select a row and press Space for Quick Look")}</div>
         </div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <button class="btn btn-sm" id="btn-large-toggle-select-all">全选当前可清理项</button>
-          <button class="btn btn-sm" id="btn-back-to-lens">← 返回空间占比</button>
+          <button class="btn btn-sm" id="btn-large-toggle-select-all">${tr("全选当前可清理项", "Select Cleanable")}</button>
+          <button class="btn btn-sm" id="btn-back-to-lens">${tr("← 返回空间占比", "← Back to Space Lens")}</button>
         </div>
       </div>
       ${thresholdBannerHtml}
       <div class="large-filter-toolbar">
         <div class="large-controls-row">
-          <div class="app-filter-pills" role="group" aria-label="大文件类型筛选">
+          <div class="app-filter-pills" role="group" aria-label="${tr("大文件类型筛选", "Large File Type Filter")}">
             ${typePillsHtml}
           </div>
-          <div class="seg-control" role="group" aria-label="大文件排序">
-            <button class="seg-btn ${state.spaceLargeSort !== "oldest" ? "active" : ""}" data-large-sort="size">按体积最大</button>
-            <button class="seg-btn ${state.spaceLargeSort === "oldest" ? "active" : ""}" data-large-sort="oldest">按最久未动</button>
+          <div class="seg-control" role="group" aria-label="${tr("大文件排序", "Sort Large Files")}">
+            <button class="seg-btn ${state.spaceLargeSort !== "oldest" ? "active" : ""}" data-large-sort="size">${tr("按体积最大", "Largest")}</button>
+            <button class="seg-btn ${state.spaceLargeSort === "oldest" ? "active" : ""}" data-large-sort="oldest">${tr("按最久未动", "Oldest")}</button>
           </div>
         </div>
         <div class="large-controls-secondary">
-          <div class="large-age-pills" role="group" aria-label="未修改时间筛选">
-            <button class="cat-pill ${state.spaceLargeAge === "all" ? "active" : ""}" data-large-age="all">不限时间</button>
-            <button class="cat-pill ${state.spaceLargeAge === "30d" ? "active" : ""}" data-large-age="30d">30 天未动</button>
-            <button class="cat-pill ${state.spaceLargeAge === "90d" ? "active" : ""}" data-large-age="90d">90 天未动</button>
-            <button class="cat-pill ${state.spaceLargeAge === "365d" ? "active" : ""}" data-large-age="365d">1 年未动</button>
+          <div class="large-age-pills" role="group" aria-label="${tr("未修改时间筛选", "Last Modified Filter")}">
+            <button class="cat-pill ${state.spaceLargeAge === "all" ? "active" : ""}" data-large-age="all">${tr("不限时间", "Any Time")}</button>
+            <button class="cat-pill ${state.spaceLargeAge === "30d" ? "active" : ""}" data-large-age="30d">${tr("30 天未动", "30d+ Idle")}</button>
+            <button class="cat-pill ${state.spaceLargeAge === "90d" ? "active" : ""}" data-large-age="90d">${tr("90 天未动", "90d+ Idle")}</button>
+            <button class="cat-pill ${state.spaceLargeAge === "365d" ? "active" : ""}" data-large-age="365d">${tr("1 年未动", "1y+ Idle")}</button>
           </div>
-          <input class="text-input large-search-input" id="space-large-search" value="${escapeHtml(state.spaceLargeQuery || "")}" placeholder="按文件名或路径筛选…" />
+          <input class="text-input large-search-input" id="space-large-search" value="${escapeHtml(state.spaceLargeQuery || "")}" placeholder="${tr("按文件名或路径筛选…", "Filter by file name or path…")}" />
         </div>
       </div>
       <div id="space-large-list-slot"></div>
@@ -1339,6 +1350,15 @@ export function renderSpaceLargeFilesTab() {
         renderSpaceActionDock();
       };
     });
+    bindShiftRangeSelect(listSlot, ".space-large-cb", (box, _k, targetChecked) => {
+      const f = visibleLarge[Number(box.dataset.largeSel)];
+      if (!f || !f.can_trash) return false;
+      if (targetChecked) state.spaceSelected.add(f.path);
+      else state.spaceSelected.delete(f.path);
+      syncBulkBtnLabel();
+      renderSpaceActionDock();
+      return true;
+    });
     listSlot.querySelectorAll("[data-large-ql]").forEach((b) => {
       b.onclick = (e) => {
         e.stopPropagation();
@@ -1448,6 +1468,7 @@ export function renderSpaceLargeFilesTab() {
       state.spaceLargeLimit = PAGE_SIZE_LARGE_FILES;
       renderSpaceLargeListOnly();
     };
+    enhanceSearchClearButton(largeSearchInput);
   }
 
   syncAllSegIndicators(true);

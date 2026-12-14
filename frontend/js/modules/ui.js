@@ -1,5 +1,6 @@
 /* Core UI primitives, theme/preferences sync, scan tokens, modals, and toasts. */
 import { api, icons, emblems, state, runtime, appHooks, isTrashInProgress } from "./state.js";
+import { getCurrentLang, applyStaticI18nToDOM, getViewMeta, tr } from "./i18n.js";
 
 export function escapeHtml(str) {
   if (typeof globalThis.escapeHtml === "function") {
@@ -22,10 +23,12 @@ export function resolveEffectiveTheme(mode) {
 }
 
 export function applyPreferencesToDOM(rawPrefs) {
+  const prevLang = getCurrentLang();
   const allowedAccents = new Set(["blue", "graphite", "green", "amber", "purple"]);
   const allowedDensities = new Set(["comfortable", "compact"]);
   const allowedThresholds = new Set([100, 200, 500, 1024]);
   const allowedModes = new Set(["system", "light", "dark"]);
+  const allowedLanguages = new Set(["system", "zh-CN", "en"]);
 
   const src = rawPrefs && typeof rawPrefs === "object" ? rawPrefs : {};
   const next = {
@@ -41,10 +44,12 @@ export function applyPreferencesToDOM(rawPrefs) {
     display_name: typeof src.display_name === "string"
       ? src.display_name.replace(/[\r\n\t]/g, "").trim().slice(0, 32)
       : "",
+    language: allowedLanguages.has(src.language) ? src.language : "system",
   };
   state.prefs = next;
 
   const effTheme = resolveEffectiveTheme(next.theme_mode);
+  const effLang = getCurrentLang();
   document.documentElement.setAttribute("data-theme", effTheme);
   document.documentElement.setAttribute("data-accent", next.accent);
   document.documentElement.setAttribute("data-density", next.density);
@@ -52,19 +57,32 @@ export function applyPreferencesToDOM(rawPrefs) {
     localStorage.setItem("klear_prefs", JSON.stringify(next));
     localStorage.setItem("klear_theme", effTheme);
   } catch {}
-  api.setWindowTheme(effTheme);
+  if (typeof api.setWindowTheme === "function") api.setWindowTheme(effTheme);
+  if (typeof api.setWindowLanguage === "function") api.setWindowLanguage(effLang);
+  applyStaticI18nToDOM();
 
   const label = document.getElementById("theme-label");
   const slot = document.getElementById("theme-icon-slot");
   const themeBtn = document.getElementById("btn-toggle-theme");
   if (label && slot) {
-    const nextThemeLabel = effTheme === "dark" ? "切换亮色外观" : "切换暗色外观";
+    const nextThemeLabel =
+      effTheme === "dark"
+        ? tr("切换亮色外观", "Switch to Light")
+        : tr("切换暗色外观", "Switch to Dark");
     label.textContent = nextThemeLabel;
     slot.innerHTML = effTheme === "dark" ? icons.sun : icons.moon;
     if (themeBtn) {
       themeBtn.setAttribute("title", nextThemeLabel);
       themeBtn.setAttribute("aria-label", nextThemeLabel);
     }
+  }
+  if (effLang !== prevLang) {
+    const titleEl = document.getElementById("view-title");
+    const subEl = document.getElementById("view-subtitle");
+    const meta = getViewMeta(state.view);
+    if (titleEl && meta) titleEl.textContent = meta.title;
+    if (subEl && meta) subEl.textContent = meta.subtitle;
+    if (appHooks.renderCurrentView) appHooks.renderCurrentView();
   }
   return next;
 }
@@ -84,6 +102,9 @@ export function syncPreferencesModalControls(prefsObj) {
   });
   bodyEl.querySelectorAll("[data-pref-threshold]").forEach((b) => {
     b.classList.toggle("active", Number(b.dataset.prefThreshold) === Number(prefsObj.large_file_threshold_mb));
+  });
+  bodyEl.querySelectorAll("[data-pref-lang]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.prefLang === (prefsObj.language || "system"));
   });
   syncAllSegIndicators(false);
 }
@@ -1240,4 +1261,92 @@ export function closeSpaceDirMenus() {
     }
   });
   document.querySelectorAll("#btn-space-dir-menu").forEach((btn) => btn.setAttribute("aria-expanded", "false"));
+}
+
+export function bindShiftRangeSelect(rootEl, selector, onApplyCheck) {
+  if (!rootEl || typeof rootEl.querySelectorAll !== "function") return;
+  let lastIdx = -1;
+  const boxes = [...rootEl.querySelectorAll(selector)];
+  boxes.forEach((cb, idx) => {
+    cb.addEventListener("click", (e) => {
+      if (e && e.shiftKey && lastIdx >= 0 && lastIdx !== idx) {
+        const lo = Math.min(lastIdx, idx);
+        const hi = Math.max(lastIdx, idx);
+        const targetChecked = Boolean(cb.checked);
+        for (let k = lo; k <= hi; k += 1) {
+          const box = boxes[k];
+          if (!box || box.disabled || k === idx) continue;
+          box.checked = targetChecked;
+          if (typeof onApplyCheck === "function") {
+            const ok = onApplyCheck(box, k, targetChecked);
+            if (ok === false) {
+              box.checked = !targetChecked;
+            }
+          }
+        }
+      }
+      lastIdx = idx;
+    });
+  });
+}
+
+export function enhanceSearchClearButton(inputEl) {
+  if (!inputEl || typeof document === "undefined" || typeof document.createElement !== "function") return;
+  let clearBtn = null;
+  if (inputEl.dataset && inputEl.dataset.hasClearBtn === "1") {
+    const parent = inputEl.parentElement;
+    clearBtn = parent && typeof parent.querySelector === "function" ? parent.querySelector(".search-clear-btn") : null;
+    if (clearBtn) {
+      clearBtn.classList.toggle("is-visible", Boolean(inputEl.value));
+    }
+    return;
+  }
+  const parent = inputEl.parentElement;
+  if (!parent || typeof parent.insertBefore !== "function") return;
+  const wrap = document.createElement("div");
+  wrap.className = "search-input-wrap";
+  for (const cls of ["cleanup-search-input", "large-search-input"]) {
+    if (inputEl.classList && inputEl.classList.contains(cls)) {
+      wrap.classList.add(cls);
+      inputEl.classList.remove(cls);
+    }
+  }
+  if (inputEl.style && inputEl.style.width) {
+    wrap.style.width = inputEl.style.width;
+    inputEl.style.width = "100%";
+  }
+  if (inputEl.style && inputEl.style.maxWidth) {
+    wrap.style.maxWidth = inputEl.style.maxWidth;
+    inputEl.style.maxWidth = "100%";
+  }
+  if (inputEl.style && inputEl.style.minWidth) {
+    wrap.style.minWidth = inputEl.style.minWidth;
+    inputEl.style.minWidth = "0";
+  }
+  parent.insertBefore(wrap, inputEl);
+  wrap.appendChild(inputEl);
+  clearBtn = document.createElement("button");
+  clearBtn.type = "button";
+  clearBtn.className = "search-clear-btn" + (inputEl.value ? " is-visible" : "");
+  const clearLbl = tr("清空筛选关键词", "Clear search");
+  clearBtn.setAttribute("aria-label", clearLbl);
+  clearBtn.setAttribute("title", clearLbl);
+  clearBtn.innerHTML = "&times;";
+  wrap.appendChild(clearBtn);
+  if (inputEl.dataset) inputEl.dataset.hasClearBtn = "1";
+
+  const syncVis = () => {
+    clearBtn.classList.toggle("is-visible", Boolean(inputEl.value));
+  };
+  inputEl.addEventListener("input", syncVis);
+  clearBtn.addEventListener("click", () => {
+    inputEl.value = "";
+    syncVis();
+    if (typeof inputEl.oninput === "function") {
+      inputEl.oninput({ target: inputEl });
+    } else if (typeof Event === "function") {
+      inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (typeof inputEl.focus === "function") inputEl.focus();
+  });
 }

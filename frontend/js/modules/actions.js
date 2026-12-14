@@ -1,5 +1,6 @@
 /* Shared user actions, trash/restore modals, preferences, exclusions, and image lightbox. */
 import { api, icons, state, runtime, appHooks, normSearch, isModalOpen } from "./state.js";
+import { tr, getCurrentLang } from "./i18n.js";
 import {
   escapeHtml,
   openModal,
@@ -721,17 +722,18 @@ export async function openTrashInspectorModal() {
 
 export function openPreferencesModal() {
   const accents = [
-    { id: "blue", label: "经典蓝", color: "#0071e3" },
-    { id: "graphite", label: "石墨灰", color: "#586374" },
-    { id: "green", label: "森屿绿", color: "#1e8e4e" },
-    { id: "amber", label: "琥珀金", color: "#c87000" },
-    { id: "purple", label: "星云紫", color: "#7b4dff" },
+    { id: "blue", label: tr("经典蓝", "Blue"), color: "#0071e3" },
+    { id: "graphite", label: tr("石墨灰", "Graphite"), color: "#586374" },
+    { id: "green", label: tr("森屿绿", "Green"), color: "#1e8e4e" },
+    { id: "amber", label: tr("琥珀金", "Amber"), color: "#c87000" },
+    { id: "purple", label: tr("星云紫", "Purple"), color: "#7b4dff" },
   ];
   const p = state.prefs;
+  const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.2.0");
 
   const renderPinnedChipsHtml = (dirs) => {
     if (!dirs || !dirs.length) {
-      return `<div class="pref-hint">尚未钉选快捷目录，可在「空间透视」路径栏点击图钉图标钉选（最多 2 个）。</div>`;
+      return `<div class="pref-hint">${tr("尚未钉选快捷目录，可在「空间透视」路径栏点击图钉图标钉选（最多 2 个）。", "No pinned folders yet. Use the folder menu in Space Lens to pin up to 2 folders.")}</div>`;
     }
     return `
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -740,7 +742,7 @@ export function openPreferencesModal() {
             (dir, idx) => `
               <span class="badge badge-muted btn-pinned-dir" title="${escapeHtml(dir)}">
                 <span class="mono">${escapeHtml(formatPathBreadcrumb(dir))}</span>
-                <button class="pin-remove-x" data-pref-unpin="${idx}" title="移除钉选">×</button>
+                <button class="pin-remove-x" data-pref-unpin="${idx}" title="${tr("移除钉选", "Unpin")}">×</button>
               </span>
             `
           )
@@ -753,19 +755,33 @@ export function openPreferencesModal() {
     <div class="pref-group">
       <div class="pref-row">
         <div>
-          <div class="pref-label">外观模式</div>
-          <div class="pref-hint">支持实时跟随 macOS 深色/浅色切换</div>
+          <div class="pref-label">${tr("界面语言", "Language")}</div>
+          <div class="pref-hint">${tr("支持实时切换中文 / English（菜单栏同步切换）", "Switch between English and Simplified Chinese live")}</div>
         </div>
-        <div class="seg-control" id="pref-theme-seg">
-          <button class="seg-btn ${p.theme_mode === "system" ? "active" : ""}" data-pref-theme="system">跟随系统</button>
-          <button class="seg-btn ${p.theme_mode === "light" ? "active" : ""}" data-pref-theme="light">浅色</button>
-          <button class="seg-btn ${p.theme_mode === "dark" ? "active" : ""}" data-pref-theme="dark">暗色</button>
+        <div class="seg-control" id="pref-lang-seg">
+          <button class="seg-btn ${(p.language || "system") === "system" ? "active" : ""}" data-pref-lang="system">${tr("跟随系统", "System")}</button>
+          <button class="seg-btn ${p.language === "zh-CN" ? "active" : ""}" data-pref-lang="zh-CN">简体中文</button>
+          <button class="seg-btn ${p.language === "en" ? "active" : ""}" data-pref-lang="en">English</button>
         </div>
       </div>
     </div>
 
     <div class="pref-group">
-      <div class="pref-label">强调色</div>
+      <div class="pref-row">
+        <div>
+          <div class="pref-label">${tr("外观模式", "Appearance")}</div>
+          <div class="pref-hint">${tr("支持实时跟随 macOS 深色/浅色切换", "Follows macOS Light or Dark appearance")}</div>
+        </div>
+        <div class="seg-control" id="pref-theme-seg">
+          <button class="seg-btn ${p.theme_mode === "system" ? "active" : ""}" data-pref-theme="system">${tr("跟随系统", "System")}</button>
+          <button class="seg-btn ${p.theme_mode === "light" ? "active" : ""}" data-pref-theme="light">${tr("浅色", "Light")}</button>
+          <button class="seg-btn ${p.theme_mode === "dark" ? "active" : ""}" data-pref-theme="dark">${tr("暗色", "Dark")}</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="pref-group">
+      <div class="pref-label">${tr("强调色", "Accent Color")}</div>
       <div class="accent-swatch-row">
         ${accents
           .map(
@@ -778,18 +794,18 @@ export function openPreferencesModal() {
           )
           .join("")}
       </div>
-      <div class="pref-hint">仅调整主按钮与选中态强调色，红/黄/绿安全语义色始终固定不变。</div>
+      <div class="pref-hint">${tr("仅调整主按钮与选中态强调色，红/黄/绿安全语义色始终固定不变。", "Adjusts primary controls only; red/amber/green safety semantics stay fixed.")}</div>
     </div>
 
     <div class="pref-group">
       <div class="pref-row">
         <div>
-          <div class="pref-label">列表密度</div>
-          <div class="pref-hint">紧凑模式可在同屏浏览更多扫描条目</div>
+          <div class="pref-label">${tr("列表密度", "List Density")}</div>
+          <div class="pref-hint">${tr("紧凑模式可在同屏浏览更多扫描条目", "Compact fits more items per screen")}</div>
         </div>
         <div class="seg-control" id="pref-density-seg">
-          <button class="seg-btn ${p.density === "comfortable" ? "active" : ""}" data-pref-density="comfortable">舒适</button>
-          <button class="seg-btn ${p.density === "compact" ? "active" : ""}" data-pref-density="compact">紧凑</button>
+          <button class="seg-btn ${p.density === "comfortable" ? "active" : ""}" data-pref-density="comfortable">${tr("舒适", "Comfortable")}</button>
+          <button class="seg-btn ${p.density === "compact" ? "active" : ""}" data-pref-density="compact">${tr("紧凑", "Compact")}</button>
         </div>
       </div>
     </div>
@@ -797,8 +813,8 @@ export function openPreferencesModal() {
     <div class="pref-group">
       <div class="pref-row">
         <div>
-          <div class="pref-label">大文件速查阈值</div>
-          <div class="pref-hint">用于「空间透视 → 大文件速查」扫描筛选</div>
+          <div class="pref-label">${tr("大文件速查阈值", "Large File Threshold")}</div>
+          <div class="pref-hint">${tr("用于「空间透视 → 大文件速查」扫描筛选", "Minimum size used in Space Lens → Large Files")}</div>
         </div>
         <div class="seg-control" id="pref-threshold-seg">
           <button class="seg-btn ${Number(p.large_file_threshold_mb) === 100 ? "active" : ""}" data-pref-threshold="100">100 MB</button>
@@ -812,16 +828,30 @@ export function openPreferencesModal() {
     <div class="pref-group">
       <div class="pref-row">
         <div>
-          <div class="pref-label">本机称呼（可选）</div>
-          <div class="pref-hint">在智能体检首页显示随时段变化的简洁问候，仅保存在本机</div>
+          <div class="pref-label">${tr("本机称呼（可选）", "Greeting Name (Optional)")}</div>
+          <div class="pref-hint">${tr("在智能体检首页显示随时段变化的简洁问候，仅保存在本机", "Shown in Smart Scan hero greeting; stored locally only")}</div>
         </div>
-        <input class="text-input" id="pref-display-name" maxlength="32" value="${escapeHtml(p.display_name || "")}" placeholder="例如 Alex（留空不显示）" style="max-width:220px;" />
+        <input class="text-input" id="pref-display-name" maxlength="32" value="${escapeHtml(p.display_name || "")}" placeholder="${tr("例如 Alex（留空不显示）", "e.g. Alex (leave blank to hide)")}" style="max-width:220px;" />
       </div>
     </div>
 
     <div class="pref-group">
-      <div class="pref-label">空间分析已钉选目录</div>
+      <div class="pref-label">${tr("空间分析已钉选目录", "Pinned Space Lens Folders")}</div>
       <div id="pref-pinned-wrap">${renderPinnedChipsHtml(p.pinned_space_dirs)}</div>
+    </div>
+
+    <div class="pref-group">
+      <div class="pref-row">
+        <div>
+          <div class="pref-label">${tr("关于与手动检查更新", "About & Manual Update Check")}</div>
+          <div class="pref-hint">${tr("零后台静默联网：仅在您手动点击时向 GitHub 查询最新版本", "Zero background polling: checks GitHub Releases only when clicked")}</div>
+        </div>
+        <div class="pref-update-actions">
+          <button type="button" class="btn btn-sm" id="btn-check-update">${icons.refresh} ${tr("检查更新", "Check Updates")}</button>
+          <button type="button" class="btn btn-sm" id="btn-open-github">GitHub</button>
+        </div>
+      </div>
+      <div class="pref-update-status muted" id="pref-update-status">Klear v${appVersionLabel} · GPLv3 Open Source</div>
     </div>
   `;
 
@@ -835,11 +865,10 @@ export function openPreferencesModal() {
     if (state.view === "overview") (appHooks.renderOverview && appHooks.renderOverview());
   };
 
-  const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.1.0");
   openModal(
-    "偏好设置",
+    tr("偏好设置", "Preferences"),
     bodyHtml,
-    `<span class="muted" style="margin-right:auto; font-size:11.6px;">Klear v${appVersionLabel} · 快捷键 ⌘, 打开 · 更改已自动持久保存至本机</span><button class="btn btn-primary btn-sm" id="btn-pref-close">完成</button>`,
+    `<span class="muted" style="margin-right:auto; font-size:11.6px;">Klear v${appVersionLabel} · ${tr("快捷键 ⌘, 打开 · 更改已自动持久保存至本机", "Shortcut ⌘, · Saved locally")}</span><button class="btn btn-primary btn-sm" id="btn-pref-close">${tr("完成", "Done")}</button>`,
     "",
     {
       onClose: () => {
@@ -866,6 +895,64 @@ export function openPreferencesModal() {
     closeBtn.onclick = async () => {
       await commitDisplayName();
       closeModal();
+    };
+  }
+
+  bodyEl.querySelectorAll("[data-pref-lang]").forEach((btn) => {
+    btn.onclick = async () => {
+      const nextLang = btn.dataset.prefLang || "system";
+      const prevEff = getCurrentLang();
+      bodyEl.querySelectorAll("[data-pref-lang]").forEach((b) => b.classList.toggle("active", b === btn));
+      syncAllSegIndicators(true);
+      await saveAndApplyPreferences({ ...state.prefs, language: nextLang });
+      if (getCurrentLang() !== prevEff) {
+        openPreferencesModal();
+      }
+    };
+  });
+
+  const checkUpdBtn = document.getElementById("btn-check-update");
+  const updStatusEl = document.getElementById("pref-update-status");
+  if (checkUpdBtn && updStatusEl) {
+    checkUpdBtn.onclick = async () => {
+      checkUpdBtn.disabled = true;
+      updStatusEl.textContent = tr("正在查询 GitHub Releases 最新版本…", "Checking GitHub Releases…");
+      try {
+        const res = await api.checkUpdate();
+        if (!res || !res.checked) {
+          updStatusEl.textContent = tr(
+            `未能完成检查：${(res && res.error) || "请确认网络或代理连接"}`,
+            `Check failed: ${(res && res.error) || "Check network or proxy"}`
+          );
+        } else if (res.has_update) {
+          updStatusEl.innerHTML = `
+            <span>${tr(`发现新版本 v${escapeHtml(res.latest_version)}（当前 v${escapeHtml(res.current_version)}）`, `New release available: v${escapeHtml(res.latest_version)} (current v${escapeHtml(res.current_version)})`)}</span>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-open-release">${tr("前往下载更新", "Download Release")}</button>
+          `;
+          const relBtn = document.getElementById("btn-open-release");
+          if (relBtn) {
+            relBtn.onclick = () => {
+              api.openReleasePage(res.release_url || "").catch(() => {});
+            };
+          }
+        } else {
+          updStatusEl.textContent = tr(
+            `已是最新版本 (v${res.current_version})`,
+            `You're up to date (v${res.current_version})`
+          );
+        }
+      } catch (err) {
+        updStatusEl.textContent = (err && err.message) || tr("检查更新失败", "Update check failed");
+      } finally {
+        checkUpdBtn.disabled = false;
+      }
+    };
+  }
+
+  const githubBtn = document.getElementById("btn-open-github");
+  if (githubBtn) {
+    githubBtn.onclick = () => {
+      api.openReleasePage("").catch(() => {});
     };
   }
 
@@ -927,18 +1014,18 @@ export function openPreferencesModal() {
 
 export function openImageLightbox(file, modalOpts = {}) {
   openModal(
-    `图片预览 · ${file.name}`,
+    `${tr("图片预览", "Image Preview")} · ${file.name}`,
     `
       <img class="dup-lightbox-img" src="${api.thumbnailUrl(file.path)}" alt="${escapeHtml(file.name)}" />
-      <div class="muted" style="text-align:center;">${escapeHtml(formatPathBreadcrumb(file.path))} · 修改于 ${escapeHtml(formatFriendlyTime(file.mtime_iso))}</div>
+      <div class="muted" style="text-align:center;">${escapeHtml(formatPathBreadcrumb(file.path))} · ${tr("修改于", "Modified")} ${escapeHtml(formatFriendlyTime(file.mtime_iso))}</div>
       <details class="tech-details">
-        <summary>查看完整路径</summary>
+        <summary>${tr("查看完整路径", "Full Path")}</summary>
         <div class="tech-details-body mono">${escapeHtml(file.path)}</div>
       </details>
     `,
     `
-      <button class="btn" id="btn-lightbox-reveal">${icons.folder} 在访达中定位</button>
-      <button class="btn btn-primary" id="btn-lightbox-close">关闭</button>
+      <button class="btn" id="btn-lightbox-reveal">${icons.folder} ${tr("在访达中定位", "Reveal in Finder")}</button>
+      <button class="btn btn-primary" id="btn-lightbox-close">${tr("关闭", "Close")}</button>
     `,
     "",
     modalOpts

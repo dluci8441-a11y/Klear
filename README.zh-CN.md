@@ -41,8 +41,9 @@ Klear 将「不误删重要数据」放在所有功能之上，每一条清理�
 - **零永久删除**：所有清理唯一出口均通过 `SafetyGuard.safe_trash` 调用 `send2trash` 移入 macOS 废纸篓——绝不执行 `rm -rf`、绝不提供自动清空废纸篓按钮；每次清理自动保存本地回执，支持**一键无损还原**。
 - **零 `sudo` 提权**：全程以普通用户权限运行，严禁修改系统核心目录（`/System`、`/Library`、`/usr`、`/bin`、`/sbin`）。
 - **零后台常驻**：无任何隐藏守护进程或菜单栏后台轮询，关闭应用即彻底退出。
-- **零隐私上传**：100% 纯本地运行与离线前端渲染；本地 FastAPI 服务强绑定 `127.0.0.1`，启用随机 Token 鉴权、一次性启动票据（`boot_nonce`）、`HttpOnly; SameSite=Strict` 会话 Cookie 以及 `Host` / `Origin` / `Sec-Fetch-Site` 校验。
+- **零隐私上传**：100% 纯本地运行与离线前端渲染；本地 FastAPI 服务强绑定 `127.0.0.1`，启用随机 Token 鉴权、一次性启动票据（`boot_nonce`）、`HttpOnly; SameSite=Strict` 会话 Cookie 以及 `Host` / `Origin` / `Sec-Fetch-Site` 校验。仅支持在偏好设置中**手动触发检查更新**，绝不在启动或后台悄悄联网。
 - **聊天数据库与代理/VPN 绝对死锁**：对 8 款主流聊天软件的 SQLite / MMKV / LevelDB 数据库及登录凭证、以及 28+ 款主流代理与组网客户端（含运行时实时探测的活跃代理/TUN 进程目录）实施跨全作用域绝对锁定。
+- **原生中英双语 & 高效键鼠交互**：可在「偏好设置」一键切换简体中文 / English（含原生 macOS 菜单栏）；支持列表 `Shift + Click` 连选、`↑` / `↓` + 空格 Quick Look 快速预览、旭日图扇区右键菜单、搜索框一键清空与侧栏 `⌘K` 命令面板入口。
 
 ---
 
@@ -69,6 +70,23 @@ Klear 将「不误删重要数据」放在所有功能之上，每一条清理�
 | **代理 / VPN 铁律保护** | 静态全覆盖 + 运行时动态锁定 | 无专项保护 | 无 | 无 |
 | **空间分析与去重** | 旭日图 + 大文件 + 重复文件 + 相似图 | 独立空间透镜模块 | 顶级圆环可视化 | 无 |
 | **网络与代理诊断** | 四段式诊断、防 SSRF 测速、时钟/绕过修复 | 测速与 Wi-Fi 检查 | 无 | 无 |
+
+---
+
+## 通过 Homebrew Cask 安装
+
+```bash
+brew tap dluci8441-a11y/klear https://github.com/dluci8441-a11y/Klear
+brew install --cask klear
+```
+
+后续更新：
+
+```bash
+brew upgrade --cask klear
+```
+
+*（你也可以随时在应用内打开「偏好设置 → 关于与手动检查更新」手动查看是否有新版本，Klear 绝不在后台自动请求网络。）*
 
 ---
 
@@ -130,7 +148,7 @@ python desktop_app.py
 ./build_app.sh
 ```
 
-构建 `Klear.app` 并调用 macOS 原生 `hdiutil` 自动封装拖拽安装镜像 `dist/Klear-v1.0.1-<arch>.dmg`（附 SHA-256 校验值）：
+构建 `Klear.app` 并调用 macOS 原生 `hdiutil` 自动封装拖拽安装镜像 `dist/Klear-v1.2.0-<arch>.dmg`（附 SHA-256 校验值）：
 
 ```bash
 ./build_app.sh --dmg
@@ -139,7 +157,7 @@ python desktop_app.py
 常用环境变量与参数：
 - `PYTHON_BIN=/opt/homebrew/bin/python3.11`：显式指定 Python 解释器路径
 - `KLEAR_SIGN_IDENTITY="Klear Local"`：指定本机代码签名证书（若未创建则自动平滑降级为 ad-hoc `-` 签名，确保任意 Mac 均可无痛构建）
-- `--version v1.0.1 --arch arm64`：覆盖镜像版本号或架构后缀
+- `--version v1.2.0 --arch arm64`：覆盖镜像版本号或架构后缀
 
 ---
 

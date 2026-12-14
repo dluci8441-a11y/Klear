@@ -411,6 +411,11 @@ class PreferencesPayload(BaseModel):
     large_file_threshold_mb: Literal[100, 200, 500, 1024] = 200
     pinned_space_dirs: list[str] = Field(default_factory=list, max_length=2)
     display_name: str = Field(default="", max_length=32)
+    language: Literal["system", "zh-CN", "en"] = "system"
+
+
+class ReleaseOpenRequest(BaseModel):
+    url: str = Field(default="", max_length=512)
 
 
 class LaunchAgentToggleRequest(BaseModel):

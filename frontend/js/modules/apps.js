@@ -21,7 +21,9 @@ import {
   handleGracefulQuit,
   syncAllSegIndicators,
   triggerViewEnter,
+  enhanceSearchClearButton,
 } from "./ui.js";
+import { tr } from "./i18n.js";
 import { confirmTrashItems, excludeByPath, revealByPath, showCombinedReceipt } from "./actions.js";
 
 export function getAppsSubviewContainer() {
@@ -44,9 +46,9 @@ export function renderAppsTopbarActions(extraHtml = "") {
   actions.innerHTML = `
     ${extraHtml}
     <div class="seg-control">
-      <button class="seg-btn ${state.appsSubTab === "uninstall" ? "active" : ""}" id="apps-tab-uninstall">软件完整卸载</button>
-      <button class="seg-btn ${state.appsSubTab === "leftovers" ? "active" : ""}" id="apps-tab-leftovers">已删软件残余</button>
-      <button class="seg-btn ${state.appsSubTab === "launch_agents" ? "active" : ""}" id="apps-tab-launch-agents">开机自启项体检</button>
+      <button class="seg-btn ${state.appsSubTab === "uninstall" ? "active" : ""}" id="apps-tab-uninstall">${tr("软件完整卸载", "Uninstaller")}</button>
+      <button class="seg-btn ${state.appsSubTab === "leftovers" ? "active" : ""}" id="apps-tab-leftovers">${tr("已删软件残余", "Leftovers")}</button>
+      <button class="seg-btn ${state.appsSubTab === "launch_agents" ? "active" : ""}" id="apps-tab-launch-agents">${tr("开机自启项体检", "Launch Agents")}</button>
     </div>
   `;
   const switchAppsSubTab = (nextTab) => {
@@ -96,12 +98,12 @@ export function renderLaunchAgentsTab() {
     renderActionDock("");
     subview.innerHTML = renderImmersiveStageHtml({
       emblemKey: "apps",
-      title: "检查软件开机自启与后台残留项",
-      desc: "扫描用户级后台启动配置，自动置顶原程序已删的孤立残留项，并支持无损停用与一键恢复（绝不修改原配置）。",
+      title: tr("检查软件开机自启与后台残留项", "Inspect Launch Agents & Startup Items"),
+      desc: tr("扫描用户级后台启动配置，自动置顶原程序已删的孤立残留项，并支持无损停用与一键恢复（绝不修改原配置）。", "Inspect user LaunchAgents, surface orphaned items first, and disable or restore without altering original plists."),
       features: [
-        { icon: icons.featPause, text: "非系统/代理自启项支持「无损停用 / 一键恢复」闭环" },
-        { icon: icons.featArchive, text: "自动置顶原软件已卸载的孤立 LaunchAgent 残留" },
-        { icon: icons.featLock, text: "Apple 系统、输入法、安全守护及代理后台服务全程锁定" },
+        { icon: icons.featPause, text: tr("非系统/代理自启项支持「无损停用 / 一键恢复」闭环", "Lossless Disable / Restore for third-party startup items") },
+        { icon: icons.featArchive, text: tr("自动置顶原软件已卸载的孤立 LaunchAgent 残留", "Highlights orphaned LaunchAgents from uninstalled apps") },
+        { icon: icons.featLock, text: tr("Apple 系统、输入法、安全守护及代理后台服务全程锁定", "Apple system, input method & proxy agents remain locked") },
       ],
       ctaId: "btn-start-la-inline",
       ctaLabel: "检查",
@@ -539,23 +541,23 @@ export function renderUninstallTab() {
     renderActionDock("");
     subview.innerHTML = renderImmersiveStageHtml({
       emblemKey: "apps",
-      title: "完整卸载软件与芯片架构识别",
-      desc: "纯文件头识别 Apple Silicon 原生与 Intel (Rosetta) 应用，精确关联每款软件自己的配置、缓存与沙盒容器。",
+      title: tr("完整卸载软件与芯片架构识别", "Smart Uninstaller & Chip Architecture"),
+      desc: tr("纯文件头识别 Apple Silicon 原生与 Intel (Rosetta) 应用，精确关联每款软件自己的配置、缓存与沙盒容器。", "Reads Mach-O headers to distinguish Apple Silicon vs Intel apps and maps associated support files & containers."),
       features: [
-        { icon: icons.featChip, text: "纯 Mach-O 文件头秒级识别 Apple Silicon / Universal / Intel 应用" },
-        { icon: icons.featBan, text: "绝不误伤共享厂商目录、苹果自带应用、代理软件或自身" },
-        { icon: icons.featTrash, text: "所有卸载本体与关联数据均移入废纸篓，随时可撤销" },
+        { icon: icons.featChip, text: tr("纯 Mach-O 文件头秒级识别 Apple Silicon / Universal / Intel 应用", "Instant Mach-O detection: Apple Silicon / Universal / Intel") },
+        { icon: icons.featBan, text: tr("绝不误伤共享厂商目录、苹果自带应用、代理软件或自身", "Protects Apple apps, shared vendor folders, proxies & Klear") },
+        { icon: icons.featTrash, text: tr("所有卸载本体与关联数据均移入废纸篓，随时可撤销", "Everything moves cleanly to Trash for instant undo") },
       ],
       ctaId: "btn-start-apps-inline",
-      ctaLabel: "扫描",
-      ctaAria: "扫描已安装应用",
+      ctaLabel: tr("扫描", "Scan"),
+      ctaAria: tr("扫描已安装应用", "Scan Installed Apps"),
     });
     bindStageParallax(subview);
     document.getElementById("btn-start-apps-inline").onclick = runAppsScan;
     return;
   }
 
-  renderAppsTopbarActions(`<button class="btn" id="btn-refresh-apps">${icons.refresh} 刷新列表</button>`);
+  renderAppsTopbarActions(`<button class="btn" id="btn-refresh-apps">${icons.refresh} ${tr("刷新列表", "Refresh")}</button>`);
   document.getElementById("btn-refresh-apps").onclick = runAppsScan;
   if (stickyBar) stickyBar.classList.remove("is-empty");
   renderActionDock("");
@@ -568,20 +570,23 @@ export function renderUninstallTab() {
   const intelCount = d.items.filter((a) => Boolean(a.is_intel_only)).length;
 
   if (stickyMeta) {
-    stickyMeta.innerHTML = `共 <strong>${d.apps_count}</strong> 款应用 · 合计占用 <strong>${escapeHtml(d.total_size_human)}</strong>`;
+    stickyMeta.innerHTML = tr(
+      `共 <strong>${d.apps_count}</strong> 款应用 · 合计占用 <strong>${escapeHtml(d.total_size_human)}</strong>`,
+      `<strong>${d.apps_count}</strong> apps · Total <strong>${escapeHtml(d.total_size_human)}</strong>`
+    );
   }
   if (stickyToolbar) {
     stickyToolbar.innerHTML = `
       <div class="app-toolbar">
         <div class="app-search-wrap" style="max-width:340px;">
           <span class="app-search-icon">${icons.search}</span>
-          <input class="app-search-input" id="app-search-input" value="${escapeHtml(state.appsSearch)}" placeholder="搜索软件名称或包名（如 Google Drive、QQ、飞书）" />
+          <input class="app-search-input" id="app-search-input" value="${escapeHtml(state.appsSearch)}" placeholder="${tr("搜索软件名称或包名（如 Google Drive、QQ、飞书）", "Search by app name or bundle ID…")}" />
         </div>
-        <div class="app-filter-pills" role="group" aria-label="应用筛选">
-          <button class="cat-pill ${state.appsFilter === "all" ? "active" : ""}" data-app-filter="all">全部 (${allCount})</button>
-          <button class="cat-pill ${state.appsFilter === "unused_90d" ? "active" : ""}" data-app-filter="unused_90d">超过 90 天未使用 (${unused90Count})</button>
-          <button class="cat-pill ${state.appsFilter === "large_500m" ? "active" : ""}" data-app-filter="large_500m">体积 &gt; 500 MB (${large500Count})</button>
-          <button class="cat-pill ${state.appsFilter === "intel" ? "active" : ""}" data-app-filter="intel">Intel 转译 (${intelCount})</button>
+        <div class="app-filter-pills" role="group" aria-label="${tr("应用筛选", "App Filters")}">
+          <button class="cat-pill ${state.appsFilter === "all" ? "active" : ""}" data-app-filter="all">${tr("全部", "All")} (${allCount})</button>
+          <button class="cat-pill ${state.appsFilter === "unused_90d" ? "active" : ""}" data-app-filter="unused_90d">${tr("超过 90 天未使用", "Unused 90d+")} (${unused90Count})</button>
+          <button class="cat-pill ${state.appsFilter === "large_500m" ? "active" : ""}" data-app-filter="large_500m">${tr("体积 > 500 MB", "Size > 500 MB")} (${large500Count})</button>
+          <button class="cat-pill ${state.appsFilter === "intel" ? "active" : ""}" data-app-filter="intel">${tr("Intel 转译", "Intel Only")} (${intelCount})</button>
         </div>
       </div>
     `;
@@ -740,6 +745,7 @@ export function renderUninstallTab() {
       state.appsVisibleLimit = PAGE_SIZE_ITEMS;
       renderAppCards();
     });
+    enhanceSearchClearButton(searchInput);
   }
   if (stickyToolbar) {
     stickyToolbar.querySelectorAll("[data-app-filter]").forEach((btn) => {
@@ -823,22 +829,22 @@ export function renderLeftoversView() {
     renderActionDock("");
     container.innerHTML = renderImmersiveStageHtml({
       emblemKey: "apps",
-      title: "查找已卸载软件的残余文件",
-      desc: "自动对照已安装的应用程序列表，找出已删除软件遗留在支持目录、容器与偏好设置中的孤立配置。",
+      title: tr("查找已卸载软件的残余文件", "Find Leftovers from Removed Apps"),
+      desc: tr("自动对照已安装的应用程序列表，找出已删除软件遗留在支持目录、容器与偏好设置中的孤立配置。", "Cross-checks installed apps to uncover orphaned data left inside Application Support, Containers & Preferences."),
       features: [
-        { icon: icons.featArchive, text: "高置信度与低置信度残余分层展示，先在访达核对" },
-        { icon: icons.featShield, text: "Apple 系统数据与全部代理客户端已受严格保护排除" },
-        { icon: icons.featLock, text: "默认全不勾选，仅由您确认后安全移入废纸篓" },
+        { icon: icons.featArchive, text: tr("高置信度与低置信度残余分层展示，先在访达核对", "Separates high vs low confidence leftovers for safe review") },
+        { icon: icons.featShield, text: tr("Apple 系统数据与全部代理客户端已受严格保护排除", "Apple system data & proxy configs remain strictly excluded") },
+        { icon: icons.featLock, text: tr("默认全不勾选，仅由您确认后安全移入废纸篓", "Unchecked by default; moves to Trash only on confirmation") },
       ],
       ctaId: "btn-start-leftovers-inline",
-      ctaLabel: "比对",
-      ctaAria: "开始比对残余",
+      ctaLabel: tr("比对", "Scan"),
+      ctaAria: tr("开始比对残余", "Scan Leftovers"),
     });
     bindStageParallax(container);
     document.getElementById("btn-start-leftovers-inline").onclick = runLeftoverScan;
     return;
   }
-  renderAppsTopbarActions(`<button class="btn" id="btn-scan-leftovers">${icons.refresh} 重新扫描</button>`);
+  renderAppsTopbarActions(`<button class="btn" id="btn-scan-leftovers">${icons.refresh} ${tr("重新扫描", "Rescan")}</button>`);
   document.getElementById("btn-scan-leftovers").onclick = runLeftoverScan;
   if (stickyBar) stickyBar.classList.remove("is-empty");
 

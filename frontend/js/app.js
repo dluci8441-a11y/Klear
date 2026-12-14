@@ -10,6 +10,7 @@ import {
   isTrashInProgress,
   isModalOpen,
 } from "./modules/state.js";
+import { getCurrentLang, getViewMeta, applyStaticI18nToDOM, tr } from "./modules/i18n.js";
 import {
   escapeHtml,
   resolveEffectiveTheme,
@@ -91,6 +92,7 @@ import {
 Object.assign(appHooks, {
   switchView,
   refreshCurrentView,
+  renderCurrentView,
   renderOverview,
   loadOverview,
   runSmartScan,
@@ -139,10 +141,14 @@ function init() {
   api.getSessionToken();
   syncDesktopMode();
   syncViewAtmosphere("overview");
+  applyStaticI18nToDOM();
   window.addEventListener("pywebviewready", async () => {
     document.body.classList.add("is-desktop");
     await api.hydrateTokenFromDesktop();
     api.setWindowTheme(document.documentElement.getAttribute("data-theme") || "dark");
+    if (typeof api.setWindowLanguage === "function") {
+      api.setWindowLanguage(getCurrentLang());
+    }
     if (state.view === "space") renderSpaceView();
   });
 
@@ -220,16 +226,16 @@ function init() {
     hideDropOverlay();
     if (!hadFiles) return;
     if (isTrashInProgress()) {
-      showToast("正在移入废纸篓，请稍候再拖入文件夹");
+      showToast(tr("正在移入废纸篓，请稍候再拖入文件夹", "Moving items to Trash. Please wait before dropping folders."));
       return;
     }
     const res = await api.consumeDroppedPaths();
     if (!res) {
-      showToast("当前窗口暂不支持访达拖拽读取，请使用目录选择器");
+      showToast(tr("当前窗口暂不支持访达拖拽读取，请使用目录选择器", "Finder drag-and-drop is unavailable here. Use the folder picker instead."));
       return;
     }
     if (!res.ok || !res.target_dir) {
-      showToast(res.error || "仅支持拖入当前用户主目录内的文件夹或文件");
+      showToast(res.error || tr("仅支持拖入当前用户主目录内的文件夹或文件", "Only folders or files inside your Home folder are supported."));
       return;
     }
     if (state.cmdkOpen) closeCommandPalette();
@@ -237,19 +243,19 @@ function init() {
     if (isModalOpen()) closeModal({ skipRestoreParent: true });
 
     const fromFileMsg = res.resolved_from_file && res.source_name
-      ? `已自动定位「${res.source_name}」所在目录：${res.display_name}`
-      : `正在分析拖入目录：${res.display_name}`;
+      ? tr(`已自动定位「${res.source_name}」所在目录：${res.display_name}`, `Located folder for "${res.source_name}": ${res.display_name}`)
+      : tr(`正在分析拖入目录：${res.display_name}`, `Analyzing dropped folder: ${res.display_name}`);
 
     if (state.view === "space" && state.spaceSubTab === "dup") {
       if (state.dupMode === "similar") {
         state.simTargetPath = res.target_dir;
         renderDuplicateTab();
-        showToast(res.resolved_from_file ? fromFileMsg : `已更新相似图扫描目录：${res.display_name}`);
+        showToast(res.resolved_from_file ? fromFileMsg : tr(`已更新相似图扫描目录：${res.display_name}`, `Updated Similar Photos folder: ${res.display_name}`));
         runSimilarImagesScan(res.target_dir);
       } else {
         state.dupTargetPath = res.target_dir;
         renderDuplicateTab();
-        showToast(res.resolved_from_file ? fromFileMsg : `已更新重复文件扫描目录：${res.display_name}`);
+        showToast(res.resolved_from_file ? fromFileMsg : tr(`已更新重复文件扫描目录：${res.display_name}`, `Updated Duplicates folder: ${res.display_name}`));
         runDuplicateScan(res.target_dir);
       }
       return;
@@ -331,6 +337,12 @@ function init() {
   document.getElementById("btn-open-history").addEventListener("click", openHistoryModal);
   const prefBtn = document.getElementById("btn-open-preferences");
   if (prefBtn) prefBtn.addEventListener("click", openPreferencesModal);
+  const cmdkBtn = document.getElementById("btn-open-cmdk");
+  if (cmdkBtn) {
+    cmdkBtn.addEventListener("click", () => {
+      if (!isTrashInProgress() && !isModalOpen()) openCommandPalette();
+    });
+  }
   document.getElementById("modal-close").addEventListener("click", () => {
     if (isTrashInProgress()) return;
     closeModal();
@@ -468,9 +480,13 @@ function init() {
   if (typeof api.getPreferences === "function") {
     api.getPreferences().then((serverPrefs) => {
       if (!runtime.prefUserDirty && serverPrefs && typeof serverPrefs === "object") {
+        const prevLang = getCurrentLang();
         applyPreferencesToDOM(serverPrefs);
-        if (state.view === "space") renderSpaceView();
-        else if (state.view === "overview" && state.smartScanState === "idle" && state.overview) {
+        if (getCurrentLang() !== prevLang) {
+          renderCurrentView();
+        } else if (state.view === "space") {
+          renderSpaceView();
+        } else if (state.view === "overview" && state.smartScanState === "idle" && state.overview) {
           renderOverview();
         }
       }
@@ -478,6 +494,27 @@ function init() {
   }
 
   switchView("overview");
+}
+
+function renderCurrentView() {
+  const meta = getViewMeta(state.view);
+  if (meta) {
+    const tEl = document.getElementById("view-title");
+    const sEl = document.getElementById("view-subtitle");
+    if (tEl) tEl.textContent = meta.title;
+    if (sEl) sEl.textContent = meta.subtitle;
+  }
+  if (state.view === "overview") {
+    if (state.smartScanState !== "scanning") renderOverview();
+  } else if (state.view === "cleanup") {
+    if (!state.cleanupScanning) renderCleanupView();
+  } else if (state.view === "space") {
+    renderSpaceView();
+  } else if (state.view === "leftovers") {
+    renderAppsView();
+  } else if (state.view === "network") {
+    renderNetworkView();
+  }
 }
 
 function refreshCurrentView() {
@@ -517,7 +554,7 @@ function refreshCurrentView() {
 
 async function switchView(view) {
   const targetView = view === "apps" ? "leftovers" : view;
-  const meta = VIEW_META[targetView];
+  const meta = getViewMeta(targetView);
   if (!meta || isTrashInProgress()) return;
 
   state.viewEpoch += 1;
@@ -581,12 +618,12 @@ async function switchView(view) {
     if (epoch !== state.viewEpoch || state.view !== targetView || !container) return;
     if (actions) actions.innerHTML = "";
     renderActionDock("");
-    const errMsg = (err && err.message) || "页面渲染时发生意外错误";
+    const errMsg = (err && err.message) || tr("页面渲染时发生意外错误", "Unexpected error rendering this view");
     container.innerHTML = `
       <div class="card empty-state" id="view-error-fallback" style="display:flex; flex-direction:column; align-items:center; gap:12px;">
-        <div style="font-size:15px; font-weight:660;">当前页面加载异常</div>
+        <div style="font-size:15px; font-weight:660;">${tr("当前页面加载异常", "Failed to load this view")}</div>
         <div class="muted">${escapeHtml(errMsg)}</div>
-        <button class="btn btn-primary" id="btn-retry-view">${icons.refresh} 重试加载</button>
+        <button class="btn btn-primary" id="btn-retry-view">${icons.refresh} ${tr("重试加载", "Retry")}</button>
       </div>
     `;
     const retryBtn = document.getElementById("btn-retry-view");

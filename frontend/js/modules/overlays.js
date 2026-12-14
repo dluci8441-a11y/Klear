@@ -16,6 +16,7 @@ import {
   revealByPath,
   showCombinedReceipt,
 } from "./actions.js";
+import { tr } from "./i18n.js";
 
 // ---------------------------------------------------------------------------
 // Native-Feel Right-Click Context Menu (Space Lens, Large Files & Duplicates)
@@ -75,6 +76,7 @@ export function handleGlobalContextMenu(e) {
   }
 
   const spaceRow = target && typeof target.closest === "function" ? target.closest(".space-row[data-item-path]") : null;
+  const sunburstSlice = target && typeof target.closest === "function" ? target.closest(".sunburst-slice[data-sunburst-idx]") : null;
   const largeRow = target && typeof target.closest === "function" ? target.closest('[data-ctx-type="large"]') : null;
   const dupRow = target && typeof target.closest === "function" ? target.closest('[data-ctx-type="dup"]') : null;
 
@@ -89,6 +91,23 @@ export function handleGlobalContextMenu(e) {
       (idxAttr !== null ? state.spaceData.top_entries[Number(idxAttr)] : null) ||
       state.spaceData.top_entries.find((x) => x && x.path === p);
     entryKind = "space";
+  } else if (sunburstSlice && state.spaceData && Array.isArray(state.spaceData.top_entries)) {
+    const sIdx = Number(sunburstSlice.getAttribute("data-sunburst-idx"));
+    if (sIdx >= 0 && state.spaceData.top_entries[sIdx]) {
+      const parentEntry = state.spaceData.top_entries[sIdx];
+      const childIdxAttr = sunburstSlice.getAttribute("data-sunburst-child-idx");
+      if (childIdxAttr !== null) {
+        const cIdx = Number(childIdxAttr);
+        const childEntry = Array.isArray(parentEntry.children) ? parentEntry.children[cIdx] : null;
+        if (childEntry && childEntry.path) {
+          entryObj = childEntry;
+          entryKind = "space";
+        }
+      } else if (parentEntry.path) {
+        entryObj = parentEntry;
+        entryKind = "space";
+      }
+    }
   } else if (largeRow && state.spaceData && Array.isArray(state.spaceData.large_files)) {
     const p = largeRow.getAttribute("data-ctx-path");
     entryObj = state.spaceData.large_files.find((x) => x && x.path === p);
@@ -106,37 +125,37 @@ export function handleGlobalContextMenu(e) {
     const menuItems = [];
     if (entryKind === "space" && entryObj.is_dir) {
       menuItems.push({
-        label: "深入分析此文件夹",
+        label: tr("深入分析此文件夹", "Analyze This Folder"),
         icon: icons.layers,
         onSelect: () => appHooks.runSpaceScan(entryObj.path),
       });
     } else {
       menuItems.push({
-        label: "Quick Look 快速预览",
+        label: tr("Quick Look 快速预览", "Quick Look Preview"),
         icon: icons.eye,
         onSelect: () => quickLookByPath(entryObj.path),
       });
     }
     menuItems.push({
-      label: "在访达中定位",
+      label: tr("在访达中定位", "Reveal in Finder"),
       icon: icons.folder,
       onSelect: () => revealByPath(entryObj.path),
     });
     menuItems.push({
-      label: "复制完整路径",
+      label: tr("复制完整路径", "Copy Full Path"),
       icon: icons.copy,
       onSelect: async () => {
         const ok = await copyPlainText(entryObj.path);
-        showToast(ok ? "已复制完整路径" : entryObj.path);
+        showToast(ok ? tr("已复制完整路径", "Full path copied") : entryObj.path);
       },
     });
     menuItems.push({ separator: true });
     menuItems.push({
-      label: "加入永久排除列表",
+      label: tr("加入永久排除列表", "Add to Exclusions"),
       icon: icons.ban,
       onSelect: async () => {
         try {
-          await api.addExclusion(entryObj.path, "右键上下文菜单快速加入排除");
+          await api.addExclusion(entryObj.path, tr("右键上下文菜单快速加入排除", "Added from context menu"));
           state.spaceSelected.delete(entryObj.path);
           state.dupSelected.delete(entryObj.path);
           document.querySelectorAll("[data-item-path], [data-ctx-path]").forEach((row) => {
@@ -157,21 +176,21 @@ export function handleGlobalContextMenu(e) {
               appHooks.renderSpaceActionDock();
             }
           }
-          showToast(`已将「${entryObj.name || entryObj.path}」加入永久排除`);
+          showToast(tr(`已将「${entryObj.name || entryObj.path}」加入永久排除`, `Excluded "${entryObj.name || entryObj.path}"`));
         } catch (err) {
-          showToast((err && err.message) || "加入永久排除失败");
+          showToast((err && err.message) || tr("加入永久排除失败", "Failed to add exclusion"));
         }
       },
     });
 
     let trashDisabled = !entryObj.can_trash;
-    let trashLabel = entryObj.can_trash ? "移入废纸篓" : "受安全规则保护（禁止删除）";
+    let trashLabel = entryObj.can_trash ? tr("移入废纸篓", "Move to Trash") : tr("受安全规则保护（禁止删除）", "Protected by safety rules");
     if (entryKind === "dup" && dupGroup) {
       const uncheckedCount = (dupGroup.files || []).filter((f) => !state.dupSelected.has(f.path)).length;
       const isLastSurvivor = !state.dupSelected.has(entryObj.path) && uncheckedCount <= 1;
       if (isLastSurvivor) {
         trashDisabled = true;
-        trashLabel = "每组至少保留 1 份（已锁定）";
+        trashLabel = tr("每组至少保留 1 份（已锁定）", "Keep at least 1 copy per group (Locked)");
       }
     }
 
@@ -214,40 +233,45 @@ export function handleGlobalContextMenu(e) {
 // Global Raycast-style Command Palette (⌘K)
 // ---------------------------------------------------------------------------
 export function buildCommandPaletteItems() {
+  const grpNav = tr("导航", "Navigation");
+  const grpScan = tr("执行扫描", "Run Scan");
+  const grpTool = tr("工具", "Tools");
+  const grpWin = tr("窗口与弹窗", "Windows & Modals");
+  const grpAppearance = tr("外观与强调色", "Appearance & Accent");
   const items = [
-    { id: "nav-overview", group: "导航", title: "前往：智能体检", aliases: "首页 体检 概览", hint: "⌘1", icon: icons.dashboard, action: () => appHooks.switchView("overview") },
-    { id: "nav-cleanup", group: "导航", title: "前往：垃圾清理", aliases: "垃圾与缓存 缓存 微信 飞书 开发者", hint: "⌘2", icon: icons.sparkles, action: () => appHooks.switchView("cleanup") },
-    { id: "nav-space", group: "导航", title: "前往：空间透视", aliases: "空间与重复 重复 旭日图 大文件", hint: "⌘3", icon: icons.layers, action: () => appHooks.switchView("space") },
-    { id: "nav-large", group: "导航", title: "前往：大文件速查", aliases: "空间透视 空间与重复", hint: "空间", icon: icons.layers, action: () => { state.spaceSubTab = "large"; appHooks.switchView("space"); } },
-    { id: "nav-dup", group: "导航", title: "前往：精准找重复文件", aliases: "空间与重复 重复图片 查重", hint: "空间", icon: icons.layers, action: () => { state.spaceSubTab = "dup"; appHooks.switchView("space"); } },
-    { id: "nav-apps", group: "导航", title: "前往：应用程序与卸载", aliases: "应用管理 卸载 架构", hint: "⌘4", icon: icons.archive, action: () => { state.appsSubTab = "uninstall"; appHooks.switchView("leftovers"); } },
-    { id: "nav-leftovers", group: "导航", title: "前往：已删软件残余", aliases: "应用管理 残余 残留", hint: "应用", icon: icons.archive, action: () => { state.appsSubTab = "leftovers"; appHooks.switchView("leftovers"); } },
-    { id: "nav-la", group: "导航", title: "前往：开机自启项体检", aliases: "应用管理 自启 后台", hint: "应用", icon: icons.settings, action: () => { state.appsSubTab = "launch_agents"; appHooks.switchView("leftovers"); } },
-    { id: "nav-network", group: "导航", title: "前往：网络诊断", aliases: "网络与代理 代理 端口 测速", hint: "⌘5", icon: icons.wifi, action: () => appHooks.switchView("network") },
+    { id: "nav-overview", group: grpNav, title: tr("前往：智能体检", "Go to: Smart Checkup"), aliases: "首页 体检 概览 overview checkup", hint: "⌘1", icon: icons.dashboard, action: () => appHooks.switchView("overview") },
+    { id: "nav-cleanup", group: grpNav, title: tr("前往：垃圾清理", "Go to: Junk Cleanup"), aliases: "垃圾与缓存 缓存 微信 飞书 开发者 cleanup cache", hint: "⌘2", icon: icons.sparkles, action: () => appHooks.switchView("cleanup") },
+    { id: "nav-space", group: grpNav, title: tr("前往：空间透视", "Go to: Space Lens"), aliases: "空间与重复 重复 旭日图 大文件 space sunburst", hint: "⌘3", icon: icons.layers, action: () => appHooks.switchView("space") },
+    { id: "nav-large", group: grpNav, title: tr("前往：大文件速查", "Go to: Large Files"), aliases: "空间透视 空间与重复 large files", hint: tr("空间", "Space"), icon: icons.layers, action: () => { state.spaceSubTab = "large"; appHooks.switchView("space"); } },
+    { id: "nav-dup", group: grpNav, title: tr("前往：精准找重复文件", "Go to: Find Duplicates"), aliases: "空间与重复 重复图片 查重 duplicates", hint: tr("空间", "Space"), icon: icons.layers, action: () => { state.spaceSubTab = "dup"; appHooks.switchView("space"); } },
+    { id: "nav-apps", group: grpNav, title: tr("前往：应用程序与卸载", "Go to: Applications & Uninstaller"), aliases: "应用管理 卸载 架构 apps uninstall", hint: "⌘4", icon: icons.archive, action: () => { state.appsSubTab = "uninstall"; appHooks.switchView("leftovers"); } },
+    { id: "nav-leftovers", group: grpNav, title: tr("前往：已删软件残余", "Go to: App Leftovers"), aliases: "应用管理 残余 残留 leftovers", hint: tr("应用", "Apps"), icon: icons.archive, action: () => { state.appsSubTab = "leftovers"; appHooks.switchView("leftovers"); } },
+    { id: "nav-la", group: grpNav, title: tr("前往：开机自启项体检", "Go to: Login & Startup Items"), aliases: "应用管理 自启 后台 launch agents", hint: tr("应用", "Apps"), icon: icons.settings, action: () => { state.appsSubTab = "launch_agents"; appHooks.switchView("leftovers"); } },
+    { id: "nav-network", group: grpNav, title: tr("前往：网络诊断", "Go to: Network Diagnostics"), aliases: "网络与代理 代理 端口 测速 network proxy", hint: "⌘5", icon: icons.wifi, action: () => appHooks.switchView("network") },
 
-    { id: "act-smart", group: "执行扫描", title: "一键全面体检（智能体检）", hint: "操作", icon: icons.sparkleHero, action: () => { appHooks.switchView("overview"); setTimeout(() => appHooks.runSmartScan(), 40); } },
-    { id: "act-cleanup", group: "执行扫描", title: "开始扫描垃圾清理", aliases: "扫描垃圾与缓存", hint: "操作", icon: icons.search, action: () => { appHooks.switchView("cleanup"); setTimeout(() => appHooks.runCleanupScan(), 40); } },
-    { id: "act-space-home", group: "执行扫描", title: "分析主目录空间占比", hint: "操作", icon: icons.home, action: () => { state.spaceSubTab = "lens"; appHooks.switchView("space"); setTimeout(() => appHooks.runSpaceScan("~"), 40); } },
-    { id: "act-space-pick", group: "执行扫描", title: "选择文件夹进行空间透视…", aliases: "打开文件夹 选取目录 空间分析", hint: "⌘O", icon: icons.folder, action: () => appHooks.openFolderForSpaceScan && appHooks.openFolderForSpaceScan() },
-    { id: "act-apps", group: "执行扫描", title: "扫描本机已安装应用（含芯片架构识别）", hint: "操作", icon: icons.search, action: () => { state.appsSubTab = "uninstall"; appHooks.switchView("leftovers"); setTimeout(() => appHooks.runAppsScan(), 40); } },
-    { id: "act-la", group: "执行扫描", title: "检查开机自启项", hint: "操作", icon: icons.settings, action: () => { state.appsSubTab = "launch_agents"; appHooks.switchView("leftovers"); setTimeout(() => appHooks.runLaunchAgentsScan(), 40); } },
-    { id: "act-net-diag", group: "执行扫描", title: "运行 3 秒四段式网络诊断", hint: "操作", icon: icons.wifi, action: () => { appHooks.switchView("network"); setTimeout(() => appHooks.runNetworkDiagnose(), 60); } },
-    { id: "act-dns", group: "工具", title: "刷新系统 DNS 缓存", hint: "网络", icon: icons.refresh, action: async () => { try { const r = await api.flushDns(); showToast(r.message); } catch (err) { showToast(err.message); } } },
-    { id: "act-diag-copy", group: "工具", title: "复制本机只读诊断摘要", hint: "剪贴板", icon: icons.copy, action: () => window.__klearCopyDiagSummary && window.__klearCopyDiagSummary() },
+    { id: "act-smart", group: grpScan, title: tr("一键全面体检（智能体检）", "Run Smart Checkup"), hint: tr("操作", "Action"), icon: icons.sparkleHero, action: () => { appHooks.switchView("overview"); setTimeout(() => appHooks.runSmartScan(), 40); } },
+    { id: "act-cleanup", group: grpScan, title: tr("开始扫描垃圾清理", "Scan Junk & Caches"), aliases: "扫描垃圾与缓存", hint: tr("操作", "Action"), icon: icons.search, action: () => { appHooks.switchView("cleanup"); setTimeout(() => appHooks.runCleanupScan(), 40); } },
+    { id: "act-space-home", group: grpScan, title: tr("分析主目录空间占比", "Analyze Home Folder Space"), hint: tr("操作", "Action"), icon: icons.home, action: () => { state.spaceSubTab = "lens"; appHooks.switchView("space"); setTimeout(() => appHooks.runSpaceScan("~"), 40); } },
+    { id: "act-space-pick", group: grpScan, title: tr("选择文件夹进行空间透视…", "Choose Folder to Analyze…"), aliases: "打开文件夹 选取目录 空间分析", hint: "⌘O", icon: icons.folder, action: () => appHooks.openFolderForSpaceScan && appHooks.openFolderForSpaceScan() },
+    { id: "act-apps", group: grpScan, title: tr("扫描本机已安装应用（含芯片架构识别）", "Scan Installed Apps (with Chip Architecture)"), hint: tr("操作", "Action"), icon: icons.search, action: () => { state.appsSubTab = "uninstall"; appHooks.switchView("leftovers"); setTimeout(() => appHooks.runAppsScan(), 40); } },
+    { id: "act-la", group: grpScan, title: tr("检查开机自启项", "Scan Launch Agents"), hint: tr("操作", "Action"), icon: icons.settings, action: () => { state.appsSubTab = "launch_agents"; appHooks.switchView("leftovers"); setTimeout(() => appHooks.runLaunchAgentsScan(), 40); } },
+    { id: "act-net-diag", group: grpScan, title: tr("运行 3 秒四段式网络诊断", "Run 3s 4-Stage Network Diagnostics"), hint: tr("操作", "Action"), icon: icons.wifi, action: () => { appHooks.switchView("network"); setTimeout(() => appHooks.runNetworkDiagnose(), 60); } },
+    { id: "act-dns", group: grpTool, title: tr("刷新系统 DNS 缓存", "Flush System DNS Cache"), hint: tr("网络", "Network"), icon: icons.refresh, action: async () => { try { const r = await api.flushDns(); showToast(r.message); } catch (err) { showToast(err.message); } } },
+    { id: "act-diag-copy", group: grpTool, title: tr("复制本机只读诊断摘要", "Copy Read-Only System Diagnostics Summary"), hint: tr("剪贴板", "Clipboard"), icon: icons.copy, action: () => window.__klearCopyDiagSummary && window.__klearCopyDiagSummary() },
 
-    { id: "mod-prefs", group: "窗口与弹窗", title: "打开偏好设置（外观、强调色与大文件阈值）", hint: "⌘,", icon: icons.settings, action: () => appHooks.openPreferencesModal && appHooks.openPreferencesModal() },
-    { id: "mod-history", group: "窗口与弹窗", title: "打开清理回执记录与一键还原", hint: "历史", icon: icons.history, action: () => appHooks.openHistoryModal && appHooks.openHistoryModal() },
-    { id: "mod-trash", group: "窗口与弹窗", title: "透视废纸篓占用 Top 30", hint: "废纸篓", icon: icons.trashOpen, action: () => appHooks.openTrashInspectorModal && appHooks.openTrashInspectorModal() },
-    { id: "mod-exclusions", group: "窗口与弹窗", title: "管理永久排除列表", hint: "安全", icon: icons.ban, action: () => appHooks.openExclusionsModal && appHooks.openExclusionsModal() },
-    { id: "mod-hardware", group: "窗口与弹窗", title: "查看本机详细硬件与电池健康度", hint: "硬件", icon: icons.shield, action: () => appHooks.openHardwareDetailsModal && appHooks.openHardwareDetailsModal() },
-    { id: "mod-chat-cleaner", group: "工具", title: "打开聊天工具专清（微信/企业微信/飞书/钉钉/QQ/Telegram/Slack/Discord）", aliases: "微信 企业微信 飞书 钉钉 QQ Telegram Slack Discord 聊天 专清", hint: "专清", icon: icons.sparkles, action: () => { appHooks.switchView("cleanup"); setTimeout(() => { if (state.view === "cleanup") appHooks.openChatCleanerModal(); }, 40); } },
+    { id: "mod-prefs", group: grpWin, title: tr("打开偏好设置（外观、强调色与大文件阈值）", "Open Preferences (Theme, Language, Accent & Thresholds)"), hint: "⌘,", icon: icons.settings, action: () => appHooks.openPreferencesModal && appHooks.openPreferencesModal() },
+    { id: "mod-history", group: grpWin, title: tr("打开清理回执记录与一键还原", "Open Cleanup Receipts & One-Click Restore"), hint: tr("历史", "History"), icon: icons.history, action: () => appHooks.openHistoryModal && appHooks.openHistoryModal() },
+    { id: "mod-trash", group: grpWin, title: tr("透视废纸篓占用 Top 30", "Inspect Top 30 Trash Items"), hint: tr("废纸篓", "Trash"), icon: icons.trashOpen, action: () => appHooks.openTrashInspectorModal && appHooks.openTrashInspectorModal() },
+    { id: "mod-exclusions", group: grpWin, title: tr("管理永久排除列表", "Manage Permanent Exclusions"), hint: tr("安全", "Safety"), icon: icons.ban, action: () => appHooks.openExclusionsModal && appHooks.openExclusionsModal() },
+    { id: "mod-hardware", group: grpWin, title: tr("查看本机详细硬件与电池健康度", "View Hardware & Battery Health Details"), hint: tr("硬件", "Hardware"), icon: icons.shield, action: () => appHooks.openHardwareDetailsModal && appHooks.openHardwareDetailsModal() },
+    { id: "mod-chat-cleaner", group: grpTool, title: tr("打开聊天工具专清（微信/企业微信/飞书/钉钉/QQ/Telegram/Slack/Discord）", "Open Chat Apps Cleaner (WeChat / WeCom / Lark / DingTalk / QQ / Telegram / Slack / Discord)"), aliases: "微信 企业微信 飞书 钉钉 QQ Telegram Slack Discord 聊天 专清 chat cleaner", hint: tr("专清", "Chat"), icon: icons.sparkles, action: () => { appHooks.switchView("cleanup"); setTimeout(() => { if (state.view === "cleanup") appHooks.openChatCleanerModal(); }, 40); } },
 
-    { id: "theme-toggle", group: "外观与强调色", title: "切换浅色 / 暗色外观", hint: "外观", icon: icons.moon, action: () => window.__klearToggleTheme && window.__klearToggleTheme() },
-    { id: "acc-blue", group: "外观与强调色", title: "切换强调色：经典蓝 (Blue)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "blue" }) },
-    { id: "acc-green", group: "外观与强调色", title: "切换强调色：森屿绿 (Green)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "green" }) },
-    { id: "acc-amber", group: "外观与强调色", title: "切换强调色：琥珀金 (Amber)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "amber" }) },
-    { id: "acc-purple", group: "外观与强调色", title: "切换强调色：星云紫 (Purple)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "purple" }) },
-    { id: "acc-graphite", group: "外观与强调色", title: "切换强调色：石墨灰 (Graphite)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "graphite" }) },
+    { id: "theme-toggle", group: grpAppearance, title: tr("切换浅色 / 暗色外观", "Toggle Dark / Mist Light Appearance"), hint: tr("外观", "Theme"), icon: icons.moon, action: () => window.__klearToggleTheme && window.__klearToggleTheme() },
+    { id: "acc-blue", group: grpAppearance, title: tr("切换强调色：经典蓝 (Blue)", "Switch Accent: Classic Blue"), hint: tr("主题", "Accent"), icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "blue" }) },
+    { id: "acc-green", group: grpAppearance, title: tr("切换强调色：森屿绿 (Green)", "Switch Accent: Forest Green"), hint: tr("主题", "Accent"), icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "green" }) },
+    { id: "acc-amber", group: grpAppearance, title: tr("切换强调色：琥珀金 (Amber)", "Switch Accent: Warm Amber"), hint: tr("主题", "Accent"), icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "amber" }) },
+    { id: "acc-purple", group: grpAppearance, title: tr("切换强调色：星云紫 (Purple)", "Switch Accent: Nebula Purple"), hint: tr("主题", "Accent"), icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "purple" }) },
+    { id: "acc-graphite", group: grpAppearance, title: tr("切换强调色：石墨灰 (Graphite)", "Switch Accent: Graphite Gray"), hint: tr("主题", "Accent"), icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "graphite" }) },
   ];
 
   const pins = Array.isArray(state.prefs.pinned_space_dirs) ? state.prefs.pinned_space_dirs : [];
@@ -255,10 +279,10 @@ export function buildCommandPaletteItems() {
     const shortName = pinPath.split("/").filter(Boolean).pop() || pinPath;
     items.push({
       id: `pin-${idx}`,
-      group: "钉选目录",
-      title: `分析钉选目录：${shortName}`,
+      group: tr("钉选目录", "Pinned Folders"),
+      title: tr(`分析钉选目录：${shortName}`, `Analyze Pinned Folder: ${shortName}`),
       subtitle: pinPath,
-      hint: "目录",
+      hint: tr("目录", "Folder"),
       icon: icons.pin,
       action: () => { state.spaceSubTab = "lens"; appHooks.switchView("space"); setTimeout(() => appHooks.runSpaceScan(pinPath), 40); },
     });
@@ -269,10 +293,10 @@ export function buildCommandPaletteItems() {
       const label = appItem.display_name || appItem.name;
       items.push({
         id: `app-${appItem.id}`,
-        group: "已缓存应用",
+        group: tr("已缓存应用", "Cached Apps"),
         title: label,
-        subtitle: `${appItem.arch_label || "macOS 应用"} · ${appItem.total_size_human || ""}`,
-        hint: appItem.is_protected ? "受保护" : "卸载详情",
+        subtitle: `${appItem.arch_label || tr("macOS 应用", "macOS App")} · ${appItem.total_size_human || ""}`,
+        hint: appItem.is_protected ? tr("受保护", "Protected") : tr("卸载详情", "Details"),
         icon: icons.archive,
         action: () => {
           state.appsSubTab = "uninstall";
@@ -322,7 +346,7 @@ export function renderCommandPaletteList() {
   }
 
   if (!filtered.length) {
-    listEl.innerHTML = `<div class="empty-state" style="padding:24px;">未找到与「${escapeHtml(state.cmdkQuery)}」匹配的命令或软件</div>`;
+    listEl.innerHTML = `<div class="empty-state" style="padding:24px;">${tr(`未找到与「${escapeHtml(state.cmdkQuery)}」匹配的命令或软件`, `No commands or apps matching "${escapeHtml(state.cmdkQuery)}"`)}</div>`;
     return;
   }
 
@@ -378,7 +402,7 @@ export function executeActiveCommandItem() {
   const item = state.cmdkFilteredItems[state.cmdkActiveIdx];
   closeCommandPalette();
   const modalOpen = !document.getElementById("modal-backdrop").classList.contains("hidden");
-  if (modalOpen && item && item.group !== "窗口与弹窗") {
+  if (modalOpen && item && item.group !== tr("窗口与弹窗", "Windows & Modals")) {
     closeModal();
   }
   if (item && typeof item.action === "function") {
@@ -615,6 +639,37 @@ export function handleGlobalKeydown(e) {
       if (appHooks.refreshCurrentView) appHooks.refreshCurrentView();
     }
     return;
+  }
+
+  // Finder-style ArrowUp / ArrowDown focus navigation across visible [data-ql-path] rows + Space Quick Look
+  if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !modalOpen && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    const ae = document.activeElement;
+    const tag = ae && ae.tagName ? ae.tagName.toUpperCase() : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (ae && ae.isContentEditable)) {
+      return;
+    }
+    const viewContainer = document.getElementById("view-container");
+    if (viewContainer) {
+      const rows = [...viewContainer.querySelectorAll("[data-ql-path]")].filter((el) => el.offsetParent !== null);
+      if (rows.length) {
+        const curRow = ae && typeof ae.closest === "function" ? ae.closest("[data-ql-path]") : null;
+        let idx = curRow ? rows.indexOf(curRow) : -1;
+        if (idx < 0) {
+          idx = e.key === "ArrowDown" ? 0 : rows.length - 1;
+        } else {
+          idx = e.key === "ArrowDown" ? Math.min(rows.length - 1, idx + 1) : Math.max(0, idx - 1);
+        }
+        const targetRow = rows[idx];
+        if (targetRow && typeof targetRow.focus === "function") {
+          e.preventDefault();
+          targetRow.focus({ preventScroll: true });
+          if (typeof targetRow.scrollIntoView === "function") {
+            targetRow.scrollIntoView({ block: "nearest" });
+          }
+        }
+        return;
+      }
+    }
   }
 
   // Spacebar -> native macOS Quick Look on focused file row when safe

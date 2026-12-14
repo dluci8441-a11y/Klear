@@ -5148,6 +5148,185 @@ html[data-theme="dark"] .drop-overlay {
   color: var(--text-secondary);
 }
 
+/* v1.2.0 UX Polish: Sidebar ⌘K Trigger, Search Clear ×, Manual Update Check, Keyboard Focus Ring */
+.sidebar-cmdk-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-size: 12.2px;
+  font-weight: 560;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.sidebar-cmdk-btn:hover {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.20);
+  color: var(--text-primary);
+}
+
+.sidebar-cmdk-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.sidebar-cmdk-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sidebar-cmdk-label {
+  flex: 1;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-cmdk-kbd {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+html[data-theme="light"] .sidebar-cmdk-btn {
+  border-color: rgba(15, 23, 42, 0.10);
+  background: rgba(255, 255, 255, 0.56);
+  color: var(--text-secondary);
+}
+
+html[data-theme="light"] .sidebar-cmdk-btn:hover {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(15, 23, 42, 0.18);
+  color: var(--text-primary);
+}
+
+html[data-theme="light"] .sidebar-cmdk-kbd {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.10);
+}
+
+.app-shell.is-sidebar-collapsed .sidebar-cmdk-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  justify-content: center;
+  margin-inline: auto;
+}
+
+.app-shell.is-sidebar-collapsed .sidebar-cmdk-label,
+.app-shell.is-sidebar-collapsed .sidebar-cmdk-kbd {
+  display: none;
+}
+
+.search-input-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+
+.app-search-wrap > .search-input-wrap {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+}
+
+.search-input-wrap > input {
+  width: 100%;
+  padding-right: 28px;
+}
+
+.search-clear-btn {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(142, 142, 147, 0.24);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 140ms ease, transform 140ms ease;
+}
+
+.search-clear-btn.is-visible {
+  display: inline-flex;
+}
+
+.search-clear-btn:hover {
+  background: rgba(142, 142, 147, 0.40);
+}
+
+.pref-update-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pref-update-status {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  font-size: 12.2px;
+  line-height: 1.45;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.pref-update-status.hidden {
+  display: none;
+}
+
+.pref-update-status.is-update {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.pref-update-status.is-latest {
+  background: var(--green-soft);
+  border-color: rgba(48, 209, 88, 0.30);
+  color: var(--green);
+}
+
+.pref-update-status.is-error {
+  background: var(--red-soft);
+  border-color: rgba(255, 69, 58, 0.28);
+  color: var(--red);
+}
+
+.scan-row:focus-visible,
+.dup-file-row:focus-visible,
+.similar-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .orb-cta-btn::before,
   .emblem-3d-wrap,

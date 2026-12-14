@@ -29,11 +29,13 @@ DEFAULT_PREFERENCES: dict[str, Any] = {
     "large_file_threshold_mb": 200,
     "pinned_space_dirs": [],
     "display_name": "",
+    "language": "system",
 }
 _VALID_THEME_MODES = frozenset({"system", "light", "dark"})
 _VALID_ACCENTS = frozenset({"blue", "graphite", "green", "amber", "purple"})
 _VALID_DENSITIES = frozenset({"comfortable", "compact"})
 _VALID_THRESHOLDS = frozenset({100, 200, 500, 1024})
+_VALID_LANGUAGES = frozenset({"system", "zh-CN", "en"})
 
 
 def _fmt_signed_bytes(delta: int) -> str:
@@ -325,6 +327,7 @@ class StorageManager:
             clean_name = "".join(ch for ch in raw_name if ch.isprintable() and ch not in "\r\n\t").strip()[:32]
         else:
             clean_name = ""
+        lang = str(src.get("language") or DEFAULT_PREFERENCES["language"])
         return {
             "theme_mode": theme if theme in _VALID_THEME_MODES else str(DEFAULT_PREFERENCES["theme_mode"]),
             "accent": accent if accent in _VALID_ACCENTS else str(DEFAULT_PREFERENCES["accent"]),
@@ -332,6 +335,7 @@ class StorageManager:
             "large_file_threshold_mb": thresh if thresh in _VALID_THRESHOLDS else int(DEFAULT_PREFERENCES["large_file_threshold_mb"]),
             "pinned_space_dirs": pins,
             "display_name": clean_name,
+            "language": lang if lang in _VALID_LANGUAGES else str(DEFAULT_PREFERENCES["language"]),
         }
 
     @staticmethod

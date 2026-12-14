@@ -182,6 +182,7 @@ export const state = {
     large_file_threshold_mb: 200,
     pinned_space_dirs: [],
     display_name: "",
+    language: "system",
   },
   availableEmblemPngs: new Set(),
   isSidebarCollapsed: false,

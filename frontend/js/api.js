@@ -147,6 +147,16 @@ window.KlearAPI = {
     }
   },
 
+  setWindowLanguage(lang) {
+    if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.set_window_language === "function") {
+      try {
+        window.pywebview.api.set_window_language(lang);
+      } catch (_err) {
+        // Ignore bridge call error outside desktop shell
+      }
+    }
+  },
+
   async performTitlebarDoubleClick() {
     if (
       window.pywebview &&
@@ -189,6 +199,15 @@ window.KlearAPI = {
   },
   getHardwareInfo(signal, refresh = false) {
     return this.request(`/api/system/hardware${refresh ? "?refresh=true" : ""}`, { signal });
+  },
+  checkUpdate(signal) {
+    return this.request("/api/system/check-update", { signal });
+  },
+  openReleasePage(url = "") {
+    return this.request("/api/actions/open-release-page", {
+      method: "POST",
+      body: JSON.stringify({ url: url || "" }),
+    });
   },
   scanCleanup(signal, scanId = null) {
     return this.request(`/api/scan/cleanup${scanId ? `?scan_id=${encodeURIComponent(scanId)}` : ""}`, { signal });

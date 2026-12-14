@@ -10,7 +10,9 @@ import {
   renderEmblemHtml,
   bindEmblemFallbacks,
   renderSkeletonCards,
+  enhanceSearchClearButton,
 } from "./ui.js";
+import { tr } from "./i18n.js";
 import { revealByPath } from "./actions.js";
 
 export async function loadNetworkView() {
@@ -231,23 +233,23 @@ export function renderNetworkView() {
         <div style="display:flex; align-items:center; gap:12px; min-width:0;">
           <div class="net-emblem-mini" aria-hidden="true">${renderEmblemHtml("network")}</div>
           <div style="min-width:0;">
-            <span class="card-title">3 秒四段式分流连通诊断</span>
+            <span class="card-title">${tr("3 秒四段式分流连通诊断", "3s Four-Stage Network Diagnostics")}</span>
             <div class="muted">${
             state.diagLoading
-              ? "正在同步检查本地网络、国内直连、域名解析与代理节点…"
+              ? tr("正在同步检查本地网络、国内直连、域名解析与代理节点…", "Checking gateway, direct routes, DNS & active proxy…")
               : dg
-                ? `已完成 · 耗时 ${dg.elapsed_seconds || "0.5"}s · 上次检测 ${escapeHtml(formatFriendlyTime(dg.diagnosed_at))}`
-                : "一键极低流量检查四段网络链路，快速定位「本地断网」还是「代理节点超时」"
+                ? tr(`已完成 · 耗时 ${dg.elapsed_seconds || "0.5"}s · 上次检测 ${escapeHtml(formatFriendlyTime(dg.diagnosed_at))}`, `Done in ${dg.elapsed_seconds || "0.5"}s · Checked ${escapeHtml(formatFriendlyTime(dg.diagnosed_at))}`)
+                : tr("一键极低流量检查四段网络链路，快速定位「本地断网」还是「代理节点超时」", "Low-traffic 4-stage probe to isolate local network issues from proxy node timeouts")
           }</div>
           </div>
         </div>
         <button class="btn btn-primary" id="btn-card-diagnose" ${state.diagLoading ? "disabled" : ""}>
           ${
             state.diagLoading
-              ? `<span class="btn-spinner"></span> 正在诊断...`
+              ? `<span class="btn-spinner"></span> ${tr("正在诊断...", "Diagnosing...")}`
               : dg
-                ? `${icons.refresh} 重新诊断`
-                : `${icons.wifi} 开始 3 秒诊断`
+                ? `${icons.refresh} ${tr("重新诊断", "Re-run")}`
+                : `${icons.wifi} ${tr("开始 3 秒诊断", "Run Diagnostics")}`
           }
         </button>
       </div>
@@ -273,9 +275,9 @@ export function renderNetworkView() {
       </div>
       <div class="domain-probe-bar">
         <div class="domain-probe-form">
-          <span class="muted" style="font-weight:600; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;">${icons.globe} 单域名速测</span>
-          <input class="text-input" id="net-domain-input" value="${escapeHtml(state.netProbeDomain || "")}" placeholder="输入域名，如 github.com" autocomplete="off" spellcheck="false" style="min-width:205px; max-width:240px;" />
-          <button class="btn btn-sm btn-primary" id="btn-probe-domain" ${state.netProbeLoading ? "disabled" : ""}>测速分流</button>
+          <span class="muted" style="font-weight:600; display:inline-flex; align-items:center; gap:5px; white-space:nowrap;">${icons.globe} ${tr("单域名速测", "Domain Probe")}</span>
+          <input class="text-input" id="net-domain-input" value="${escapeHtml(state.netProbeDomain || "")}" placeholder="${tr("输入域名，如 github.com", "Enter domain, e.g. github.com")}" autocomplete="off" spellcheck="false" style="min-width:205px; max-width:240px;" />
+          <button class="btn btn-sm btn-primary" id="btn-probe-domain" ${state.netProbeLoading ? "disabled" : ""}>${tr("测速分流", "Test Route")}</button>
           <div class="domain-quick-pills">
             ${["github.com", "apple.com", "google.com", "openai.com"]
               .map((dom) => `<button class="cat-pill ${state.netProbeDomain === dom ? "active" : ""}" data-quick-domain="${dom}">${dom}</button>`)
@@ -396,26 +398,26 @@ export function renderNetworkView() {
     <div class="grid-2">
       <div class="card" style="${timeBoxClass}">
         <div class="card-header">
-          <span class="card-title">${icons.clock} 系统时钟校准</span>
+          <span class="card-title">${icons.clock} ${tr("系统时钟校准", "System Clock Calibration")}</span>
           ${timeBadge}
         </div>
         <div class="metric-big" style="font-size:26px;">${
-          t && t.checked ? `误差 ${t.abs_drift_seconds} 秒` : "暂未校验"
+          t && t.checked ? tr(`误差 ${t.abs_drift_seconds} 秒`, `Drift ${t.abs_drift_seconds}s`) : tr("暂未校验", "Not Checked")
         }</div>
         <div class="kv-list net-clock-kv">
-          <div class="kv-item"><span>状态结论</span><strong>${escapeHtml(t ? t.status_label : "等待检测网络时钟")}</strong></div>
-          <div class="kv-item"><span>参考时钟源</span><span class="mono">${escapeHtml((t && t.source) || "time.apple.com")}</span></div>
-          <div class="kv-item"><span>本机时间</span><span class="mono tabular">${escapeHtml((t && t.local_time) || "-")}</span></div>
+          <div class="kv-item"><span>${tr("状态结论", "Status")}</span><strong>${escapeHtml(t ? t.status_label : tr("等待检测网络时钟", "Waiting to check"))}</strong></div>
+          <div class="kv-item"><span>${tr("参考时钟源", "Reference")}</span><span class="mono">${escapeHtml((t && t.source) || "time.apple.com")}</span></div>
+          <div class="kv-item"><span>${tr("本机时间", "Local Time")}</span><span class="mono tabular">${escapeHtml((t && t.local_time) || "-")}</span></div>
         </div>
         <details class="tech-details">
-          <summary>查看技术细节</summary>
-          <div class="tech-details-body mono">本机时间：${escapeHtml(t ? t.local_time : "-")}<br/>参考来源：${escapeHtml(
-            t && t.source ? `${t.source} (${t.standard_time || "-"})` : "暂无"
-          )}<br/>校准命令：${escapeHtml(n.time_sync_command)}</div>
+          <summary>${tr("查看技术细节", "Technical Details")}</summary>
+          <div class="tech-details-body mono">${tr("本机时间：", "Local Time: ")}${escapeHtml(t ? t.local_time : "-")}<br/>${tr("参考来源：", "Reference: ")}${escapeHtml(
+            t && t.source ? `${t.source} (${t.standard_time || "-"})` : tr("暂无", "N/A")
+          )}<br/>${tr("校准命令：", "Sync Command: ")}${escapeHtml(n.time_sync_command)}</div>
         </details>
         <div class="card-footer-actions">
-          <button class="btn btn-sm" id="btn-recheck-time">重新校验</button>
-          <button class="btn btn-primary btn-sm" id="btn-sync-time">一键校准系统时间</button>
+          <button class="btn btn-sm" id="btn-recheck-time">${tr("重新校验", "Re-check")}</button>
+          <button class="btn btn-primary btn-sm" id="btn-sync-time">${tr("一键校准系统时间", "Sync Clock")}</button>
         </div>
       </div>
 
@@ -449,11 +451,11 @@ export function renderNetworkView() {
 
     <details class="uncertain-drawer" id="net-ports-drawer" ${state.netPortsOpen ? "open" : ""}>
       <summary class="uncertain-drawer-summary">
-        <span>本机监听端口速查与进程溯源（共 <strong class="tabular">${n.listening_ports.length}</strong> 个活跃端口）</span>
-        <span class="muted">点击展开 ▾</span>
+        <span>${tr(`本机监听端口速查与进程溯源（共 <strong class="tabular">${n.listening_ports.length}</strong> 个活跃端口）`, `Listening Ports & Process Inspector (<strong class="tabular">${n.listening_ports.length}</strong> active)`)}</span>
+        <span class="muted">${tr("点击展开 ▾", "Expand ▾")}</span>
       </summary>
       <div class="port-search-row">
-        <input class="text-input" id="net-port-search" value="${escapeHtml(state.netPortQuery || "")}" placeholder="搜索端口号、进程名或代理标签（如 7890 / node / Clash）" style="max-width:340px;" />
+        <input class="text-input" id="net-port-search" value="${escapeHtml(state.netPortQuery || "")}" placeholder="${tr("搜索端口号、进程名或代理标签（如 7890 / node / Clash）", "Filter port, process name or proxy tag (e.g. 7890 / node)…")}" style="max-width:340px;" />
         <span class="muted tabular" id="net-port-count"></span>
       </div>
       <div id="net-ports-list" style="display:flex; flex-direction:column; gap:6px; max-height:280px; overflow-y:auto; margin-top:8px;"></div>
@@ -489,6 +491,7 @@ export function renderNetworkView() {
       state.netPortQuery = val;
       renderPortsSection();
     });
+    enhanceSearchClearButton(portSearchInput);
   }
 
   const cardDiagBtn = document.getElementById("btn-card-diagnose");

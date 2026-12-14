@@ -24,6 +24,7 @@ import {
   sleep,
   closeBentoInfoPopovers,
 } from "./ui.js";
+import { tr } from "./i18n.js";
 import { confirmTrashItems, openTrashInspectorModal } from "./actions.js";
 
 export function renderUnifiedStatusFooterHtml(overview, hw, hwLoading) {
@@ -31,13 +32,13 @@ export function renderUnifiedStatusFooterHtml(overview, hw, hwLoading) {
 
   // Segment 1: 本机硬件与电池健康 (keep concise so battery % is never truncated)
   let hwDot = hw ? (hw.battery && hw.battery.needs_service || (hw.storage && hw.storage.smart_abnormal) ? "dot-yellow" : "dot-green") : "dot-blue";
-  let hwSummary = hwLoading ? "正在读取芯片与电池…" : "本机硬件信息待读取";
+  let hwSummary = hwLoading ? tr("正在读取芯片与电池…", "Reading chip & battery…") : tr("本机硬件信息待读取", "Hardware details pending");
   if (hw) {
     const b = hw.basic || {};
     const bat = hw.battery || {};
     const batShort = bat.has_battery
-      ? `电池 ${bat.max_capacity_percent !== null && bat.max_capacity_percent !== undefined ? `${bat.max_capacity_percent}%` : bat.condition_label}`
-      : "交流供电";
+      ? tr(`电池 ${bat.max_capacity_percent !== null && bat.max_capacity_percent !== undefined ? `${bat.max_capacity_percent}%` : bat.condition_label}`, `Battery ${bat.max_capacity_percent !== null && bat.max_capacity_percent !== undefined ? `${bat.max_capacity_percent}%` : bat.condition_label}`)
+      : tr("交流供电", "AC Power");
     hwSummary = [b.chip_name || b.machine_name, b.memory_total_human, batShort].filter(Boolean).join(" · ");
   }
 
@@ -45,28 +46,28 @@ export function renderUnifiedStatusFooterHtml(overview, hw, hwLoading) {
   const trend = overview.space_trend;
   const hasDiff = Boolean(trend && trend.has_comparison);
   const trendDot = hasDiff && trend.delta_bytes > 0 ? "dot-yellow" : "dot-green";
-  const trendLabel = hasDiff ? `近 ${trend.days_ago || 1} 天空间变化` : "空间变化小账本";
+  const trendLabel = hasDiff ? tr(`近 ${trend.days_ago || 1} 天空间变化`, `${trend.days_ago || 1}d Space Delta`) : tr("空间变化小账本", "Space Ledger");
   const trendPillHtml = hasDiff
     ? `<span class="badge ${trend.delta_bytes > 0 ? "badge-yellow" : "badge-green"} tabular">${escapeHtml(trend.delta_human)}</span>`
-    : `<span class="unified-footer-action">分析空间 ›</span>`;
-  const trendTooltip = (trend && trend.summary_text) || "空间账本持续追踪变化";
+    : `<span class="unified-footer-action">${tr("分析空间 ›", "Analyze ›")}</span>`;
+  const trendTooltip = (trend && trend.summary_text) || tr("空间账本持续追踪变化", "Space ledger tracks storage trends locally");
 
   // Segment 3: 废纸篓状态 (flex: 0 0 auto -> opens Top 30 Inspector modal)
   const trash = overview.trash || { size_human: "0 B", show_hint: false, needs_fda: false };
   const trashDot = trash.needs_fda || trash.show_hint ? "dot-yellow" : "dot-muted";
-  const trashText = trash.needs_fda ? "废纸篓 需授权" : `废纸篓 ${escapeHtml(trash.size_human)}`;
+  const trashText = trash.needs_fda ? tr("废纸篓 需授权", "Trash · Access Needed") : tr(`废纸篓 ${escapeHtml(trash.size_human)}`, `Trash ${escapeHtml(trash.size_human)}`);
   const trashTitle = trash.needs_fda
-    ? "读取废纸篓体积需要「完全磁盘访问权限」，点击查看指引"
-    : "查看废纸篓占用大户并按回执还原";
+    ? tr("读取废纸篓体积需要「完全磁盘访问权限」，点击查看指引", "Full Disk Access is required to measure Trash size")
+    : tr("查看废纸篓占用大户并按回执还原", "Inspect top Trash items and restore receipts");
 
   return `
     <div class="unified-status-footer" id="unified-status-footer">
-      <button type="button" class="unified-footer-seg is-hw" id="btn-open-hardware-modal" ${!hw && hwLoading ? "disabled" : ""} title="查看芯片、系统盘 SMART 与电池健康详情">
+      <button type="button" class="unified-footer-seg is-hw" id="btn-open-hardware-modal" ${!hw && hwLoading ? "disabled" : ""} title="${tr("查看芯片、系统盘 SMART 与电池健康详情", "Inspect chip, SMART storage & battery health")}">
         <span class="unified-footer-seg-main">
           <span class="status-dot ${hwDot}"></span>
-          <span class="unified-footer-text"><strong>本机：</strong>${escapeHtml(hwSummary)}</span>
+          <span class="unified-footer-text"><strong>${tr("本机：", "Mac: ")}</strong>${escapeHtml(hwSummary)}</span>
         </span>
-        <span class="unified-footer-action">详情 ›</span>
+        <span class="unified-footer-action">${tr("详情 ›", "Details ›")}</span>
       </button>
       <div class="unified-footer-divider" aria-hidden="true"></div>
       <button type="button" class="unified-footer-seg is-trend" data-goto="space" title="${escapeHtml(trendTooltip)}">
@@ -82,7 +83,7 @@ export function renderUnifiedStatusFooterHtml(overview, hw, hwLoading) {
           <span class="status-dot ${trashDot}"></span>
           <span class="unified-footer-text">${trashText}</span>
         </span>
-        <span class="unified-footer-action">透视 ›</span>
+        <span class="unified-footer-action">${tr("透视 ›", "Inspect ›")}</span>
       </button>
     </div>
   `;
@@ -262,10 +263,10 @@ export function computeHealthScore({ overview, cleanupData, timeData, hardwareDa
   score = Math.max(0, Math.min(100, Math.round(score)));
   const tier =
     score >= 90
-      ? { level: "green", dot: "dot-green", label: "优秀" }
+      ? { level: "green", dot: "dot-green", label: tr("优秀", "Excellent") }
       : score >= 75
-        ? { level: "blue", dot: "dot-blue", label: "良好" }
-        : { level: "yellow", dot: "dot-yellow", label: "建议整理" };
+        ? { level: "blue", dot: "dot-blue", label: tr("良好", "Good") }
+        : { level: "yellow", dot: "dot-yellow", label: tr("建议整理", "Needs Attention") };
 
   return { score, tier, deductions, checks };
 }
@@ -275,12 +276,12 @@ export function renderHealthScoreBadgeHtml(scoreInfo) {
   if (!scoreInfo) return "";
   const hasDed = scoreInfo.deductions.length > 0;
   const hintTitle = hasDed
-    ? `${scoreInfo.deductions.length} 项可改善 · 点击展开评分明细`
-    : "状态极佳 · 点击查看计分规则";
+    ? tr(`${scoreInfo.deductions.length} 项可改善 · 点击展开评分明细`, `${scoreInfo.deductions.length} suggestions · Click for details`)
+    : tr("状态极佳 · 点击查看计分规则", "Optimal · Click to view scoring breakdown");
   return `
     <button type="button" class="topbar-health-badge is-${scoreInfo.tier.level}" id="btn-health-score-badge" title="${hintTitle}" aria-expanded="${state.healthDetailsOpen ? "true" : "false"}">
       <span class="status-dot ${scoreInfo.tier.dot}"></span>
-      <strong class="tabular" id="health-score-num">${scoreInfo.score} 分</strong>
+      <strong class="tabular" id="health-score-num">${scoreInfo.score} ${tr("分", "pts")}</strong>
       <span class="topbar-health-sep" aria-hidden="true">·</span>
       <span>${escapeHtml(scoreInfo.tier.label)}</span>
       <span class="topbar-health-chev" style="transform:${state.healthDetailsOpen ? "rotate(180deg)" : "rotate(0deg)"};">${icons.chevronDown}</span>
@@ -292,7 +293,7 @@ export function tweenHealthScoreIfChanged(newScore) {
   const score = Math.max(0, Math.min(100, Math.round(Number(newScore) || 0)));
   const el = document.getElementById("health-score-num");
   if (el && runtime.lastRenderedHealthScore !== null && runtime.lastRenderedHealthScore !== score) {
-    animateNumberTween(el, runtime.lastRenderedHealthScore, score, (v) => `${Math.round(v)} 分`, 360);
+    animateNumberTween(el, runtime.lastRenderedHealthScore, score, (v) => `${Math.round(v)} ${tr("分", "pts")}`, 360);
   }
   runtime.lastRenderedHealthScore = score;
 }
@@ -518,7 +519,7 @@ export async function loadOverview() {
   if (state.smartScanState === "scanning") return;
   const epoch = state.viewEpoch;
   const actions = document.getElementById("topbar-actions");
-  actions.innerHTML = `<button class="btn" id="btn-refresh-overview">${icons.refresh} 刷新状态</button>`;
+  actions.innerHTML = `<button class="btn" id="btn-refresh-overview">${icons.refresh} ${tr("刷新状态", "Refresh")}</button>`;
   document.getElementById("btn-refresh-overview").onclick = loadOverview;
 
   if (!state.overview) {
@@ -526,16 +527,16 @@ export async function loadOverview() {
     syncOverviewIdleLock();
     container.innerHTML = renderImmersiveStageHtml({
       emblemKey: "overview",
-      title: "让 Mac 保持轻快与整洁",
-      desc: "一键筛查低风险缓存、硬盘真实余量与代理保护健康度。",
+      title: tr("让 Mac 保持轻快与整洁", "Keep Your Mac Fast & Clean"),
+      desc: tr("一键筛查低风险缓存、硬盘真实余量与代理保护健康度。", "Scan low-risk caches, real APFS disk headroom, and proxy protection in one click."),
       features: [
-        { icon: icons.featSparkles, text: "深度识别软件缓存、开发与 AI 缓存，绝不触碰个人文稿" },
-        { icon: icons.featLayers, text: "真实硬盘余量、内存压力与客观可复核健康评分明细" },
-        { icon: icons.featShield, text: "代理配置与浏览器登录态全程锁定，清理仅移入废纸篓" },
+        { icon: icons.featSparkles, text: tr("深度识别软件缓存、开发与 AI 缓存，绝不触碰个人文稿", "Detects app, dev, and AI caches without touching personal files") },
+        { icon: icons.featLayers, text: tr("真实硬盘余量、内存压力与客观可复核健康评分明细", "Measures true APFS headroom, memory pressure & health score") },
+        { icon: icons.featShield, text: tr("代理配置与浏览器登录态全程锁定，清理仅移入废纸篓", "Keeps proxies and logins locked; everything moves to Trash only") },
       ],
       ctaId: "btn-start-smart-scan",
-      ctaLabel: "体检",
-      ctaAria: "一键全面体检",
+      ctaLabel: tr("体检", "Scan"),
+      ctaAria: tr("一键全面体检", "Start Smart Scan"),
     });
     bindStageParallax(container);
     document.getElementById("btn-start-smart-scan").onclick = runSmartScan;
@@ -577,10 +578,10 @@ export function renderSmartScanStageHtml(cards) {
       const cls = c.status === "active" ? "is-active" : c.status === "done" ? "is-done" : "";
       const pillHtml =
         c.status === "active"
-          ? `<span class="badge badge-blue"><span class="btn-spinner"></span> 扫描中</span>`
+          ? `<span class="badge badge-blue"><span class="btn-spinner"></span> ${tr("扫描中", "Scanning")}</span>`
           : c.status === "done"
-            ? `<span class="badge badge-green">已完成</span>`
-            : `<span class="badge badge-muted">排队中</span>`;
+            ? `<span class="badge badge-green">${tr("已完成", "Done")}</span>`
+            : `<span class="badge badge-muted">${tr("排队中", "Queued")}</span>`;
       return `
         <div class="smart-scan-card ${cls}" data-scan-card="${escapeHtml(c.key)}">
           <div class="smart-scan-card-top">
@@ -598,15 +599,15 @@ export function renderSmartScanStageHtml(cards) {
   return `
     <div class="smart-scan-stage" id="smart-scan-stage">
       <div class="smart-scan-head">
-        <div class="stage-title" style="font-size:24px;">正在全面体检您的 Mac…</div>
-        <div class="stage-desc" style="margin-inline:auto;">零修改、零永久删除 · 正在依次汇总四维健康状态</div>
+        <div class="stage-title" style="font-size:24px;">${tr("正在全面体检您的 Mac…", "Checking Your Mac…")}</div>
+        <div class="stage-desc" style="margin-inline:auto;">${tr("零修改、零永久删除 · 正在依次汇总四维健康状态", "Zero edits, zero permanent deletes · Collecting 4-part health diagnostics")}</div>
       </div>
       <div class="smart-scan-grid">${stepItems}</div>
       <div class="stage-cta-row">
-        <button type="button" class="orb-cta-btn is-stop" id="btn-stop-scan" aria-label="停止体检">
-          <span>停止</span>
+        <button type="button" class="orb-cta-btn is-stop" id="btn-stop-scan" aria-label="${tr("停止体检", "Stop Smart Scan")}">
+          <span>${tr("停止", "Stop")}</span>
         </button>
-        <span class="orb-cta-caption">点击可随时中断体检</span>
+        <span class="orb-cta-caption">${tr("点击可随时中断体检", "Click anytime to cancel")}</span>
       </div>
     </div>
   `;
@@ -623,10 +624,10 @@ export async function runSmartScan() {
   renderActionDock("");
 
   const scanCards = [
-    { key: "cleanup", title: "垃圾清理", desc: "软件、开发与创作缓存", icon: icons.sparkles, status: "active", metric: "正在检索安全缓存…" },
-    { key: "space", title: "空间与废纸篓", desc: "硬盘真实余量与暂存", icon: icons.layers, status: "pending", metric: "等待核对空间" },
-    { key: "network", title: "网络诊断", desc: "代理保护锁与时钟误差", icon: icons.wifi, status: "pending", metric: "等待检查连通" },
-    { key: "hardware", title: "硬件与健康", desc: "芯片、内存与电池健康", icon: icons.shield, status: "pending", metric: "等待读取传感" },
+    { key: "cleanup", title: tr("垃圾清理", "Junk Cleanup"), desc: tr("软件、开发与创作缓存", "App, dev & creative caches"), icon: icons.sparkles, status: "active", metric: tr("正在检索安全缓存…", "Scanning safe caches…") },
+    { key: "space", title: tr("空间与废纸篓", "Space & Trash"), desc: tr("硬盘真实余量与暂存", "True disk headroom & Trash"), icon: icons.layers, status: "pending", metric: tr("等待核对空间", "Queued") },
+    { key: "network", title: tr("网络诊断", "Network Doctor"), desc: tr("代理保护锁与时钟误差", "Proxy locks & clock drift"), icon: icons.wifi, status: "pending", metric: tr("等待检查连通", "Queued") },
+    { key: "hardware", title: tr("硬件与健康", "Hardware & Health"), desc: tr("芯片、内存与电池健康", "Chip, memory & battery"), icon: icons.shield, status: "pending", metric: tr("等待读取传感", "Queued") },
   ];
 
   const cancelHandler = async () => {
@@ -812,12 +813,12 @@ export function renderOverview() {
   actions.innerHTML = isSmartReady
     ? `
       <div id="health-score-badge-wrap" class="topbar-health-wrap">${renderHealthScoreBadgeHtml(scoreInfo)}</div>
-      <button class="btn" id="btn-refresh-overview">${icons.refresh} 刷新快照</button>
-      <button class="btn" id="btn-top-smart-scan">${icons.refresh} 重新体检</button>
+      <button class="btn" id="btn-refresh-overview">${icons.refresh} ${tr("刷新快照", "Refresh")}</button>
+      <button class="btn" id="btn-top-smart-scan">${icons.refresh} ${tr("重新体检", "Rescan")}</button>
     `
     : `
       <div id="health-score-badge-wrap" class="topbar-health-wrap">${renderHealthScoreBadgeHtml(scoreInfo)}</div>
-      <button class="btn" id="btn-refresh-overview">${icons.refresh} 刷新快照</button>
+      <button class="btn" id="btn-refresh-overview">${icons.refresh} ${tr("刷新快照", "Refresh")}</button>
     `;
   document.getElementById("btn-refresh-overview").onclick = loadOverview;
   const topSmartBtn = document.getElementById("btn-top-smart-scan");
@@ -862,17 +863,20 @@ export function renderOverview() {
     const stageHtml = renderImmersiveStageHtml({
       emblemKey: "overview",
       greetingHtml,
-      title: "让 Mac 保持轻快与整洁",
-      desc: "一键筛查低风险缓存、硬盘真实余量与代理保护健康度。",
+      title: tr("让 Mac 保持轻快与整洁", "Keep Your Mac Fast & Clean"),
+      desc: tr("一键筛查低风险缓存、硬盘真实余量与代理保护健康度。", "Scan low-risk caches, real APFS disk headroom, and proxy protection in one click."),
       features: [
-        { icon: icons.featSparkles, text: "深度识别软件缓存、开发与 AI 缓存，绝不触碰个人文稿" },
-        { icon: icons.featLayers, text: "真实硬盘余量、内存压力与客观可复核健康评分明细" },
-        { icon: icons.featShield, text: "代理配置与浏览器登录态全程锁定，清理仅移入废纸篓" },
+        { icon: icons.featSparkles, text: tr("深度识别软件缓存、开发与 AI 缓存，绝不触碰个人文稿", "Detects app, dev, and AI caches without touching personal files") },
+        { icon: icons.featLayers, text: tr("真实硬盘余量、内存压力与客观可复核健康评分明细", "Measures true APFS headroom, memory pressure & health score") },
+        { icon: icons.featShield, text: tr("代理配置与浏览器登录态全程锁定，清理仅移入废纸篓", "Keeps proxies and logins locked; everything moves to Trash only") },
       ],
       ctaId: "btn-start-smart-scan",
-      ctaLabel: "体检",
-      ctaAria: "一键全面体检",
-      footnoteHtml: `已累计安全回收 ${escapeHtml(o.cleanup_stats.recent_reclaimed_human)} · 所有已清理文件均可从废纸篓还原`,
+      ctaLabel: tr("体检", "Scan"),
+      ctaAria: tr("一键全面体检", "Start Smart Scan"),
+      footnoteHtml: tr(
+        `已累计安全回收 ${escapeHtml(o.cleanup_stats.recent_reclaimed_human)} · 所有已清理文件均可从废纸篓还原`,
+        `Safely reclaimed ${escapeHtml(o.cleanup_stats.recent_reclaimed_human)} · All cleaned items restorable from Trash`
+      ),
     });
     syncOverviewIdleLock();
     container.innerHTML = `
@@ -885,16 +889,16 @@ export function renderOverview() {
       <div class="bento-3">
         <div class="card">
           <div class="card-header">
-            <span class="card-title"><span class="status-dot dot-blue"></span> 硬盘真实可用空间</span>
-            <span class="badge badge-blue">${o.disk.used_percent > 85 ? "余量偏紧" : "空间充足"}</span>
+            <span class="card-title"><span class="status-dot dot-blue"></span> ${tr("硬盘真实可用空间", "Available Disk Space")}</span>
+            <span class="badge badge-blue">${o.disk.used_percent > 85 ? tr("余量偏紧", "Low Headroom") : tr("空间充足", "Healthy")}</span>
           </div>
           <div class="disk-row">
-            ${charts.renderDonut(o.disk.used_percent, "磁盘使用率", "var(--accent)")}
+            ${charts.renderDonut(o.disk.used_percent, tr("磁盘使用率", "Disk Usage"), "var(--accent)")}
             <div style="min-width:0;">
               <div class="metric-big">${o.disk.free_human}</div>
               <div class="muted tabular disk-sub-meta">
-                <span>总容量 ${o.disk.total_human}</span>
-                <span>已用 ${o.disk.used_human}</span>
+                <span>${tr("总容量", "Total")} ${o.disk.total_human}</span>
+                <span>${tr("已用", "Used")} ${o.disk.used_human}</span>
               </div>
             </div>
           </div>
@@ -902,16 +906,16 @@ export function renderOverview() {
 
         <div class="card">
           <div class="card-header">
-            <span class="card-title"><span class="status-dot ${pressureDot}"></span> 运行流畅度</span>
-            <span class="badge badge-muted">${o.memory.pressure_level === "normal" ? "流畅" : "负载偏高"}</span>
+            <span class="card-title"><span class="status-dot ${pressureDot}"></span> ${tr("运行流畅度", "System Performance")}</span>
+            <span class="badge badge-muted">${o.memory.pressure_level === "normal" ? tr("流畅", "Smooth") : tr("负载偏高", "Busy")}</span>
           </div>
           <div style="display:flex; flex-direction:column; gap:10px;">
             <div class="meter-row">
-              <div class="meter-head"><span>处理器使用率</span><strong>${o.cpu.usage_percent}%</strong></div>
+              <div class="meter-head"><span>${tr("处理器使用率", "CPU Load")}</span><strong>${o.cpu.usage_percent}%</strong></div>
               <div class="meter-track"><div class="meter-fill" style="width:${Math.min(100, o.cpu.usage_percent)}%;"></div></div>
             </div>
-            <div class="meter-row" title="macOS 会主动利用空闲内存缓存文件，压力为绿色即流畅">
-              <div class="meter-head"><span>内存压力 · ${escapeHtml(cleanPressure)}</span><strong>可用 ${escapeHtml(o.memory.available_human || o.memory.used_human)}</strong></div>
+            <div class="meter-row" title="${tr("macOS 会主动利用空闲内存缓存文件，压力为绿色即流畅", "macOS uses free RAM as file cache; green pressure means smooth")}">
+              <div class="meter-head"><span>${tr("内存压力 · ", "Memory · ")}${escapeHtml(cleanPressure)}</span><strong>${tr("可用 ", "Avail ")}${escapeHtml(o.memory.available_human || o.memory.used_human)}</strong></div>
               <div class="meter-track"><div class="meter-fill" style="width:${Math.min(100, Math.max(4, memLoadPct))}%; background:${memBarColor};"></div></div>
             </div>
           </div>
@@ -919,13 +923,13 @@ export function renderOverview() {
 
         <div class="card">
           <div class="card-header">
-            <span class="card-title"><span class="status-dot ${o.network_summary.is_dead_proxy ? "dot-red" : "dot-green"}"></span> 代理与安全状态</span>
-            <span class="badge badge-green">已保护</span>
+            <span class="card-title"><span class="status-dot ${o.network_summary.is_dead_proxy ? "dot-red" : "dot-green"}"></span> ${tr("代理与安全状态", "Proxy & Safety Lock")}</span>
+            <span class="badge badge-green">${tr("已保护", "Protected")}</span>
           </div>
           <div class="kv-list">
-            <div class="kv-item"><span>当前模式</span><strong>${escapeHtml(o.network_summary.mode_summary)}</strong></div>
-            <div class="kv-item"><span>代理软件</span><strong style="text-align:right;">${escapeHtml(clientSummary)}</strong></div>
-            <div class="kv-item"><span>系统时钟</span><span>${escapeHtml(timeShort)}</span></div>
+            <div class="kv-item"><span>${tr("当前模式", "Mode")}</span><strong>${escapeHtml(o.network_summary.mode_summary)}</strong></div>
+            <div class="kv-item"><span>${tr("代理软件", "Proxies")}</span><strong style="text-align:right;">${escapeHtml(clientSummary)}</strong></div>
+            <div class="kv-item"><span>${tr("系统时钟", "Clock")}</span><span>${escapeHtml(timeShort)}</span></div>
           </div>
         </div>
       </div>
@@ -961,15 +965,15 @@ export function renderOverview() {
         <div style="font-size:20px; font-weight:740; letter-spacing:-0.4px;">
           ${
             lowRiskItems.length
-              ? `体检完成：发现 <span class="tabular">${formatSize(lowRiskBytes)}</span> 可放心清理`
-              : "体检完成：您的 Mac 非常干净"
+              ? tr(`体检完成：发现 <span class="tabular">${formatSize(lowRiskBytes)}</span> 可放心清理`, `Checkup Complete: <span class="tabular">${formatSize(lowRiskBytes)}</span> Safe to Clean`)
+              : tr("体检完成：您的 Mac 非常干净", "Checkup Complete: Your Mac Looks Clean")
           }
         </div>
         <div class="muted" style="margin-top:3px;">
           ${
             lowRiskItems.length
-              ? `已精挑 ${lowRiskItems.length} 项 100% 低风险缓存，绝不触碰个人文稿、应用数据与代理配置`
-              : "暂未发现可清理的低风险缓存，空间、网络与硬件状态良好"
+              ? tr(`已精挑 ${lowRiskItems.length} 项 100% 低风险缓存，绝不触碰个人文稿、应用数据与代理配置`, `Curated ${lowRiskItems.length} low-risk cache items · Personal files and proxy configs remain locked`)
+              : tr("暂未发现可清理的低风险缓存，空间、网络与硬件状态良好", "No safe junk caches pending · Storage, network & hardware look healthy")
           }
         </div>
       </div>
@@ -984,16 +988,16 @@ export function renderOverview() {
         <div class="smart-bento-top">
           <div class="smart-bento-label">
             <span class="bento-icon-glow is-cleanup">${icons.sparkles}</span>
-            <span>垃圾清理</span>
+            <span>${tr("垃圾清理", "Junk Cleanup")}</span>
           </div>
-          <button type="button" class="bento-info-btn" data-bento-info="cleanup" title="查看检测说明" aria-label="查看垃圾清理说明">i</button>
+          <button type="button" class="bento-info-btn" data-bento-info="cleanup" title="${tr("查看检测说明", "View details")}" aria-label="${tr("查看垃圾清理说明", "Junk cleanup details")}">i</button>
         </div>
-        <div class="bento-info-popover" id="bento-popover-cleanup">仅筛选软件临时日志、浏览器纯缓存与开发构建产物；个人文档、登录 Cookie 与聊天数据库全程隔离锁定。</div>
+        <div class="bento-info-popover" id="bento-popover-cleanup">${tr("仅筛选软件临时日志、浏览器纯缓存与开发构建产物；个人文档、登录 Cookie 与聊天数据库全程隔离锁定。", "Only selects temporary logs, browser disk caches & dev artifacts. Documents, cookies and chat databases are locked.")}</div>
         <div class="metric-big">${formatSize(lowRiskBytes)}</div>
-        <div class="muted">共精选 ${lowRiskItems.length} 项低风险缓存 · 随时可从废纸篓还原</div>
+        <div class="muted">${tr(`共精选 ${lowRiskItems.length} 项低风险缓存 · 随时可从废纸篓还原`, `${lowRiskItems.length} safe cache items · Always restorable from Trash`)}</div>
         <div class="smart-bento-bottom">
-          <span class="badge ${lowRiskItems.length ? "badge-blue" : "badge-green"}">${lowRiskItems.length ? "可安全释放" : "已清爽"}</span>
-          <button type="button" class="btn btn-sm btn-glass-soft" data-goto="cleanup">查看</button>
+          <span class="badge ${lowRiskItems.length ? "badge-blue" : "badge-green"}">${lowRiskItems.length ? tr("可安全释放", "Cleanable") : tr("已清爽", "Clean")}</span>
+          <button type="button" class="btn btn-sm btn-glass-soft" data-goto="cleanup">${tr("查看", "Review")}</button>
         </div>
       </div>
 
@@ -1001,16 +1005,16 @@ export function renderOverview() {
         <div class="smart-bento-top">
           <div class="smart-bento-label">
             <span class="bento-icon-glow is-space">${icons.layers}</span>
-            <span>空间与废纸篓</span>
+            <span>${tr("空间与废纸篓", "Space & Trash")}</span>
           </div>
-          <button type="button" class="bento-info-btn" data-bento-info="space" title="查看检测说明" aria-label="查看空间与废纸篓说明">i</button>
+          <button type="button" class="bento-info-btn" data-bento-info="space" title="${tr("查看检测说明", "View details")}" aria-label="${tr("查看空间与废纸篓说明", "Space & Trash details")}">i</button>
         </div>
-        <div class="bento-info-popover" id="bento-popover-space">统计系统容器真实 APFS 可用余量与当前废纸篓暂存体积，支持进入双环旭日图和 Quick Look 透视清理。</div>
+        <div class="bento-info-popover" id="bento-popover-space">${tr("统计系统容器真实 APFS 可用余量与当前废纸篓暂存体积，支持进入双环旭日图和 Quick Look 透视清理。", "Inspects real APFS container headroom and Trash footprint with dual-ring sunburst & Quick Look.")}</div>
         <div class="metric-big">${escapeHtml(o.disk.free_human)}</div>
-        <div class="muted tabular">总容量 ${escapeHtml(o.disk.total_human)} · 已用 ${o.disk.used_percent}% · 废纸篓 ${escapeHtml(o.trash.needs_fda ? "需授权" : o.trash.size_human)}</div>
+        <div class="muted tabular">${tr(`总容量 ${escapeHtml(o.disk.total_human)} · 已用 ${o.disk.used_percent}% · 废纸篓 ${escapeHtml(o.trash.needs_fda ? "需授权" : o.trash.size_human)}`, `Total ${escapeHtml(o.disk.total_human)} · Used ${o.disk.used_percent}% · Trash ${escapeHtml(o.trash.needs_fda ? "Needs Access" : o.trash.size_human)}`)}</div>
         <div class="smart-bento-bottom">
-          <span class="badge ${diskHealthy ? "badge-green" : "badge-yellow"}">${diskHealthy ? "空间充足" : "建议腾挪"}</span>
-          <button type="button" class="btn btn-sm btn-glass-soft" data-goto="space">查看</button>
+          <span class="badge ${diskHealthy ? "badge-green" : "badge-yellow"}">${diskHealthy ? tr("空间充足", "Healthy") : tr("建议腾挪", "Low Space")}</span>
+          <button type="button" class="btn btn-sm btn-glass-soft" data-goto="space">${tr("查看", "Review")}</button>
         </div>
       </div>
 
@@ -1018,16 +1022,16 @@ export function renderOverview() {
         <div class="smart-bento-top">
           <div class="smart-bento-label">
             <span class="bento-icon-glow is-network">${icons.wifi}</span>
-            <span>网络诊断</span>
+            <span>${tr("网络诊断", "Network Doctor")}</span>
           </div>
-          <button type="button" class="bento-info-btn" data-bento-info="network" title="查看检测说明" aria-label="查看网络诊断说明">i</button>
+          <button type="button" class="bento-info-btn" data-bento-info="network" title="${tr("查看检测说明", "View details")}" aria-label="${tr("查看网络诊断说明", "Network diagnostics details")}">i</button>
         </div>
-        <div class="bento-info-popover" id="bento-popover-network">只读检查代理客户端配置锁、系统代理端口是否失效残留以及系统网络时钟精度，零干扰日常代理与办公网络。</div>
+        <div class="bento-info-popover" id="bento-popover-network">${tr("只读检查代理客户端配置锁、系统代理端口是否失效残留以及系统网络时钟精度，零干扰日常代理与办公网络。", "Checks proxy config locks, dead proxy toggles & clock drift read-only without touching traffic.")}</div>
         <div style="font-size:21px; font-weight:740; letter-spacing:-0.4px; margin-top:2px;">${escapeHtml(timeShort)}</div>
         <div class="muted">${escapeHtml(clientSummary)} · ${escapeHtml(o.network_summary.mode_summary)}</div>
         <div class="smart-bento-bottom">
-          <span class="badge ${netHealthy ? "badge-green" : "badge-yellow"}">${netHealthy ? "已保护" : "需关注"}</span>
-          <button type="button" class="btn btn-sm btn-glass-soft" data-goto="network">查看</button>
+          <span class="badge ${netHealthy ? "badge-green" : "badge-yellow"}">${netHealthy ? tr("已保护", "Protected") : tr("需关注", "Attention")}</span>
+          <button type="button" class="btn btn-sm btn-glass-soft" data-goto="network">${tr("查看", "Review")}</button>
         </div>
       </div>
 
@@ -1035,16 +1039,16 @@ export function renderOverview() {
         <div class="smart-bento-top">
           <div class="smart-bento-label">
             <span class="bento-icon-glow is-hardware">${icons.shield}</span>
-            <span>硬件与健康</span>
+            <span>${tr("硬件与健康", "Hardware & Health")}</span>
           </div>
-          <button type="button" class="bento-info-btn" data-bento-info="hardware" title="查看检测说明" aria-label="查看硬件与健康说明">i</button>
+          <button type="button" class="bento-info-btn" data-bento-info="hardware" title="${tr("查看检测说明", "View details")}" aria-label="${tr("查看硬件与健康说明", "Hardware & Health details")}">i</button>
         </div>
-        <div class="bento-info-popover" id="bento-popover-hardware">综合磁盘余量、内存压力、SMART 健康与电池最大容量给出客观评分，点击下方可展开完整只读硬件档案。</div>
-        <div class="metric-big tabular">${scoreInfo.score} 分</div>
+        <div class="bento-info-popover" id="bento-popover-hardware">${tr("综合磁盘余量、内存压力、SMART 健康与电池最大容量给出客观评分，点击下方可展开完整只读硬件档案。", "Combines disk headroom, memory pressure, SMART health & battery capacity into an inspectable score.")}</div>
+        <div class="metric-big tabular">${scoreInfo.score} ${tr("分", "pts")}</div>
         <div class="muted">${escapeHtml(hwChipLine)}</div>
         <div class="smart-bento-bottom">
           <span class="badge ${scoreInfo.tier.level === "green" ? "badge-green" : scoreInfo.tier.level === "blue" ? "badge-blue" : "badge-yellow"}">${escapeHtml(scoreInfo.tier.label)}</span>
-          <button type="button" class="btn btn-sm btn-glass-soft" data-bento-hardware="1">查看</button>
+          <button type="button" class="btn btn-sm btn-glass-soft" data-bento-hardware="1">${tr("查看", "Details")}</button>
         </div>
       </div>
     </div>
@@ -1052,14 +1056,14 @@ export function renderOverview() {
     <div class="smart-bento-cta-wrap">
       ${
         lowRiskItems.length
-          ? `<button type="button" class="orb-cta-btn is-primary-clean" id="btn-smart-safe-clean" aria-label="一键安全清理 (${formatSize(lowRiskBytes)})">
-               <span>一键清理</span>
+          ? `<button type="button" class="orb-cta-btn is-primary-clean" id="btn-smart-safe-clean" aria-label="${tr(`一键安全清理 (${formatSize(lowRiskBytes)})`, `Clean Now (${formatSize(lowRiskBytes)})`)}">
+               <span>${tr("一键清理", "Clean")}</span>
              </button>
-             <span class="orb-cta-caption tabular">安全移入废纸篓 (${formatSize(lowRiskBytes)})</span>`
-          : `<button type="button" class="orb-cta-btn" data-goto="space" aria-label="整理大文件与重复图">
-               <span>整理空间</span>
+             <span class="orb-cta-caption tabular">${tr(`安全移入废纸篓 (${formatSize(lowRiskBytes)})`, `Move to Trash (${formatSize(lowRiskBytes)})`)}</span>`
+          : `<button type="button" class="orb-cta-btn" data-goto="space" aria-label="${tr("整理大文件与重复图", "Organize Space & Duplicates")}">
+               <span>${tr("整理空间", "Space Lens")}</span>
              </button>
-             <span class="orb-cta-caption">系统非常干净，可前往整理大文件与重复图片</span>`
+             <span class="orb-cta-caption">${tr("系统非常干净，可前往整理大文件与重复图片", "Your Mac looks clean — inspect large files & duplicates")}</span>`
       }
     </div>
 

@@ -41,8 +41,9 @@ Klear is built on strict engineering guardrails so a cleanup action never costs 
 - **Zero Permanent Deletes**: Every cleanup operation goes through a single choke point (`SafetyGuard.safe_trash` using macOS Trash via `send2trash`) — Klear never invokes `rm -rf`, never empties Trash, and records a local receipt so Klear-trashed items can be restored in one click.
 - **Zero `sudo` / Zero Root Privileges**: Runs strictly under your unprivileged user account. System directories (`/System`, `/Library`, `/usr`, `/bin`, `/sbin`) and rootless internals are hard-blocked.
 - **Zero Background Daemons**: No launch daemons, no menu-bar agents, no scheduled polling after you quit the window.
-- **Zero Telemetry & Loopback-Only API**: Runs 100% locally with zero external analytics, bound exclusively to `127.0.0.1` with ephemeral token auth, single-use boot nonce, `Host`/`Origin`/`Sec-Fetch-Site` checks, and `X-Frame-Options: DENY`.
+- **Zero Telemetry & Loopback-Only API**: Runs 100% locally with zero external analytics, bound exclusively to `127.0.0.1` with ephemeral token auth, single-use boot nonce, `Host`/`Origin`/`Sec-Fetch-Site` checks, and `X-Frame-Options: DENY`. User-initiated update checks in Preferences are strictly manual — Klear never phones home in the background.
 - **Chat DB & Proxy/VPN Iron Locks**: SQLite/MMKV/LevelDB databases, login tokens, and subscription/rule configs for 8 chat apps and 28+ proxy/VPN clients (plus dynamically active proxy/TUN processes) are hard-locked across all cleanup scopes.
+- **Bilingual Native UI (`zh-CN` / `en`)**: Switchable anytime from **Preferences** (including native macOS menus), alongside `Shift + Click` range selection, `↑` / `↓` + `Space` Quick Look navigation, sunburst right-click actions, and a sidebar `⌘K` Command Palette trigger.
 
 ---
 
@@ -69,6 +70,23 @@ Klear is built on strict engineering guardrails so a cleanup action never costs 
 | **Proxy / VPN Config Iron Lock** | Static + live `scutil`/`lsof`/`.appex` lock | Not specialized | No | No |
 | **Space Sunburst & Duplicates** | Sunburst + Large + Duplicates + Similar Photos | Space Lens only (separate feature) | Best-in-class disk map | No |
 | **Network & Proxy Diagnostics** | 4-stage check, SSRF-safe probe, DNS/Bypass | Speed / Wi-Fi tools | No | No |
+
+---
+
+## Installing via Homebrew Cask
+
+```bash
+brew tap dluci8441-a11y/klear https://github.com/dluci8441-a11y/Klear
+brew install --cask klear
+```
+
+Upgrade later with:
+
+```bash
+brew upgrade --cask klear
+```
+
+*(Prefer a manual check inside the app? Open **Preferences → About & Manual Update Check** and click **Check for Updates**. Klear never polls the network on startup or in the background.)*
 
 ---
 
@@ -128,7 +146,7 @@ Build a standalone `dist/Klear.app` bundle:
 ./build_app.sh
 ```
 
-Build and package a drag-to-install `dist/Klear-v1.0.1-<arch>.dmg` using native `hdiutil`:
+Build and package a drag-to-install `dist/Klear-v1.2.0-<arch>.dmg` using native `hdiutil`:
 
 ```bash
 ./build_app.sh --dmg
@@ -137,7 +155,7 @@ Build and package a drag-to-install `dist/Klear-v1.0.1-<arch>.dmg` using native 
 Optional environment variables & flags:
 - `PYTHON_BIN=/opt/homebrew/bin/python3.11` — choose a specific Python interpreter
 - `KLEAR_SIGN_IDENTITY="Klear Local"` — sign with a local keychain code-signing certificate (falls back automatically to ad-hoc `-` signing if absent)
-- `--version v1.0.1 --arch arm64` — override version or architecture tag in the DMG filename
+- `--version v1.2.0 --arch arm64` — override version or architecture tag in the DMG filename
 
 ---
 

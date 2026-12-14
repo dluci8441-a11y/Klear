@@ -29,6 +29,7 @@ def _read_frontend_app_js() -> str:
     mod_dir = js_root / "modules"
     order = (
         "state.js",
+        "i18n.js",
         "ui.js",
         "overview.js",
         "cleanup.js",
@@ -5787,7 +5788,7 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
     version_file = ROOT_DIR / "VERSION"
     assert version_file.is_file()
     expected_version = version_file.read_text(encoding="utf-8").strip().lstrip("v")
-    assert expected_version == "1.1.0"
+    assert expected_version == "1.2.0"
 
     en_clean = re.sub(r"<!--.*?-->", "", en_src, flags=re.S)
     zh_clean = re.sub(r"<!--.*?-->", "", zh_src, flags=re.S)
@@ -6239,7 +6240,7 @@ def test_v102_safety_perf_and_ui_regressions(tmp_path: Path, monkeypatch) -> Non
     assert 'html[data-theme="dark"][data-accent="purple"] .btn-primary' in css_src
     assert "data-ql-path" in charts_src and 'tabindex="0"' in charts_src
     assert "appsVisibleLimit" in app_js_src
-    assert 'amber", label: "琥珀金"' in app_js_src and '切换强调色：经典蓝 (Blue)' in app_js_src
+    assert 'id: "amber", label: tr("琥珀金"' in app_js_src and '切换强调色：经典蓝 (Blue)' in app_js_src
     assert '切换强调色：琥珀金 (Amber)' in app_js_src and "海湾蓝" not in app_js_src
     assert "pillow" not in (ROOT_DIR / "requirements.txt").read_text(encoding="utf-8").lower()
     assert "pillow" in (ROOT_DIR / "requirements-dev.txt").read_text(encoding="utf-8").lower()
@@ -6249,7 +6250,7 @@ def test_v102_safety_perf_and_ui_regressions(tmp_path: Path, monkeypatch) -> Non
     app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
     client = TestClient(app)
     r_ov = client.get("/api/overview", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
-    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.1.0"
+    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.2.0"
     r_hist = client.get("/api/history", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
     assert r_hist.status_code == 200
     for rec in r_hist.json()["items"]:
@@ -6410,6 +6411,7 @@ def test_frontend_native_es_modules_architecture():
     mod_dir = js_root / "modules"
     expected_mods = (
         "state.js",
+        "i18n.js",
         "ui.js",
         "actions.js",
         "overview.js",
@@ -6455,6 +6457,128 @@ def test_frontend_native_es_modules_architecture():
 
     for n in graph:
         dfs(n, [])
+
+
+def test_v120_i18n_manual_update_cask_and_ux_polish(sandbox, monkeypatch):
+    """Verify v1.2.0 bilingual i18n, manual update check, Homebrew Cask renderer, and UX polish contracts."""
+    import subprocess
+    from backend import app as app_mod
+    from backend import system_info as sys_info_mod
+    from backend.storage import StorageManager
+    from scripts.render_cask import render_cask_text
+
+    home, data, apps_dir = sandbox["home"], sandbox["data"], sandbox["apps"]
+
+    # 1. Language preference sanitization & PUT /api/preferences roundtrip
+    st = StorageManager(data_dir=data)
+    assert st.get_preferences()["language"] == "system"
+    st._write_json_atomic(st.preferences_file, {"language": "fr-FR", "theme_mode": "light"})
+    assert st.get_preferences()["language"] == "system"
+    saved_en = st.save_preferences({"language": "en", "theme_mode": "dark"})
+    assert saved_en["language"] == "en"
+
+    tok = "v120-test-token"
+    app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
+    client = TestClient(app)
+    hdrs = {"X-Klear-Token": tok, "Host": "127.0.0.1:18765"}
+
+    r_put = client.put("/api/preferences", json={"language": "zh-CN"}, headers=hdrs)
+    assert r_put.status_code == 200 and r_put.json()["language"] == "zh-CN"
+    r_bad_lang = client.put("/api/preferences", json={"language": "de-DE"}, headers=hdrs)
+    assert r_bad_lang.status_code == 422
+
+    # 2. Semver comparison, opt-in check-update states & repo-locked release URL opening
+    assert sys_info_mod.parse_semver_tuple("v1.2.0") == (1, 2, 0)
+    assert sys_info_mod.parse_semver_tuple("1.10.2") > sys_info_mod.parse_semver_tuple("1.2.9")
+
+    def _fake_has_update(current_version, repo="dluci8441-a11y/Klear", timeout=5.0):
+        return {
+            "checked": True,
+            "current_version": "1.2.0",
+            "latest_version": "1.3.0",
+            "has_update": True,
+            "release_url": "https://github.com/dluci8441-a11y/Klear/releases/tag/v1.3.0",
+            "published_at": "2026-12-20T00:00:00Z",
+            "error": None,
+        }
+
+    monkeypatch.setattr(app_mod, "check_github_latest_release", _fake_has_update)
+    r_upd = client.get("/api/system/check-update", headers=hdrs)
+    assert r_upd.status_code == 200
+    upd_json = r_upd.json()
+    assert upd_json["checked"] is True and upd_json["has_update"] is True
+    assert upd_json["latest_version"] == "1.3.0"
+
+    def _fake_offline(current_version, repo="dluci8441-a11y/Klear", timeout=5.0):
+        return {
+            "checked": False,
+            "current_version": "1.2.0",
+            "latest_version": "",
+            "has_update": False,
+            "release_url": "https://github.com/dluci8441-a11y/Klear/releases",
+            "published_at": "",
+            "error": "offline",
+        }
+
+    monkeypatch.setattr(app_mod, "check_github_latest_release", _fake_offline)
+    r_off = client.get("/api/system/check-update", headers=hdrs)
+    assert r_off.status_code == 200 and r_off.json()["checked"] is False and r_off.json()["error"] == "offline"
+
+    # SSRF / open-redirect check on open-release-page
+    r_bad_url = client.post(
+        "/api/actions/open-release-page",
+        json={"url": "https://evil.example.com/phish"},
+        headers=hdrs,
+    )
+    assert r_bad_url.status_code == 400
+
+    opened_urls: list[str] = []
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: opened_urls.append(cmd[-1]) or type("R", (), {"returncode": 0})(),
+    )
+    r_good_url = client.post(
+        "/api/actions/open-release-page",
+        json={"url": "https://github.com/dluci8441-a11y/Klear/releases/tag/v1.3.0"},
+        headers=hdrs,
+    )
+    assert r_good_url.status_code == 200
+    assert opened_urls == ["https://github.com/dluci8441-a11y/Klear/releases/tag/v1.3.0"]
+
+    # 3. Homebrew Cask renderer & checked-in Casks/klear.rb contract
+    rendered = render_cask_text("v1.2.0", "a" * 64, "b" * 64)
+    assert 'cask "klear" do' in rendered
+    assert 'version "1.2.0"' in rendered
+    assert "xattr -dr com.apple.quarantine /Applications/Klear.app" in rendered
+
+    cask_file = ROOT_DIR / "Casks" / "klear.rb"
+    assert cask_file.is_file()
+    cask_src = cask_file.read_text(encoding="utf-8")
+    assert 'cask "klear" do' in cask_src
+    assert 'app "Klear.app"' in cask_src
+    assert "180d2ed29e46060e3d17ac634e95edf1c42df1e5cf4aa4b9f07bcda13d5b7397" in cask_src
+    assert "5a118058cafb33107eebbfa175d5e174a82b983c3061df8661356c5258cad800" in cask_src
+
+    # 4. Frontend i18n, desktop bilingual menu, and 4 UX polish features
+    i18n_src = (ROOT_DIR / "frontend" / "js" / "modules" / "i18n.js").read_text(encoding="utf-8")
+    for sym in ("export function getCurrentLang", "export function tr", "export function applyStaticI18nToDOM"):
+        assert sym in i18n_src
+
+    index_src = (ROOT_DIR / "frontend" / "index.html").read_text(encoding="utf-8")
+    app_src = _read_frontend_app_js()
+    charts_src = (ROOT_DIR / "frontend" / "js" / "charts.js").read_text(encoding="utf-8")
+    desktop_src = (ROOT_DIR / "desktop_app.py").read_text(encoding="utf-8")
+
+    assert 'id="btn-open-cmdk"' in index_src
+    assert "bindShiftRangeSelect" in app_src
+    assert "enhanceSearchClearButton" in app_src
+    assert '.sunburst-slice[data-sunburst-idx]' in app_src
+    assert "data-item-path" in charts_src
+    assert 'e.key === "ArrowDown" || e.key === "ArrowUp"' in app_src
+    assert 'id="btn-check-update"' in app_src and "openReleasePage" in app_src
+    assert "def set_window_language" in desktop_src and '"Smart Scan"' in desktop_src
+
 
 
 

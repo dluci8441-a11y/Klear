@@ -87,21 +87,22 @@ window.KlearCharts = {
   renderSunburst(spaceData) {
     const entries = (spaceData && spaceData.top_entries) || [];
     const totalBytes = Math.max(1, Number(spaceData && spaceData.total_size_bytes) || 0);
+    const en = _isEnChart();
     const dirName = (spaceData && spaceData.breadcrumbs && spaceData.breadcrumbs.length)
       ? spaceData.breadcrumbs[spaceData.breadcrumbs.length - 1].name
-      : "主目录";
-    const friendlyName = dirName === "~" ? "主目录" : dirName;
+      : (en ? "Home" : "主目录");
+    const friendlyName = dirName === "~" ? (en ? "Home" : "主目录") : dirName;
     const totalHuman = (spaceData && spaceData.total_size_human) || "0 B";
 
     if (!entries.length || totalBytes <= 0) {
       return `
         <div class="sunburst-wrap">
-          <svg class="sunburst-svg" viewBox="0 0 320 320" aria-label="空间占用双环分布图">
+          <svg class="sunburst-svg" viewBox="0 0 320 320" aria-label="${en ? "Space usage sunburst chart" : "空间占用双环分布图"}">
             <circle cx="160" cy="160" r="102" fill="none" stroke="var(--bg-subtle)" stroke-width="40"/>
             <text class="sunburst-svg-name" id="sunburst-center-name" x="160" y="138" text-anchor="middle">${escapeHtml(_truncateSunburstLabel(friendlyName))}</text>
             <text class="sunburst-svg-size" id="sunburst-center-size" x="160" y="164" text-anchor="middle">${escapeHtml(totalHuman)}</text>
             <text class="sunburst-svg-meta" id="sunburst-center-meta" x="160" y="185" text-anchor="middle">
-              <tspan id="sunburst-center-meta-line1" x="160" dy="0">当前文件夹为空</tspan>
+              <tspan id="sunburst-center-meta-line1" x="160" dy="0">${en ? "Folder is empty" : "当前文件夹为空"}</tspan>
               <tspan id="sunburst-center-meta-line2" x="160" dy="15"></tspan>
             </text>
           </svg>
@@ -141,7 +142,7 @@ window.KlearCharts = {
         endAngle: 360.0,
         pathD: _describeRingArc(160, 160, 68, 110, cursorAngle + 0.6, 359.4),
         entry: {
-          name: "其余较小项",
+          name: en ? "Other smaller items" : "其余较小项",
           size_human: `${((remainder / totalBytes) * 100).toFixed(1)}%`,
           percent: Number(((remainder / totalBytes) * 100).toFixed(1)),
           is_dir: false,
@@ -188,6 +189,7 @@ window.KlearCharts = {
             data-parent-label="${escapeHtml(s.entry.name)}"
             data-size="${escapeHtml(child.size_human)}"
             data-percent="${child.percent}"
+            data-item-path="${escapeHtml(child.path || "")}"
             ${childDrillAttr}
           />`
         );
@@ -210,14 +212,17 @@ window.KlearCharts = {
           data-label="${escapeHtml(s.entry.name)}"
           data-size="${escapeHtml(s.entry.size_human)}"
           data-percent="${s.entry.percent}"
+          data-item-path="${escapeHtml(s.entry.path || "")}"
           ${drillAttr}
         />`;
       })
       .join("");
 
+    const meta1 = en ? "Actual size" : "实际占用";
+    const meta2 = en ? `${entries.length} items` : `共 ${entries.length} 项`;
     return `
-      <div class="sunburst-wrap" data-default-name="${escapeHtml(friendlyName)}" data-default-size="${escapeHtml(totalHuman)}" data-default-meta1="实际占用" data-default-meta2="共 ${entries.length} 项">
-        <svg class="sunburst-svg is-entering" viewBox="0 0 320 320" aria-label="空间占用双环分布图">
+      <div class="sunburst-wrap" data-default-name="${escapeHtml(friendlyName)}" data-default-size="${escapeHtml(totalHuman)}" data-default-meta1="${meta1}" data-default-meta2="${meta2}">
+        <svg class="sunburst-svg is-entering" viewBox="0 0 320 320" aria-label="${en ? "Space usage sunburst chart" : "空间占用双环分布图"}">
           <circle cx="160" cy="160" r="63" fill="none" stroke="var(--border)" stroke-width="1"/>
           <circle cx="160" cy="160" r="151" fill="none" stroke="var(--border)" stroke-width="1" stroke-dasharray="2 4"/>
           ${outerPaths.join("")}
@@ -225,8 +230,8 @@ window.KlearCharts = {
           <text class="sunburst-svg-name" id="sunburst-center-name" x="160" y="138" text-anchor="middle">${escapeHtml(_truncateSunburstLabel(friendlyName))}</text>
           <text class="sunburst-svg-size" id="sunburst-center-size" x="160" y="164" text-anchor="middle">${escapeHtml(totalHuman)}</text>
           <text class="sunburst-svg-meta" id="sunburst-center-meta" x="160" y="185" text-anchor="middle">
-            <tspan id="sunburst-center-meta-line1" x="160" dy="0">实际占用</tspan>
-            <tspan id="sunburst-center-meta-line2" x="160" dy="15">共 ${entries.length} 项</tspan>
+            <tspan id="sunburst-center-meta-line1" x="160" dy="0">${meta1}</tspan>
+            <tspan id="sunburst-center-meta-line2" x="160" dy="15">${meta2}</tspan>
           </text>
         </svg>
       </div>
@@ -234,8 +239,9 @@ window.KlearCharts = {
   },
 
   renderSpaceBars(entries, selectedSet = null) {
+    const en = _isEnChart();
     if (!entries || !entries.length) {
-      return `<div class="empty-state">当前文件夹为空或无可显示子项</div>`;
+      return `<div class="empty-state">${en ? "Current folder is empty or has no displayable items" : "当前文件夹为空或无可显示子项"}</div>`;
     }
     const maxBytes = Math.max(...entries.map((e) => e.size_bytes), 1);
     const icons = window.KlearIcons || {};
@@ -245,8 +251,8 @@ window.KlearCharts = {
         const color = idx < 10 ? SUNBURST_PALETTE[idx % SUNBURST_PALETTE.length] : "#8E8E93";
         const isChecked = Boolean(selectedSet && entry.can_trash && selectedSet.has(entry.path));
         const leadControl = entry.can_trash
-          ? `<input type="checkbox" class="space-cb" data-space-sel="${idx}" ${isChecked ? "checked" : ""} aria-label="选择 ${escapeHtml(entry.name)}" />`
-          : `<span class="space-lock-cell" title="${escapeHtml(entry.block_reason || "受系统或隐私保护")}" aria-label="受保护">${icons.lock || ""}</span>`;
+          ? `<input type="checkbox" class="space-cb" data-space-sel="${idx}" ${isChecked ? "checked" : ""} aria-label="${en ? "Select" : "选择"} ${escapeHtml(entry.name)}" />`
+          : `<span class="space-lock-cell" title="${escapeHtml(entry.block_reason || (en ? "Protected by system or privacy rules" : "受系统或隐私保护"))}" aria-label="${en ? "Protected" : "受保护"}">${icons.lock || ""}</span>`;
         const qlAttr = !entry.is_dir ? ` data-ql-path="${escapeHtml(entry.path)}"` : "";
         return `
           <div class="scan-row space-row" tabindex="0"${qlAttr} data-sunburst-idx="${idx < 10 ? idx : -1}" data-space-idx="${idx}" data-is-dir="${entry.is_dir ? "1" : "0"}" data-can-trash="${entry.can_trash ? "1" : "0"}" data-item-path="${escapeHtml(entry.path)}" style="align-items:center; padding:9px 14px;">
@@ -260,10 +266,10 @@ window.KlearCharts = {
                       ? `<button class="btn btn-sm btn-drill-link" data-space-drill="${idx}" style="font-weight:600;">${escapeHtml(entry.name)} ↘</button>`
                       : `<span style="font-weight:600;">${escapeHtml(entry.name)}</span>`
                   }
-                  <span class="badge badge-muted">${entry.is_dir ? "文件夹" : "文件"}</span>
+                  <span class="badge badge-muted">${entry.is_dir ? (en ? "Folder" : "文件夹") : (en ? "File" : "文件")}</span>
                   ${
                     !entry.is_dir && entry.is_sparse && entry.logical_size_human
-                      ? `<span class="badge badge-blue" title="虚拟盘或系统按需分配的文件，标称上限较大但实际占用较小">虚占文件 · 上限 ${escapeHtml(entry.logical_size_human)}</span>`
+                      ? `<span class="badge badge-blue" title="${en ? "Sparse or dataless virtual disk file: nominal max exceeds physical footprint" : "虚拟盘或系统按需分配的文件，标称上限较大但实际占用较小"}">${en ? `Sparse · Max ${escapeHtml(entry.logical_size_human)}` : `虚占文件 · 上限 ${escapeHtml(entry.logical_size_human)}`}</span>`
                       : ""
                   }
                   <span class="muted tabular">${entry.percent}%</span>
@@ -276,11 +282,11 @@ window.KlearCharts = {
             <div class="scan-right">
               <div class="size-tag">${entry.size_human}</div>
               <div class="row-actions">
-                <button class="icon-action-btn" data-space-reveal="${idx}" title="在访达中定位">${icons.folder || ""} <span>定位</span></button>
+                <button class="icon-action-btn" data-space-reveal="${idx}" title="${en ? "Reveal in Finder" : "在访达中定位"}">${icons.folder || ""} <span>${en ? "Reveal" : "定位"}</span></button>
                 ${
                   entry.can_trash
-                    ? `<button class="icon-action-btn danger" data-space-trash="${idx}" title="移入废纸篓">${icons.trash || ""} <span>移入废纸篓</span></button>`
-                    : `<span class="badge badge-muted" title="${escapeHtml(entry.block_reason || "受保护")}">受保护</span>`
+                    ? `<button class="icon-action-btn danger" data-space-trash="${idx}" title="${en ? "Move to Trash" : "移入废纸篓"}">${icons.trash || ""} <span>${en ? "Move to Trash" : "移入废纸篓"}</span></button>`
+                    : `<span class="badge badge-muted" title="${escapeHtml(entry.block_reason || (en ? "Protected" : "受保护"))}">${en ? "Protected" : "受保护"}</span>`
                 }
               </div>
             </div>
@@ -290,6 +296,10 @@ window.KlearCharts = {
       .join("");
   },
 };
+
+function _isEnChart() {
+  return typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-lang") === "en";
+}
 
 function escapeHtml(str) {
   return String(str ?? "")
