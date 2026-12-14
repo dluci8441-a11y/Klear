@@ -631,6 +631,7 @@ SAFE_APP_RESIDUAL_DIR_REL_PATHS: tuple[str, ...] = (
     "Library/Application Support/LarkShell/update/update_downloading",
     "Library/Application Support/Google/GoogleUpdater/crx_cache",
     "Library/Application Support/com.apple.wallpaper/aerials/videos",
+    "Library/Containers/com.apple.mail/Data/Library/Mail Downloads",
 )
 
 
@@ -2441,7 +2442,61 @@ class SafetyGuard:
             ok, msg = self.is_valid_dev_artifact_dir(real_path)
             return None if ok else msg
 
+        if scope == "ai_model_cleanup":
+            ok, msg = self.is_valid_ai_model_target(real_path)
+            return None if ok else msg
+
         return f"未知的清理作用域：{scope}"
+
+    def is_valid_ai_model_target(self, real_path: str) -> tuple[bool, str]:
+        """Allow ONLY self-contained single AI model directories (never entire hub roots or shared Ollama blobs)."""
+        p_real = Path(real_path)
+        if safe_stat_status(p_real) != "dir":
+            return False, "AI 模型清理仅支持完整模型文件夹"
+
+        rel = self._rel_to_home(real_path)
+        if not rel:
+            return False, "路径必须位于当前用户主目录内"
+
+        parts = Path(rel).parts
+        parts_low = [p.lower() for p in parts]
+        if ".git" in parts_low or any(seg.endswith(".app") for seg in parts_low):
+            return False, "路径包含 .git 或 .app 受保护边界"
+        if self.is_klear_self_path(real_path):
+            return False, "Klear 自身目录受保护"
+
+        if len(parts_low) >= 2 and parts_low[0] == ".ollama" and parts_low[1] == "models":
+            return False, "Ollama 采用共享分片存储，请复制并在终端运行 `ollama rm <模型>` 安全移除"
+
+        # 1. HuggingFace / MLX hub: ~/.cache/huggingface/hub/models--* or ~/Library/Caches/huggingface/hub/models--*
+        if parts_low[:3] == [".cache", "huggingface", "hub"] and len(parts) == 4:
+            leaf = parts[3]
+            if (leaf.startswith("models--") and len(leaf) > 8) or (leaf.startswith("datasets--") and len(leaf) > 10):
+                return True, "huggingface"
+            return False, "仅支持单个 HuggingFace / MLX 模型或数据集缓存目录"
+        if parts_low[:4] == ["library", "caches", "huggingface", "hub"] and len(parts) == 5:
+            leaf = parts[4]
+            if (leaf.startswith("models--") and len(leaf) > 8) or (leaf.startswith("datasets--") and len(leaf) > 10):
+                return True, "huggingface"
+            return False, "仅支持单个 HuggingFace / MLX 模型或数据集缓存目录"
+
+        # 2. LM Studio: ~/.lmstudio/models/<publisher>/<repo> or ~/.cache/lm-studio/models/<publisher>/<repo>
+        if parts_low[:2] == [".lmstudio", "models"] and len(parts) == 4:
+            if not parts[2].startswith(".") and not parts[3].startswith("."):
+                return True, "lmstudio"
+        if parts_low[:3] == [".cache", "lm-studio", "models"] and len(parts) == 5:
+            if not parts[3].startswith(".") and not parts[4].startswith("."):
+                return True, "lmstudio"
+
+        # 3. ModelScope: ~/.cache/modelscope/hub/models/<org>/<repo> or ~/.cache/modelscope/hub/<org>/<repo>
+        if parts_low[:4] == [".cache", "modelscope", "hub", "models"] and len(parts) == 6:
+            if not parts[4].startswith(".") and not parts[5].startswith("."):
+                return True, "modelscope"
+        if parts_low[:3] == [".cache", "modelscope", "hub"] and len(parts) == 5:
+            if parts_low[3] not in ("models", ".locks", "temp", "tmp") and not parts[3].startswith(".") and not parts[4].startswith("."):
+                return True, "modelscope"
+
+        return False, "仅支持单个本地 AI 模型目录（严禁整目录删除模型总仓或共享分片）"
 
     def is_valid_dev_artifact_dir(self, raw_or_real_path: str) -> tuple[bool, str]:
         """Validate a developer build artifact directory against sibling project manifest + inner markers."""

@@ -6,6 +6,22 @@ The format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ---
 
+## [1.5.0] - 2026-12-14
+
+### Added
+- **Per-Model Local AI Models Cleaner (`ai_model_cleanup`)**:
+  - Scans **HuggingFace / MLX** (`models--*`), **LM Studio**, **ModelScope**, and **Ollama** (`~/.ollama/models/manifests`) individually by model weight directory and size.
+  - Moves self-contained HuggingFace / MLX / LM Studio / ModelScope models safely to macOS Trash with 1-click receipt restore while never wiping shared hub roots; locks Ollama shared-blob layers behind a 1-click `ollama rm <model>` command copy button.
+- **Apple Mail Downloads Cache**:
+  - Safely detects `~/Library/Containers/com.apple.mail/Data/Library/Mail Downloads` local attachment copies in Junk Cleanup without touching mail messages or inbox databases.
+- **Space Lens File Type Breakdown Bar & In-Memory Scan Cache**:
+  - Aggregates files into Media & Photos, Disk Images & PKG, Archives, Models & Data, Docs & Code, and Other Files during `scan_space_lens` with zero extra disk traversal; clicking any category jumps directly into Large Files pre-filtered.
+  - Caches visited folders (LRU, max 16 entries, 5-minute TTL) for instant zero-wait `<` / `>` / `⌘[` / `⌘]` / breadcrumb navigation, auto-cleared upon trash actions.
+- **Similar Photos Smart Batch Strategies**:
+  - Added 1-click Keep Highest Quality, Keep Newest, and Prefer Non-Downloads selectors in Similar Photos (always guaranteeing at least 1 keeper per group).
+
+---
+
 ## [1.4.0] - 2026-12-14
 
 ### Added

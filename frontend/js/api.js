@@ -250,6 +250,9 @@ window.KlearAPI = {
     if (scanId) params.set("scan_id", scanId);
     return this.request(`/api/scan/dev-artifacts?${params.toString()}`, { signal });
   },
+  scanAIModels(signal, scanId = null) {
+    return this.request(`/api/scan/ai-models${scanId ? `?scan_id=${encodeURIComponent(scanId)}` : ""}`, { signal });
+  },
   scanSpace(path, minLargeMb = 200, signal, scanId = null) {
     const params = new URLSearchParams();
     if (path) params.set("path", path);

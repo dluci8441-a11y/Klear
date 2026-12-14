@@ -879,6 +879,9 @@ export function executeSpaceTrash(items) {
       const savedScroll = scroller ? scroller.scrollTop : 0;
 
       if (trashedResults.length > 0 && state.spaceData) {
+        if (state.spaceScanCache && typeof state.spaceScanCache.clear === "function") {
+          state.spaceScanCache.clear();
+        }
         state.spaceTweenFromBytes = Number(state.spaceData.total_size_bytes) || 0;
         mutateSpaceDataAfterTrash(state.spaceData, trashedResults);
         trashedResults.forEach((x) => {
@@ -1002,6 +1005,7 @@ export function renderSpaceLensTab() {
           </div>
         </div>
         <div id="space-status-strip-slot">${renderSpaceStatusStripHtml(getActiveSpaceTrend(), state.snapshotsData)}</div>
+        ${renderSpaceTypeBreakdownHtml(d.file_type_breakdown)}
         <div class="space-hero-grid">
           <div class="card sunburst-card">
             ${charts.renderSunburst(d)}
@@ -1057,7 +1061,17 @@ export function renderSpaceLensTab() {
       };
     }
     container.querySelectorAll("[data-crumb-idx]").forEach((b) => {
-      b.onclick = () => runSpaceScan(d.breadcrumbs[Number(b.dataset.crumbIdx)].path);
+      b.onclick = () => runSpaceScan(d.breadcrumbs[Number(b.dataset.crumbIdx)].path, { useCache: true });
+    });
+    container.querySelectorAll("[data-space-type-filter]").forEach((btn) => {
+      btn.onclick = () => {
+        const filterKey = btn.dataset.spaceTypeFilter || "all";
+        state.spaceLargeFilter = filterKey;
+        state.spaceLargeLimit = PAGE_SIZE_LARGE_FILES;
+        state.spaceSubTab = "large";
+        triggerViewEnter(document.getElementById("view-container"));
+        renderSpaceView();
+      };
     });
     container.querySelectorAll("[data-space-drill]").forEach((b) => {
       b.onclick = () => runSpaceScan(d.top_entries[Number(b.dataset.spaceDrill)].path);
@@ -1545,12 +1559,118 @@ export function renderSpaceLargeFilesTab() {
   renderSpaceLargeListOnly();
 }
 
+const SPACE_TYPE_COLORS = {
+  media: "#38BDF8",
+  disk_image: "#F59E0B",
+  archive: "#14B8A6",
+  model_data: "#A855F7",
+  doc: "#22C55E",
+  other: "#64748B",
+};
+const SPACE_CACHE_MAX_ENTRIES = 16;
+const SPACE_CACHE_TTL_MS = 5 * 60 * 1000;
+
+function renderSpaceTypeBreakdownHtml(buckets) {
+  if (!Array.isArray(buckets) || !buckets.length) return "";
+  const visible = buckets.filter((b) => Number(b.size_bytes || 0) > 0);
+  if (!visible.length) return "";
+  const segsHtml = visible
+    .map((b) => {
+      const pct = Math.max(1.5, Number(b.percent) || 0);
+      const col = SPACE_TYPE_COLORS[b.key] || "#64748B";
+      const lbl = localizeDynamicText(b.label);
+      return `<button type="button" class="space-type-seg" data-space-type-filter="${escapeHtml(b.large_filter_key || "all")}" style="flex:${pct} 0 0; background:${col};" title="${escapeHtml(`${lbl} · ${b.size_human} (${b.percent}%)`)}"></button>`;
+    })
+    .join("");
+  const legendHtml = visible
+    .map((b) => {
+      const col = SPACE_TYPE_COLORS[b.key] || "#64748B";
+      const lbl = localizeDynamicText(b.label);
+      return `
+        <button type="button" class="space-type-pill" data-space-type-filter="${escapeHtml(b.large_filter_key || "all")}" title="${escapeHtml(tr("点击跳转至大文件列表并筛选此类型", "Click to filter Large Files by this type"))}">
+          <span class="legend-dot" style="background:${col};"></span>
+          <span>${escapeHtml(lbl)}</span>
+          <strong class="tabular">${escapeHtml(b.size_human)}</strong>
+        </button>
+      `;
+    })
+    .join("");
+  return `
+    <div class="space-type-breakdown" id="space-type-breakdown">
+      <div class="space-type-bar" role="group" aria-label="${escapeHtml(tr("文件类型占用构成", "Storage breakdown by file type"))}">${segsHtml}</div>
+      <div class="space-type-legend">${legendHtml}</div>
+    </div>
+  `;
+}
+
+function getCachedSpaceScan(rawPath, minLargeMb) {
+  if (!state.spaceScanCache || typeof state.spaceScanCache.get !== "function") return null;
+  const norm = _normPosixPath(rawPath || "~") || "~";
+  const key = `${norm}::${minLargeMb}`;
+  const hit = state.spaceScanCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.ts > SPACE_CACHE_TTL_MS) {
+    state.spaceScanCache.delete(key);
+    return null;
+  }
+  state.spaceScanCache.delete(key);
+  state.spaceScanCache.set(key, hit);
+  return hit.data;
+}
+
+function putCachedSpaceScan(rawPath, minLargeMb, res) {
+  if (!res || !state.spaceScanCache || typeof state.spaceScanCache.set !== "function") return;
+  const now = Date.now();
+  const keys = new Set([
+    `${_normPosixPath(rawPath || "~") || "~"}::${minLargeMb}`,
+    `${_normPosixPath(res.real_path || rawPath || "~") || "~"}::${minLargeMb}`,
+  ]);
+  keys.forEach((k) => {
+    state.spaceScanCache.delete(k);
+    state.spaceScanCache.set(k, { ts: now, data: res });
+  });
+  while (state.spaceScanCache.size > SPACE_CACHE_MAX_ENTRIES) {
+    const oldestKey = state.spaceScanCache.keys().next().value;
+    if (!oldestKey) break;
+    state.spaceScanCache.delete(oldestKey);
+  }
+}
+
 export async function runSpaceScan(path, opts = {}) {
-  const token = beginScanToken();
-  const epoch = token.epoch;
   const minLargeMb = Number(state.prefs.large_file_threshold_mb) || 200;
   const historyMode = (opts && opts.historyMode) || "push";
   const targetHistoryIndex = opts && Number.isInteger(opts.targetHistoryIndex) ? opts.targetHistoryIndex : null;
+  const applySpaceSuccess = (res) => {
+    res._scannedMinLargeMb = minLargeMb;
+    state.spaceData = res;
+    state.spacePath = res.real_path;
+    if (historyMode === "navigate" && targetHistoryIndex !== null) {
+      state.spaceHistoryIndex = Math.max(0, Math.min(state.spaceHistoryStack.length - 1, targetHistoryIndex));
+    } else if (historyMode !== "navigate" && res.real_path) {
+      const curAt = state.spaceHistoryStack[state.spaceHistoryIndex];
+      if (curAt !== res.real_path) {
+        const nextStack = state.spaceHistoryStack.slice(0, state.spaceHistoryIndex + 1);
+        nextStack.push(res.real_path);
+        if (nextStack.length > 30) nextStack.shift();
+        state.spaceHistoryStack = nextStack;
+        state.spaceHistoryIndex = nextStack.length - 1;
+      }
+    }
+    state.spaceSelected.clear();
+    state.spaceLargeLimit = PAGE_SIZE_LARGE_FILES;
+    renderSpaceView();
+  };
+
+  if (opts && opts.useCache) {
+    const cached = getCachedSpaceScan(path, minLargeMb);
+    if (cached) {
+      applySpaceSuccess(cached);
+      return;
+    }
+  }
+
+  const token = beginScanToken();
+  const epoch = token.epoch;
   const prevSpacePath = state.spacePath;
   const prevHistoryIndex = state.spaceHistoryIndex;
   state.spaceSelected.clear();
@@ -1581,24 +1701,8 @@ export async function runSpaceScan(path, opts = {}) {
     const res = await api.scanSpace(path, minLargeMb, token.controller.signal, token.scanId);
     if (!isCurrentScan(token) || epoch !== state.viewEpoch || state.view !== "space") return;
     finishScanToken(token);
-    res._scannedMinLargeMb = minLargeMb;
-    state.spaceData = res;
-    state.spacePath = res.real_path;
-    if (historyMode === "navigate" && targetHistoryIndex !== null) {
-      state.spaceHistoryIndex = Math.max(0, Math.min(state.spaceHistoryStack.length - 1, targetHistoryIndex));
-    } else if (historyMode !== "navigate" && res.real_path) {
-      const curAt = state.spaceHistoryStack[state.spaceHistoryIndex];
-      if (curAt !== res.real_path) {
-        const nextStack = state.spaceHistoryStack.slice(0, state.spaceHistoryIndex + 1);
-        nextStack.push(res.real_path);
-        if (nextStack.length > 30) nextStack.shift();
-        state.spaceHistoryStack = nextStack;
-        state.spaceHistoryIndex = nextStack.length - 1;
-      }
-    }
-    state.spaceSelected.clear();
-    state.spaceLargeLimit = PAGE_SIZE_LARGE_FILES;
-    renderSpaceView();
+    putCachedSpaceScan(path, minLargeMb, res);
+    applySpaceSuccess(res);
   } catch (err) {
     finishScanToken(token);
     if (state.viewEpoch === epoch) {
@@ -1621,6 +1725,6 @@ export function navigateSpaceHistory(delta) {
   }
   const targetPath = state.spaceHistoryStack[nextIdx];
   if (targetPath) {
-    runSpaceScan(targetPath, { historyMode: "navigate", targetHistoryIndex: nextIdx });
+    runSpaceScan(targetPath, { historyMode: "navigate", targetHistoryIndex: nextIdx, useCache: true });
   }
 }

@@ -766,7 +766,7 @@ export function openPreferencesModal() {
     { id: "purple", label: tr("星云紫", "Purple"), color: "#7b4dff" },
   ];
   const p = state.prefs;
-  const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.4.0");
+  const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.5.0");
 
   const renderPinnedChipsHtml = (dirs) => {
     if (!dirs || !dirs.length) {

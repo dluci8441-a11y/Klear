@@ -517,6 +517,7 @@ export function closeModal(opts = {}) {
   if (isTrashInProgress() && !opts.force) return;
   state.chatModalOpen = false;
   state.devModalOpen = false;
+  state.aiModelsModalOpen = false;
   const backdrop = document.getElementById("modal-backdrop");
   if (!runtime.pendingModalClose) {
     runtime.pendingModalClose = {
@@ -1216,6 +1217,9 @@ export function invalidateAfterDataMutation({
   if (invalidateSpace) {
     state.spaceData = null;
     state.spaceSelected.clear();
+    if (state.spaceScanCache && typeof state.spaceScanCache.clear === "function") {
+      state.spaceScanCache.clear();
+    }
   }
   if (invalidateDuplicates) {
     state.dupData = null;

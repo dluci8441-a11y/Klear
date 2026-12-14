@@ -52,8 +52,8 @@ Klear is built on strict engineering guardrails so a cleanup action never costs 
 | Module | What It Does |
 | :--- | :--- |
 | **Smart Scan (`智能体检`)** | One-click overview of reclaimable caches, real free disk space, memory pressure, Time Machine local snapshots, Trash footprint, and a 2×2 review wall before cleaning. |
-| **Junk Cleanup (`垃圾清理`) + 8-App Chat Cleaner + Dev Artifacts** | Transparently separates safe HTTP/app caches, logs, dev/AI caches (`~/.cache`, Homebrew, npm, pip, uv, Bun, Deno, mise, Composer, NuGet, sccache, Xcode caches), and >14d installers, with collapsible read-only notices for Docker/iOS backups/Xcode archives.<br>**Chat Tools Cleaner (`聊天工具专清`)** detects installed apps among **WeChat, WeCom, Feishu/Lark, DingTalk, QQ (NTQQ), Telegram, Slack, and Discord**, locking all DB/key files while cleaning only temp caches and >30d received media files.<br>**Developer Artifacts Cleaner (`项目构建专清`)** discovers stale `node_modules`, `.venv`/`venv`, `target`, `.next`/`.nuxt`/`.turbo`, `Pods`, `.dart_tool`, `.svelte-kit`, and `.parcel-cache` folders verified against sibling project manifests. |
-| **Space Lens (`空间透视`)** | 4-thread concurrent interactive sunburst & drill-down folder scanner with live progress streaming, 14-day storage trend sparkline, APFS local snapshot purgeable breakdown & copyable commands, cross-mount (`st_dev`) isolation, APFS `SF_DATALESS` / `.icloud` non-hydrating skips, Large File finder, Exact Duplicate detector (hash-verified + keep-at-least-1 guard), and Similar Image dHash clustering. |
+| **Junk Cleanup (`垃圾清理`) + Chat / AI Models / Dev Artifacts** | Separates safe HTTP/app caches (including Apple Mail Downloads attachment copies), logs, dev/AI caches (`~/.cache`, Homebrew, npm, pip, uv, Bun, Deno, mise, Composer, NuGet, sccache, Xcode caches), and >14d installers, with collapsible notices for Docker/iOS backups/Xcode archives.<br>**Chat Tools Cleaner (`聊天工具专清`)** detects **WeChat, WeCom, Feishu/Lark, DingTalk, QQ (NTQQ), Telegram, Slack, and Discord**, locking DB/key files while cleaning temp caches & >30d media.<br>**AI Models Cleaner (`AI 模型专清`)** inventories individual **HuggingFace/MLX**, **LM Studio**, **ModelScope**, and **Ollama** models (Trash-only per model, or 1-click `ollama rm` copy for shared blobs).<br>**Developer Artifacts Cleaner (`项目构建专清`)** detects `node_modules`, `.venv`/`venv`, `target`, `.next`/`.nuxt`/`.turbo`, `Pods`, `.dart_tool`, `.svelte-kit`, and `.parcel-cache` verified against sibling manifests. |
+| **Space Lens (`空间透视`)** | 4-thread concurrent sunburst with instant LRU back/forward folder cache, Apple Storage-style file type breakdown bar, 14-day trend sparkline, APFS local snapshot breakdown & copyable commands, cross-mount (`st_dev`) isolation, APFS `SF_DATALESS` / `.icloud` skips, Large Files, Exact Duplicates, and Similar Photos with batch keep strategies. |
 | **Applications (`应用程序`)** | Full `.app` uninstaller (with Universal/Apple Silicon/Intel architecture badges and exact `Info.plist` + companion container resolution), conservative >14d leftover scanner, and non-destructive `launchctl` user LaunchAgent disable/re-enable toggle. |
 | **Network Doctor (`网络诊断`)** | 3-second 4-stage diagnostics (local interface, direct reachability, DNS resolution, proxy egress), dead system proxy toggle cleanup without touching proxy files, LAN `ExceptionsList` repair, UTC clock drift check, SSRF-safe domain latency probe, and static + live `.appex`/listening-port proxy/VPN protection locks. |
 
@@ -146,7 +146,7 @@ Build a standalone `dist/Klear.app` bundle:
 ./build_app.sh
 ```
 
-Build and package a drag-to-install `dist/Klear-v1.4.0-<arch>.dmg` using native `hdiutil`:
+Build and package a drag-to-install `dist/Klear-v1.5.0-<arch>.dmg` using native `hdiutil`:
 
 ```bash
 ./build_app.sh --dmg
@@ -155,7 +155,7 @@ Build and package a drag-to-install `dist/Klear-v1.4.0-<arch>.dmg` using native 
 Optional environment variables & flags:
 - `PYTHON_BIN=/opt/homebrew/bin/python3.11` — choose a specific Python interpreter
 - `KLEAR_SIGN_IDENTITY="Klear Local"` — sign with a local keychain code-signing certificate (falls back automatically to ad-hoc `-` signing if absent)
-- `--version v1.4.0 --arch arm64` — override version or architecture tag in the DMG filename
+- `--version v1.5.0 --arch arm64` — override version or architecture tag in the DMG filename
 
 ---
 

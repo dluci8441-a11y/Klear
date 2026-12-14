@@ -1084,6 +1084,20 @@ def _maybe_run_ui_probe(window: Any) -> None:
             _eval("void document.getElementById('modal-close').click()")
             time.sleep(0.28)
 
+            ai_btn_ok = bool(_eval("Boolean(document.getElementById('btn-topbar-ai-models'))"))
+            assert ai_btn_ok, "Missing #btn-topbar-ai-models on cleanup view"
+            _eval("void document.getElementById('btn-topbar-ai-models').click()")
+            ai_deadline = time.monotonic() + 4.0
+            ai_modal_ok = False
+            while time.monotonic() < ai_deadline:
+                ai_modal_ok = bool(_eval("Boolean(document.getElementById('modal-backdrop') && !document.getElementById('modal-backdrop').classList.contains('hidden') && document.querySelector('#modal-body .ai-models-toolbar'))"))
+                if ai_modal_ok:
+                    break
+                time.sleep(0.12)
+            assert ai_modal_ok, "AI Models modal did not open"
+            _eval("void document.getElementById('modal-close').click()")
+            time.sleep(0.28)
+
             _eval("void (window.__klearOpenPreferences && window.__klearOpenPreferences())")
             pref_deadline = time.monotonic() + 3.0
             pref_controls_ok = False

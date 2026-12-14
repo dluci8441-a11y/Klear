@@ -34,6 +34,7 @@ def _read_frontend_app_js() -> str:
         "overview.js",
         "cleanup.js",
         "dev_artifacts.js",
+        "ai_models.js",
         "space.js",
         "duplicates.js",
         "apps.js",
@@ -5789,7 +5790,7 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
     version_file = ROOT_DIR / "VERSION"
     assert version_file.is_file()
     expected_version = version_file.read_text(encoding="utf-8").strip().lstrip("v")
-    assert expected_version == "1.4.0"
+    assert expected_version == "1.5.0"
 
     en_clean = re.sub(r"<!--.*?-->", "", en_src, flags=re.S)
     zh_clean = re.sub(r"<!--.*?-->", "", zh_src, flags=re.S)
@@ -6251,7 +6252,7 @@ def test_v102_safety_perf_and_ui_regressions(tmp_path: Path, monkeypatch) -> Non
     app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
     client = TestClient(app)
     r_ov = client.get("/api/overview", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
-    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.4.0"
+    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.5.0"
     r_hist = client.get("/api/history", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
     assert r_hist.status_code == 200
     for rec in r_hist.json()["items"]:
@@ -6418,6 +6419,7 @@ def test_frontend_native_es_modules_architecture():
         "overview.js",
         "cleanup.js",
         "dev_artifacts.js",
+        "ai_models.js",
         "space.js",
         "duplicates.js",
         "apps.js",
@@ -6863,7 +6865,8 @@ def test_v140_snapshots_dev_caches_config_io_report_and_keyboard_ux(sandbox):
     r_rep_md = client.get("/api/report/export?format=markdown", headers=hdrs)
     assert r_rep_md.status_code == 200
     md_text = r_rep_md.json()["content"]
-    assert "# Klear Diagnostic Report (v1.4.0)" in md_text
+    expected_ver = (ROOT_DIR / "VERSION").read_text(encoding="utf-8").strip()
+    assert f"# Klear Diagnostic Report (v{expected_ver})" in md_text
     assert str(home) not in md_text
 
     r_rep_json = client.get("/api/report/export?format=json", headers=hdrs)
@@ -6879,6 +6882,113 @@ def test_v140_snapshots_dev_caches_config_io_report_and_keyboard_ux(sandbox):
     assert "data-ql-path" in (ROOT_DIR / "frontend" / "js" / "modules" / "apps.js").read_text(encoding="utf-8")
     assert "def save_export_file" in desktop_src
     assert 'Smart Scan' in desktop_src and 'btn-export-config' in desktop_src
+
+
+def test_v150_ai_models_mail_cache_space_type_cache_and_sim_strategies(sandbox):
+    """Verify v1.5.0 per-model AI cleaner, Apple Mail Downloads cache, Space Lens type breakdown, scan cache, and sim strategies."""
+    import json
+
+    from backend.safety_guard import SAFE_APP_RESIDUAL_DIR_REL_PATHS
+    from backend.scanner_ai_models import AIModelsScanner
+    from backend.scanner_cleanup import APP_RESIDUAL_DIR_SPECS, CleanupScanner
+    from backend.scanner_space import SpaceScanner
+
+    home, data, apps_dir = sandbox["home"], sandbox["data"], sandbox["apps"]
+    guard = sandbox["guard"]
+
+    # 1. Per-model AI Models setup: HuggingFace/MLX, LM Studio, ModelScope, Ollama (shared blobs)
+    hf_hub = home / ".cache" / "huggingface" / "hub"
+    hf_model = hf_hub / "models--mlx-community--Qwen3-8B-4bit"
+    hf_model.mkdir(parents=True)
+    (hf_model / "weights.safetensors").write_bytes(b"a" * (2 * 1024 * 1024))
+
+    lms_model = home / ".lmstudio" / "models" / "lmstudio-community" / "Llama-3-8B-GGUF"
+    lms_model.mkdir(parents=True)
+    (lms_model / "model.gguf").write_bytes(b"b" * (2 * 1024 * 1024))
+
+    ms_model = home / ".cache" / "modelscope" / "hub" / "models" / "qwen" / "Qwen2.5-7B"
+    ms_model.mkdir(parents=True)
+    (ms_model / "model.bin").write_bytes(b"c" * (2 * 1024 * 1024))
+
+    ollama_blobs = home / ".ollama" / "models" / "blobs"
+    ollama_blobs.mkdir(parents=True)
+    blob_digest = "sha256:deadbeef1234"
+    (ollama_blobs / "sha256-deadbeef1234").write_bytes(b"o" * (3 * 1024 * 1024))
+    ollama_mf = home / ".ollama" / "models" / "manifests" / "registry.ollama.ai" / "library" / "qwen3" / "8b"
+    ollama_mf.parent.mkdir(parents=True)
+    ollama_mf.write_text(
+        json.dumps({"layers": [{"digest": blob_digest, "size": 3 * 1024 * 1024}]}),
+        encoding="utf-8",
+    )
+
+    # Safety rules: single HF/LM Studio/ModelScope model dirs allowed; hub/models roots & Ollama blocked
+    assert guard.is_valid_ai_model_target(str(hf_model))[0] is True
+    assert guard.is_valid_ai_model_target(str(lms_model))[0] is True
+    assert guard.is_valid_ai_model_target(str(ms_model))[0] is True
+    assert guard.is_valid_ai_model_target(str(hf_hub))[0] is False
+    assert guard.is_valid_ai_model_target(str(home / ".lmstudio" / "models"))[0] is False
+    assert guard.is_valid_ai_model_target(str(home / ".ollama" / "models"))[0] is False
+    assert guard.is_valid_ai_model_target(str(ollama_mf))[0] is False
+    assert guard.validate_for_trash(str(ollama_mf), scope="ai_model_cleanup").allowed is False
+
+    ai_scan = AIModelsScanner(guard=guard).scan(min_size_bytes=1024 * 1024)
+    names = {it.name: it for it in ai_scan.items}
+    assert "mlx-community/Qwen3-8B-4bit" in names
+    assert "lmstudio-community/Llama-3-8B-GGUF" in names
+    assert "qwen/Qwen2.5-7B" in names
+    assert "qwen3:8b" in names
+    assert names["qwen3:8b"].is_cli_managed is True
+    assert names["qwen3:8b"].can_trash is False
+    assert names["qwen3:8b"].remove_command == "ollama rm qwen3:8b"
+    assert names["mlx-community/Qwen3-8B-4bit"].can_trash is True
+
+    # Trashing single HF model removes only that model, keeping other models intact
+    tr_res = guard.safe_trash([str(hf_model)], scope="ai_model_cleanup")
+    assert tr_res.trashed_count == 1
+    assert not hf_model.exists()
+    assert lms_model.exists()
+
+    # API endpoint check
+    tok = "v150-test-token"
+    app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
+    client = TestClient(app)
+    hdrs = {"X-Klear-Token": tok, "Host": "127.0.0.1:18765"}
+    r_ai = client.get("/api/scan/ai-models?min_size_kb=1024", headers=hdrs)
+    assert r_ai.status_code == 200
+    assert any(it["name"] == "qwen3:8b" for it in r_ai.json()["items"])
+
+    # 2. Apple Mail Downloads safe residual cache
+    mail_rel = "Library/Containers/com.apple.mail/Data/Library/Mail Downloads"
+    assert mail_rel in SAFE_APP_RESIDUAL_DIR_REL_PATHS
+    assert any(spec[0] == mail_rel for spec in APP_RESIDUAL_DIR_SPECS)
+    mail_dir = home / mail_rel
+    mail_dir.mkdir(parents=True)
+    (mail_dir / "invoice.pdf").write_bytes(b"m" * 8192)
+    cleanup_res = CleanupScanner(guard=guard).scan_all()
+    assert any(os.path.realpath(it.path) == os.path.realpath(mail_dir) for it in cleanup_res.items)
+
+    # 3. Space Lens file_type_breakdown across categories
+    space_root = home / "MediaBox"
+    space_root.mkdir()
+    (space_root / "clip.mp4").write_bytes(b"v" * 4096)
+    (space_root / "bundle.zip").write_bytes(b"z" * 4096)
+    (space_root / "weights.gguf").write_bytes(b"g" * 4096)
+    lens_res = SpaceScanner(guard=guard).scan_space_lens(target_dir=str(space_root), min_large_mb=1)
+    breakdown_keys = {b.key: b for b in lens_res.file_type_breakdown}
+    assert {"media", "archive", "model_data"}.issubset(breakdown_keys.keys())
+    assert breakdown_keys["media"].file_count >= 1
+    assert breakdown_keys["archive"].large_filter_key == "archive"
+
+    # 4. Frontend symbols for scan cache, AI models modal, and Similar Photos strategies
+    app_src = _read_frontend_app_js()
+    assert "spaceScanCache" in app_src
+    assert "space-type-breakdown" in app_src
+    assert "btn-topbar-ai-models" in app_src
+    assert "ai-models-toolbar" in app_src
+    for btn_id in ("btn-sim-keep-best", "btn-sim-keep-newest", "btn-sim-keep-non-downloads"):
+        assert btn_id in app_src
+    assert "btn-topbar-ai-models" in (ROOT_DIR / "desktop_app.py").read_text(encoding="utf-8")
+
 
 
 

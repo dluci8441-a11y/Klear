@@ -37,6 +37,7 @@ from .models import (
 from .network_doctor import NetworkDoctor
 from .safety_guard import SafetyGuard, format_bytes
 from .scanner_apps import AppScanner, extract_app_icon_png
+from .scanner_ai_models import AIModelsScanner
 from .scanner_chat import ChatAppScanner
 from .scanner_cleanup import CleanupScanner
 from .scanner_dev_artifacts import DevArtifactsScanner
@@ -158,6 +159,7 @@ def create_app(
     cleanup_scanner = CleanupScanner(guard=guard)
     chat_scanner = ChatAppScanner(guard=guard)
     dev_artifacts_scanner = DevArtifactsScanner(guard=guard)
+    ai_models_scanner = AIModelsScanner(guard=guard)
     space_scanner = SpaceScanner(guard=guard)
     leftover_scanner = LeftoverScanner(guard=guard, app_dirs=app_dirs)
     app_scanner = AppScanner(guard=guard, app_dirs=app_dirs)
@@ -491,6 +493,25 @@ def create_app(
             finish_progress()
             _unregister_cancel(sid, cancel_ev)
 
+    @app.get("/api/scan/ai-models")
+    def scan_ai_models(
+        min_size_kb: int = Query(default=1024, ge=0, le=1048576),
+        scan_id: str | None = Query(default=None),
+    ) -> Any:
+        sid, cancel_ev = _register_cancel(scan_id)
+        progress_cb, finish_progress = _init_progress(sid, phase="正在盘点本地 AI 模型权重")
+        try:
+            return ai_models_scanner.scan(
+                min_size_bytes=int(min_size_kb) * 1024,
+                cancel_event=cancel_ev,
+                progress_cb=progress_cb,
+            )
+        except ScanCancelledError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        finally:
+            finish_progress()
+            _unregister_cancel(sid, cancel_ev)
+
     @app.get("/api/scan/progress")
     def get_scan_progress(scan_id: str = Query(...)) -> dict[str, Any]:
         sid = str(scan_id or "").strip()
@@ -543,6 +564,25 @@ def create_app(
             finish_progress()
             _unregister_cancel(sid, cancel_ev)
 
+    @app.get("/api/scan/ai-models")
+    def scan_ai_models(
+        min_size_kb: int = Query(default=1024, ge=0, le=1048576),
+        scan_id: str | None = Query(default=None),
+    ) -> Any:
+        sid, cancel_ev = _register_cancel(scan_id)
+        progress_cb, finish_progress = _init_progress(sid, phase="正在盘点本地 AI 模型权重")
+        try:
+            return ai_models_scanner.scan(
+                min_size_bytes=int(min_size_kb) * 1024,
+                cancel_event=cancel_ev,
+                progress_cb=progress_cb,
+            )
+        except ScanCancelledError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        finally:
+            finish_progress()
+            _unregister_cancel(sid, cancel_ev)
+
     @app.post("/api/scan/duplicates")
     def scan_duplicates(
         req: DuplicateScanRequest,
@@ -561,6 +601,25 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            finish_progress()
+            _unregister_cancel(sid, cancel_ev)
+
+    @app.get("/api/scan/ai-models")
+    def scan_ai_models(
+        min_size_kb: int = Query(default=1024, ge=0, le=1048576),
+        scan_id: str | None = Query(default=None),
+    ) -> Any:
+        sid, cancel_ev = _register_cancel(scan_id)
+        progress_cb, finish_progress = _init_progress(sid, phase="正在盘点本地 AI 模型权重")
+        try:
+            return ai_models_scanner.scan(
+                min_size_bytes=int(min_size_kb) * 1024,
+                cancel_event=cancel_ev,
+                progress_cb=progress_cb,
+            )
+        except ScanCancelledError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         finally:
             finish_progress()
             _unregister_cancel(sid, cancel_ev)
@@ -610,6 +669,25 @@ def create_app(
         progress_cb, finish_progress = _init_progress(sid, phase="正在读取已安装应用")
         try:
             return app_scanner.scan_installed_apps(cancel_event=cancel_ev, progress_cb=progress_cb)
+        except ScanCancelledError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        finally:
+            finish_progress()
+            _unregister_cancel(sid, cancel_ev)
+
+    @app.get("/api/scan/ai-models")
+    def scan_ai_models(
+        min_size_kb: int = Query(default=1024, ge=0, le=1048576),
+        scan_id: str | None = Query(default=None),
+    ) -> Any:
+        sid, cancel_ev = _register_cancel(scan_id)
+        progress_cb, finish_progress = _init_progress(sid, phase="正在盘点本地 AI 模型权重")
+        try:
+            return ai_models_scanner.scan(
+                min_size_bytes=int(min_size_kb) * 1024,
+                cancel_event=cancel_ev,
+                progress_cb=progress_cb,
+            )
         except ScanCancelledError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         finally:

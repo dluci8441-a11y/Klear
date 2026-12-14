@@ -126,6 +126,7 @@ from .models import (
     SpaceChildEntry,
     SpaceEntry,
     SpaceLensResponse,
+    SpaceTypeBucket,
 )
 
 SIMILAR_IMAGE_EXTS: frozenset[str] = frozenset(
@@ -142,6 +143,54 @@ from .safety_guard import (
 EDGE_CHUNK_BYTES = 4096
 FULL_CHUNK_BYTES = 65536
 _SF_DATALESS = 0x40000000
+
+_SPACE_TYPE_ORDER: tuple[tuple[str, str, str], ...] = (
+    ("media", "影音与图片", "media"),
+    ("disk_image", "镜像与安装包", "disk_image"),
+    ("archive", "压缩归档", "archive"),
+    ("model_data", "模型与数据", "model_data"),
+    ("doc", "文档与代码", "doc"),
+    ("other", "其他文件", "all"),
+)
+
+_SPACE_MEDIA_EXTS = frozenset({
+    ".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".flv", ".ts",
+    ".mp3", ".wav", ".flac", ".aac", ".m4a", ".aiff", ".ogg",
+    ".psd", ".ai", ".raw", ".cr2", ".nef", ".arw", ".dng", ".heic", ".tiff", ".tif", ".png", ".jpg", ".jpeg", ".gif", ".webp",
+})
+_SPACE_DISK_IMAGE_EXTS = frozenset({
+    ".dmg", ".iso", ".img", ".pkg", ".vmdk", ".vdi", ".qcow2", ".vhdx", ".sparseimage", ".sparsebundle",
+})
+_SPACE_ARCHIVE_EXTS = frozenset({
+    ".zip", ".tar", ".gz", ".tgz", ".xz", ".bz2", ".7z", ".rar", ".zst", ".whl",
+})
+_SPACE_MODEL_DATA_EXTS = frozenset({
+    ".safetensors", ".gguf", ".bin", ".pt", ".pth", ".onnx", ".ckpt", ".mlmodel",
+    ".parquet", ".sqlite", ".sqlite3", ".db", ".sql", ".dump",
+})
+_SPACE_DOC_CODE_EXTS = frozenset({
+    ".pdf", ".key", ".pptx", ".ppt", ".docx", ".doc", ".xlsx", ".xls",
+    ".pages", ".numbers", ".sketch", ".fig", ".xd", ".epub",
+    ".md", ".txt", ".json", ".yaml", ".yml", ".py", ".js", ".ts", ".tsx", ".swift", ".rs", ".go", ".c", ".cpp", ".h",
+})
+
+
+def _classify_space_file_type(filename: str) -> str:
+    dot_idx = filename.rfind(".")
+    if dot_idx <= 0:
+        return "other"
+    ext = filename[dot_idx:].lower()
+    if ext in _SPACE_MEDIA_EXTS:
+        return "media"
+    if ext in _SPACE_DISK_IMAGE_EXTS:
+        return "disk_image"
+    if ext in _SPACE_ARCHIVE_EXTS:
+        return "archive"
+    if ext in _SPACE_MODEL_DATA_EXTS:
+        return "model_data"
+    if ext in _SPACE_DOC_CODE_EXTS:
+        return "doc"
+    return "other"
 
 
 def _is_cloud_placeholder(name: str, st: os.stat_result | None = None) -> bool:
@@ -221,6 +270,7 @@ class SpaceScanner:
         skipped_perm = 0
         skipped_symlink = 0
         large_files: list[SpaceEntry] = []
+        type_totals: dict[str, list[int]] = {k: [0, 0] for k, _, _ in _SPACE_TYPE_ORDER}
         prog_files = 0
         prog_bytes = 0
         last_prog_ts = 0.0
@@ -289,20 +339,23 @@ class SpaceScanner:
             list[SpaceEntry],
             int,
             int,
-            dict[tuple[int, int], tuple[int, str | None, str | None]],
+            dict[tuple[int, int], tuple[int, str | None, str | None, str]],
+            dict[str, list[int]],
         ]:
             local_perm = 0
             local_symlink = 0
             local_large: list[SpaceEntry] = []
             local_files = 0
             local_bytes = 0
-            # Map (st_dev, st_ino) -> (phys_size, top_direct_child_path, large_file_path) for st_nlink > 1
-            local_hardlinks: dict[tuple[int, int], tuple[int, str | None, str | None]] = {}
+            local_type_stats: dict[str, list[int]] = {}
+            # Map (st_dev, st_ino) -> (phys_size, top_direct_child_path, large_file_path, type_key) for st_nlink > 1
+            local_hardlinks: dict[tuple[int, int], tuple[int, str | None, str | None, str]] = {}
 
             def _record_local_file(
                 st: os.stat_result,
                 child_bucket_path: str,
                 file_path: str,
+                type_key: str,
             ) -> tuple[int, int, bool, bool]:
                 phys, logical, sparse = get_file_disk_usage(st)
                 if getattr(st, "st_nlink", 1) > 1:
@@ -310,7 +363,13 @@ class SpaceScanner:
                     if ino_key in local_hardlinks:
                         return 0, logical, sparse, False
                     lf_key = file_path if phys >= min_large_bytes else None
-                    local_hardlinks[ino_key] = (phys, child_bucket_path, lf_key)
+                    local_hardlinks[ino_key] = (phys, child_bucket_path, lf_key, type_key)
+                slot = local_type_stats.get(type_key)
+                if slot is None:
+                    local_type_stats[type_key] = [phys, 1]
+                else:
+                    slot[0] += phys
+                    slot[1] += 1
                 return phys, logical, sparse, True
 
             def _walk_size(start_dir: Path, bucket_path: str) -> int:
@@ -332,8 +391,9 @@ class SpaceScanner:
                                         st = entry.stat(follow_symlinks=False)
                                         if int(st.st_dev) != root_dev:
                                             continue
+                                        t_key = _classify_space_file_type(entry.name)
                                         phys_size, logical_size, is_sparse, first_in_subdir = _record_local_file(
-                                            st, bucket_path, entry.path
+                                            st, bucket_path, entry.path, t_key
                                         )
                                         sub_sz += phys_size
                                         local_files += 1
@@ -384,8 +444,9 @@ class SpaceScanner:
                                 st = entry.stat(follow_symlinks=False)
                                 if int(st.st_dev) != root_dev:
                                     continue
+                                t_key = _classify_space_file_type(entry.name)
                                 phys_size, logical_size, is_sparse, first_in_subdir = _record_local_file(
-                                    st, entry.path, entry.path
+                                    st, entry.path, entry.path, t_key
                                 )
                                 subtotal += phys_size
                                 local_files += 1
@@ -426,7 +487,7 @@ class SpaceScanner:
 
             if local_files or local_bytes:
                 _flush_progress("正在统计目录体积", top_name, local_files, local_bytes)
-            return top_name, str(top_dir_path), subtotal, direct_children, local_large, local_perm, local_symlink, local_hardlinks
+            return top_name, str(top_dir_path), subtotal, direct_children, local_large, local_perm, local_symlink, local_hardlinks, local_type_stats
 
         child_sizes: list[
             tuple[str, str, bool, int, int | None, bool, list[tuple[str, str, bool, int]]]
@@ -450,12 +511,18 @@ class SpaceScanner:
                             if int(st.st_dev) != root_dev:
                                 continue
                             sz, logical_sz, is_sparse = get_file_disk_usage(st)
+                            counted_top = True
                             if getattr(st, "st_nlink", 1) > 1:
                                 ino_key = (int(st.st_dev), int(st.st_ino))
                                 if ino_key in global_seen_hardlinks:
                                     sz = 0
+                                    counted_top = False
                                 else:
                                     global_seen_hardlinks.add(ino_key)
+                            if counted_top:
+                                t_key = _classify_space_file_type(entry.name)
+                                type_totals[t_key][0] += sz
+                                type_totals[t_key][1] += 1
                             total_bytes += sz
                             top_files += 1
                             top_file_bytes += sz
@@ -497,7 +564,8 @@ class SpaceScanner:
                 list[SpaceEntry],
                 int,
                 int,
-                dict[tuple[int, int], tuple[int, str | None, str | None]],
+                dict[tuple[int, int], tuple[int, str | None, str | None, str]],
+                dict[str, list[int]],
             ]
         ] = []
         if len(top_subdirs) == 1:
@@ -524,15 +592,22 @@ class SpaceScanner:
 
         # Deterministically sort subdirs before hardlink dedup so ownership is 100% repeatable
         subdir_results.sort(key=lambda item: (item[0], item[1]))
-        for t_name, t_path, sz, direct_children, l_large, l_perm, l_sym, l_hardlinks in subdir_results:
+        for t_name, t_path, sz, direct_children, l_large, l_perm, l_sym, l_hardlinks, l_types in subdir_results:
             skipped_perm += l_perm
             skipped_symlink += l_sym
+            for tk, (tb, tc) in l_types.items():
+                if tk in type_totals:
+                    type_totals[tk][0] += tb
+                    type_totals[tk][1] += tc
             if l_hardlinks:
                 dc_deduct: dict[str, int] = defaultdict(int)
                 removed_large: set[str] = set()
-                for ino_key, (h_phys, dc_path, lf_path) in l_hardlinks.items():
+                for ino_key, (h_phys, dc_path, lf_path, h_tkey) in l_hardlinks.items():
                     if ino_key in global_seen_hardlinks:
                         sz = max(0, sz - h_phys)
+                        if h_tkey in type_totals:
+                            type_totals[h_tkey][0] = max(0, type_totals[h_tkey][0] - h_phys)
+                            type_totals[h_tkey][1] = max(0, type_totals[h_tkey][1] - 1)
                         if dc_path and h_phys > 0:
                             dc_deduct[dc_path] += h_phys
                         if lf_path:
@@ -631,6 +706,24 @@ class SpaceScanner:
             )
             space_trend = self.guard.storage.summarize_space_trend()
 
+        type_breakdown: list[SpaceTypeBucket] = []
+        for t_key, t_label, lf_filter in _SPACE_TYPE_ORDER:
+            tb, tc = type_totals.get(t_key, [0, 0])
+            if tc <= 0 and tb <= 0:
+                continue
+            type_breakdown.append(
+                SpaceTypeBucket(
+                    key=t_key,
+                    label=t_label,
+                    size_bytes=tb,
+                    size_human=format_bytes(tb),
+                    percent=round((tb / denom) * 100.0, 1) if total_bytes > 0 else 0.0,
+                    file_count=tc,
+                    large_filter_key=lf_filter,
+                )
+            )
+        type_breakdown.sort(key=lambda b: (-b.size_bytes, b.key))
+
         return SpaceLensResponse(
             current_path=raw_target,
             real_path=real_target,
@@ -644,6 +737,7 @@ class SpaceScanner:
             skipped_symlink_count=skipped_symlink,
             scanned_at=datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
             space_trend=space_trend,
+            file_type_breakdown=type_breakdown,
         )
 
     def scan_duplicates(

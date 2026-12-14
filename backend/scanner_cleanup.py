@@ -464,6 +464,14 @@ APP_RESIDUAL_DIR_SPECS: tuple[tuple[str, str, str, str, str, str], ...] = (
         "macOS 下载的高清航拍动态壁纸视频文件缓存。",
         "系统动态壁纸缓存，移入废纸篓后如再次选用会自动重新下载。",
     ),
+    (
+        "Library/Containers/com.apple.mail/Data/Library/Mail Downloads",
+        "Apple 邮件下载附件副本 (Mail Downloads)",
+        "邮件附件副本缓存",
+        "low",
+        "macOS 自带「邮件」App 打开或预览附件时在本地留下的临时副本（绝不触碰邮件正文与收件箱数据库）。",
+        "仅清理本地打开过的副本文件，邮件原文与服务器附件完好保留。",
+    ),
 )
 
 

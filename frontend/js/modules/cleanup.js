@@ -28,6 +28,7 @@ import {
 import { tr, localizeDynamicText } from "./i18n.js";
 import { confirmTrashItems, excludeByPath, revealByPath, showCombinedReceipt, openImageLightbox } from "./actions.js";
 import { openDevArtifactsModal } from "./dev_artifacts.js";
+import { openAIModelsModal } from "./ai_models.js";
 
 export function renderChatCleanerModalContent(restoreScrollTop = null) {
   if (!state.chatModalOpen) return;
@@ -469,6 +470,9 @@ export function renderTopbarChatCleanerBtnHtml() {
     <button type="button" class="btn btn-topbar-chat" id="btn-topbar-dev-cleaner" title="${tr("识别同目录含工程清单的 node_modules / .venv / target / .next / Pods 并安全移入废纸篓", "Scan & safely trash rebuildable project dependencies (node_modules, .venv, target, Pods)")}">
       ${icons.featDev || icons.layers} <span>${tr("项目构建专清", "Dev Artifacts")}</span>
     </button>
+    <button type="button" class="btn btn-topbar-chat" id="btn-topbar-ai-models" title="${tr("按单模型粒度清理 HuggingFace / MLX / LM Studio / Ollama / ModelScope 本地权重", "Inspect & clean local AI weights (HuggingFace, MLX, LM Studio, Ollama, ModelScope)")}">
+      ${icons.sparkles} <span>${tr("AI 模型专清", "AI Models")}</span>
+    </button>
   `;
 }
 
@@ -656,6 +660,10 @@ export function renderCleanupView() {
     if (topDevBtn) {
       topDevBtn.onclick = () => openDevArtifactsModal();
     }
+    const topAiBtn = document.getElementById("btn-topbar-ai-models");
+    if (topAiBtn) {
+      topAiBtn.onclick = () => openAIModelsModal();
+    }
     const cleanupStageHtml = renderImmersiveStageHtml({
       emblemKey: "cleanup",
       stageClass: "cleanup-launchpad",
@@ -706,6 +714,10 @@ export function renderCleanupView() {
     const topDevBtn = document.getElementById("btn-topbar-dev-cleaner");
     if (topDevBtn) {
       topDevBtn.onclick = () => openDevArtifactsModal();
+    }
+    const topAiBtn = document.getElementById("btn-topbar-ai-models");
+    if (topAiBtn) {
+      topAiBtn.onclick = () => openAIModelsModal();
     }
     document.getElementById("btn-scan-cleanup").onclick = runCleanupScan;
   }

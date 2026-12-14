@@ -17,6 +17,7 @@ ScanScope = Literal[
     "manual_space",
     "manual_duplicate",
     "dev_artifact_cleanup",
+    "ai_model_cleanup",
 ]
 
 
@@ -136,6 +137,39 @@ class DevArtifactsScanResponse(BaseModel):
     skipped_count: int = 0
 
 
+class AIModelItem(BaseModel):
+    id: str
+    provider: str
+    provider_label: str
+    name: str
+    variant: str = ""
+    path: str
+    size_bytes: int
+    size_human: str
+    modified_days_ago: float
+    mtime_iso: str
+    can_trash: bool = True
+    is_cli_managed: bool = False
+    remove_command: str = ""
+    note: str = ""
+    is_blocked: bool = False
+    block_reason: str | None = None
+    scope: ScanScope = "ai_model_cleanup"
+
+
+class AIModelsScanResponse(BaseModel):
+    scanned_at: str
+    total_bytes: int
+    total_human: str
+    trashable_bytes: int
+    trashable_human: str
+    cli_managed_bytes: int
+    cli_managed_human: str
+    provider_counts: dict[str, int] = Field(default_factory=dict)
+    items: list[AIModelItem] = Field(default_factory=list)
+    supported_providers: list[dict[str, str]] = Field(default_factory=list)
+
+
 class SpaceChildEntry(BaseModel):
     name: str
     path: str
@@ -163,6 +197,16 @@ class SpaceEntry(BaseModel):
     children: list[SpaceChildEntry] = Field(default_factory=list)
 
 
+class SpaceTypeBucket(BaseModel):
+    key: str
+    label: str
+    size_bytes: int
+    size_human: str
+    percent: float
+    file_count: int
+    large_filter_key: str = "all"
+
+
 class SpaceLensResponse(BaseModel):
     current_path: str
     real_path: str
@@ -176,6 +220,7 @@ class SpaceLensResponse(BaseModel):
     skipped_symlink_count: int
     scanned_at: str
     space_trend: dict[str, Any] | None = None
+    file_type_breakdown: list[SpaceTypeBucket] = Field(default_factory=list)
 
 
 class DuplicateScanRequest(BaseModel):

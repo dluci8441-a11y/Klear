@@ -683,7 +683,20 @@ export function renderSimilarImagesTab(container, modeBarHtml) {
     </div>
     ${
       d
-        ? `<div class="banner banner-success"><span class="tabular">已扫描 <strong>${d.total_images_scanned}</strong> 张图片 · 发现 <strong>${d.total_groups}</strong> 组相似图片（建议清理预计可省 <strong>${escapeHtml(d.total_reclaimable_human)}</strong> · 每组强制保留至少 1 张）</span></div>`
+        ? `
+          <div class="banner banner-success"><span class="tabular">${tr(`已扫描 <strong>${d.total_images_scanned}</strong> 张图片 · 发现 <strong>${d.total_groups}</strong> 组相似图片（建议清理预计可省 <strong>${escapeHtml(d.total_reclaimable_human)}</strong> · 每组强制保留至少 1 张）`, `Scanned <strong>${d.total_images_scanned}</strong> images · Found <strong>${d.total_groups}</strong> similar groups (save up to <strong>${escapeHtml(d.total_reclaimable_human)}</strong> · ≥1 kept per group)`)}</span></div>
+          ${
+            d.groups && d.groups.length
+              ? `
+                <div class="dup-strategy-bar">
+                  <button type="button" class="btn btn-sm" id="btn-sim-keep-best">${tr("保留画质最高，选其余", "Keep Highest Quality")}</button>
+                  <button type="button" class="btn btn-sm" id="btn-sim-keep-newest">${tr("保留最新修改，选其余", "Keep Newest")}</button>
+                  <button type="button" class="btn btn-sm" id="btn-sim-keep-non-downloads">${tr("优先保留非下载目录", "Prefer Non-Downloads")}</button>
+                </div>
+              `
+              : ""
+          }
+        `
         : ""
     }
     <div class="item-list">${groupsHtml}</div>
@@ -843,6 +856,57 @@ export function renderSimilarImagesTab(container, modeBarHtml) {
   };
 
   if (d) {
+    const applySimStrategy = (pickKeeperFn, toastMsg) => {
+      state.simSelected.clear();
+      let pickedCount = 0;
+      (d.groups || []).forEach((g, gidx) => {
+        const files = Array.isArray(g.files) ? g.files : [];
+        if (files.length < 2) return;
+        const keeper = pickKeeperFn(files) || files[0];
+        files.forEach((f) => {
+          if (f !== keeper && f.can_trash) {
+            state.simSelected.add(f.path);
+            pickedCount += 1;
+          }
+        });
+        syncSimGroupUI(gidx);
+      });
+      updateSimDockOnly();
+      showToast(toastMsg(pickedCount));
+    };
+
+    const simKeepBestBtn = document.getElementById("btn-sim-keep-best");
+    if (simKeepBestBtn) {
+      simKeepBestBtn.onclick = () =>
+        applySimStrategy(
+          (files) => files.find((f) => f.is_recommended_keep) || files[0],
+          (n) => tr(`已勾选 ${n} 张较低画质/副本，保留每组最优画质`, `Selected ${n} lower-quality copies, keeping best quality per group`)
+        );
+    }
+
+    const simKeepNewestBtn = document.getElementById("btn-sim-keep-newest");
+    if (simKeepNewestBtn) {
+      simKeepNewestBtn.onclick = () =>
+        applySimStrategy(
+          (files) =>
+            files.reduce((best, cur) => ((Number(cur.mtime) || 0) > (Number(best.mtime) || 0) ? cur : best), files[0]),
+          (n) => tr(`已勾选 ${n} 张较早图片，每组保留最新修改的一张`, `Selected ${n} older copies, keeping newest per group`)
+        );
+    }
+
+    const simKeepNonDlBtn = document.getElementById("btn-sim-keep-non-downloads");
+    if (simKeepNonDlBtn) {
+      simKeepNonDlBtn.onclick = () =>
+        applySimStrategy(
+          (files) =>
+            files.find((f) => !String(f.path || "").includes("/Downloads/") && f.is_recommended_keep) ||
+            files.find((f) => !String(f.path || "").includes("/Downloads/")) ||
+            files.find((f) => f.is_recommended_keep) ||
+            files[0],
+          (n) => tr(`已优先保留相册/非下载目录图片并勾选 ${n} 张副本`, `Selected ${n} copies, preferring non-Downloads locations`)
+        );
+    }
+
     container.querySelectorAll(".similar-card[data-ql-path]").forEach((card) => {
       card.onclick = (e) => {
         if (e.target && e.target.closest("button, input, label, a")) return;
