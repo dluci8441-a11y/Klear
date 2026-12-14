@@ -19,6 +19,9 @@ The format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.
   - Caches visited folders (LRU, max 16 entries, 5-minute TTL) for instant zero-wait `<` / `>` / `⌘[` / `⌘]` / breadcrumb navigation, auto-cleared upon trash actions.
 - **Similar Photos Smart Batch Strategies**:
   - Added 1-click Keep Highest Quality, Keep Newest, and Prefer Non-Downloads selectors in Similar Photos (always guaranteeing at least 1 keeper per group).
+- **Styled DMG Installer Window & GitHub Pages Landing Page**:
+  - Upgraded `scripts/build_dmg.sh` with HiDPI dark-aurora background artwork (`assets/dmg_bg.png` / `@2x`), custom volume icon, centered `Klear.app → Applications` Finder layout, and headless CI fallback.
+  - Added zero-dependency bilingual GitHub Pages landing page (`docs/index.html`) with architecture-aware DMG download highlighting, Homebrew Cask copy card, and interactive screenshot preview.
 
 ---
 

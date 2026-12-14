@@ -5871,6 +5871,8 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
         "README.zh-CN.md",
         "SECURITY.md",
         "CONTRIBUTING.md",
+        "CHANGELOG.md",
+        "docs/index.html",
         "LICENSE",
         "VERSION",
         "requirements.txt",
@@ -6988,6 +6990,52 @@ def test_v150_ai_models_mail_cache_space_type_cache_and_sim_strategies(sandbox):
     for btn_id in ("btn-sim-keep-best", "btn-sim-keep-newest", "btn-sim-keep-non-downloads"):
         assert btn_id in app_src
     assert "btn-topbar-ai-models" in (ROOT_DIR / "desktop_app.py").read_text(encoding="utf-8")
+
+
+def test_v150_styled_dmg_and_github_pages_landing():
+    """Verify Direction C: Retina styled DMG artwork, Finder layout script with CI fallback, and zero-CDN GitHub Pages landing page."""
+    import struct
+
+    bg_script = ROOT_DIR / "scripts" / "generate_dmg_bg.py"
+    bg_1x = ROOT_DIR / "assets" / "dmg_bg.png"
+    bg_2x = ROOT_DIR / "assets" / "dmg_bg@2x.png"
+    assert bg_script.is_file()
+    assert bg_1x.is_file() and bg_2x.is_file()
+
+    def _png_dims(path: Path) -> tuple[int, int]:
+        hdr = path.read_bytes()[:24]
+        assert hdr[:8] == b"\x89PNG\r\n\x1a\n", f"Invalid PNG signature: {path}"
+        return struct.unpack(">II", hdr[16:24])
+
+    assert _png_dims(bg_1x) == (660, 420)
+    assert _png_dims(bg_2x) == (1320, 840)
+
+    dmg_sh = (ROOT_DIR / "scripts" / "build_dmg.sh").read_text(encoding="utf-8")
+    for tok in ("hdiutil convert", "tiffutil", ".background", "osascript", "KLEAR_DMG_SKIP_STYLE"):
+        assert tok in dmg_sh
+    bash_res = subprocess.run(["bash", "-n", str(ROOT_DIR / "scripts" / "build_dmg.sh")], capture_output=True, text=True)
+    assert bash_res.returncode == 0, bash_res.stderr
+
+    docs_dir = ROOT_DIR / "docs"
+    assert (docs_dir / ".nojekyll").is_file()
+    assert (docs_dir / "assets" / "klear-icon.png").is_file()
+    landing = docs_dir / "index.html"
+    assert landing.is_file()
+    html = landing.read_text(encoding="utf-8")
+
+    # Zero external CDN CSS/JS tags
+    assert not re.search(r'<script[^>]+src=["\']https?://', html, re.IGNORECASE)
+    assert not re.search(r'<link[^>]+rel=["\']stylesheet["\'][^>]+href=["\']https?://', html, re.IGNORECASE)
+
+    # Every relative <img src="..."> resolves cleanly inside docs/
+    for src in re.findall(r'<img[^>]+src=["\']([^"\']+)["\']', html):
+        if src.startswith(("http://", "https://", "data:")):
+            continue
+        assert (docs_dir / src).is_file(), f"Broken landing image in docs/index.html: {src}"
+
+    # Expected bilingual & architecture-aware controls
+    for marker in ("btn-dl-arm64", "btn-dl-x86", "brew-cmd", "btn-lang", "btn-theme", "xattr -dr com.apple.quarantine"):
+        assert marker in html
 
 
 

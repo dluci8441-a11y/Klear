@@ -1,0 +1,1164 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Klear — Clean your Mac clearly</title>
+  <meta name="description" content="Free, open-source (GPLv3) macOS cleaner and space lens. Zero permanent deletes (macOS Trash + 1-click restore), zero sudo, zero background daemons, zero telemetry." />
+  <link rel="icon" type="image/png" href="assets/klear-icon.png" />
+
+  <!-- Open Graph & Twitter Card -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Klear — Clean your Mac clearly" />
+  <meta property="og:description" content="Zero permanent deletes, zero sudo, zero background daemons, zero telemetry. Open-source macOS cleaner with 8-app chat lock, per-model AI cleaner, and 4-thread Space Lens." />
+  <meta property="og:url" content="https://dluci8441-a11y.github.io/Klear/" />
+  <meta property="og:image" content="https://dluci8441-a11y.github.io/Klear/social-preview.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Klear — Clean your Mac clearly" />
+  <meta name="twitter:description" content="Free & open-source macOS cleaner: Trash-only + 1-click receipt restore, zero sudo, zero daemons." />
+  <meta name="twitter:image" content="https://dluci8441-a11y.github.io/Klear/social-preview.png" />
+
+  <style>
+    :root {
+      --bg-base: #0f0e1d;
+      --bg-top: #16132b;
+      --surface-glass: rgba(255, 255, 255, 0.06);
+      --surface-glass-strong: rgba(255, 255, 255, 0.095);
+      --surface-elevated: rgba(22, 19, 43, 0.86);
+      --border-glass: rgba(255, 255, 255, 0.12);
+      --border-specular: rgba(255, 255, 255, 0.22);
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent: #6366f1;
+      --accent-2: #38bdf8;
+      --accent-soft: rgba(99, 102, 241, 0.18);
+      --green: #34d399;
+      --green-soft: rgba(52, 211, 153, 0.14);
+      --code-bg: rgba(9, 8, 20, 0.62);
+      --shadow-card: 0 20px 50px rgba(3, 2, 12, 0.45);
+      --radius-lg: 22px;
+      --radius-md: 16px;
+      --radius-sm: 12px;
+    }
+
+    html[data-theme="light"] {
+      --bg-base: #f5f6fa;
+      --bg-top: #eef1f8;
+      --surface-glass: rgba(255, 255, 255, 0.78);
+      --surface-glass-strong: rgba(255, 255, 255, 0.94);
+      --surface-elevated: rgba(255, 255, 255, 0.96);
+      --border-glass: rgba(15, 23, 42, 0.09);
+      --border-specular: rgba(255, 255, 255, 0.95);
+      --text-primary: #0f172a;
+      --text-secondary: #334155;
+      --text-muted: #64748b;
+      --accent: #4f46e5;
+      --accent-2: #0284c7;
+      --accent-soft: rgba(79, 70, 229, 0.10);
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.12);
+      --code-bg: rgba(15, 23, 42, 0.05);
+      --shadow-card: 0 14px 36px rgba(15, 23, 42, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      color: var(--text-primary);
+      background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-base) 100%);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+      line-height: 1.6;
+      transition: background 260ms ease, color 260ms ease;
+    }
+
+    .aurora {
+      position: fixed;
+      inset: -120px;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(640px 440px at 16% 12%, rgba(99, 102, 241, 0.24), transparent 70%),
+        radial-gradient(620px 420px at 84% 18%, rgba(56, 189, 248, 0.16), transparent 70%),
+        radial-gradient(720px 520px at 50% 84%, rgba(139, 92, 246, 0.13), transparent 72%);
+      transition: opacity 280ms ease;
+    }
+
+    html[data-theme="light"] .aurora {
+      background:
+        radial-gradient(640px 440px at 16% 12%, rgba(79, 70, 229, 0.07), transparent 70%),
+        radial-gradient(620px 420px at 84% 18%, rgba(14, 165, 233, 0.06), transparent 70%);
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Top Nav */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      background: rgba(15, 14, 29, 0.62);
+      border-bottom: 1px solid var(--border-glass);
+    }
+
+    html[data-theme="light"] .nav {
+      background: rgba(245, 246, 250, 0.78);
+    }
+
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text-primary);
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand img {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .nav-links a.nav-anchor {
+      color: var(--text-secondary);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 500;
+      transition: color 180ms ease;
+    }
+
+    .nav-links a.nav-anchor:hover {
+      color: var(--text-primary);
+    }
+
+    .nav-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pill-btn {
+      appearance: none;
+      border: 1px solid var(--border-glass);
+      background: var(--surface-glass);
+      color: var(--text-primary);
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      transition: background 180ms ease, border-color 180ms ease, transform 150ms ease;
+    }
+
+    .pill-btn:hover {
+      background: var(--surface-glass-strong);
+      border-color: var(--border-specular);
+      transform: translateY(-1px);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 42px;
+      text-align: center;
+    }
+
+    .hero-icon-wrap {
+      display: inline-flex;
+      padding: 10px;
+      border-radius: 28px;
+      background: radial-gradient(circle at 50% 35%, rgba(99, 102, 241, 0.24), rgba(56, 189, 248, 0.06) 70%, transparent);
+      margin-bottom: 18px;
+    }
+
+    .hero-icon {
+      width: 96px;
+      height: 96px;
+      filter: drop-shadow(0 18px 34px rgba(10, 10, 30, 0.45));
+    }
+
+    .hero-badges {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      background: var(--surface-glass);
+      border: 1px solid var(--border-glass);
+      color: var(--text-secondary);
+    }
+
+    .badge.version {
+      background: var(--accent-soft);
+      border-color: rgba(99, 102, 241, 0.36);
+      color: var(--text-primary);
+    }
+
+    .badge.green {
+      background: var(--green-soft);
+      border-color: rgba(52, 211, 153, 0.32);
+      color: var(--green);
+    }
+
+    h1 {
+      margin: 0 auto 14px;
+      max-width: 760px;
+      font-size: clamp(32px, 5vw, 52px);
+      font-weight: 760;
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+    }
+
+    .hero-sub {
+      margin: 0 auto 28px;
+      max-width: 680px;
+      font-size: clamp(16px, 2vw, 18.5px);
+      color: var(--text-secondary);
+    }
+
+    /* Download Actions */
+    .dl-panel {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .btn-dl {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 22px;
+      border-radius: 14px;
+      font-size: 15px;
+      font-weight: 650;
+      text-decoration: none;
+      border: 1px solid var(--border-glass);
+      background: var(--surface-glass);
+      color: var(--text-primary);
+      transition: transform 160ms ease, box-shadow 180ms ease, background 180ms ease, border-color 180ms ease;
+    }
+
+    .btn-dl:hover {
+      transform: translateY(-2px);
+      background: var(--surface-glass-strong);
+      border-color: var(--border-specular);
+    }
+
+    .btn-dl.recommended {
+      background: linear-gradient(135deg, rgba(99, 102, 241, 0.92), rgba(56, 189, 248, 0.86));
+      border-color: rgba(255, 255, 255, 0.28);
+      color: #ffffff;
+      box-shadow: 0 12px 32px rgba(79, 70, 229, 0.38);
+    }
+
+    .btn-dl.recommended:hover {
+      box-shadow: 0 16px 38px rgba(79, 70, 229, 0.48);
+    }
+
+    .rec-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+    }
+
+    .arch-hint {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-bottom: 24px;
+    }
+
+    /* Homebrew Copy Card */
+    .brew-card {
+      max-width: 680px;
+      margin: 0 auto;
+      padding: 14px 18px;
+      border-radius: var(--radius-md);
+      background: var(--surface-glass);
+      border: 1px solid var(--border-glass);
+      box-shadow: inset 0 1px 0 var(--border-specular), var(--shadow-card);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      text-align: left;
+    }
+
+    .brew-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent-2);
+      margin-bottom: 4px;
+    }
+
+    .brew-code {
+      margin: 0;
+      font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      color: var(--text-primary);
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    .copy-btn {
+      flex-shrink: 0;
+      appearance: none;
+      border: 1px solid var(--border-glass);
+      background: var(--surface-glass-strong);
+      color: var(--text-primary);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 150ms ease, border-color 150ms ease;
+    }
+
+    .copy-btn:hover {
+      border-color: var(--border-specular);
+    }
+
+    .copy-btn.copied {
+      background: var(--green-soft);
+      border-color: rgba(52, 211, 153, 0.4);
+      color: var(--green);
+    }
+
+    /* Sections */
+    section {
+      padding: 44px 0;
+    }
+
+    .section-head {
+      text-align: center;
+      margin-bottom: 28px;
+    }
+
+    .section-head h2 {
+      margin: 0 0 8px;
+      font-size: clamp(24px, 3vw, 32px);
+      font-weight: 720;
+      letter-spacing: -0.02em;
+    }
+
+    .section-head p {
+      margin: 0 auto;
+      max-width: 620px;
+      color: var(--text-secondary);
+      font-size: 15.5px;
+    }
+
+    /* Safety 4-Card Row */
+    .guardrails-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .glass-card {
+      padding: 20px;
+      border-radius: var(--radius-md);
+      background: var(--surface-glass);
+      border: 1px solid var(--border-glass);
+      box-shadow: inset 0 1px 0 var(--border-specular), var(--shadow-card);
+      transition: transform 180ms ease, background 180ms ease, border-color 180ms ease;
+    }
+
+    .glass-card:hover {
+      transform: translateY(-2px);
+      background: var(--surface-glass-strong);
+      border-color: var(--border-specular);
+    }
+
+    .card-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent-soft);
+      color: var(--accent-2);
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+
+    .glass-card h3 {
+      margin: 0 0 6px;
+      font-size: 16px;
+      font-weight: 680;
+    }
+
+    .glass-card p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+
+    /* Interactive Screenshot Showcase */
+    .showcase-wrap {
+      padding: 22px;
+      border-radius: var(--radius-lg);
+      background: var(--surface-glass);
+      border: 1px solid var(--border-glass);
+      box-shadow: inset 0 1px 0 var(--border-specular), var(--shadow-card);
+    }
+
+    .showcase-tabs {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: 1px solid var(--border-glass);
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 160ms ease;
+    }
+
+    .tab-btn.active {
+      background: var(--accent-soft);
+      border-color: rgba(99, 102, 241, 0.45);
+      color: var(--text-primary);
+    }
+
+    .showcase-stage {
+      position: relative;
+      border-radius: 16px;
+      overflow: hidden;
+      cursor: zoom-in;
+      border: 1px solid var(--border-glass);
+      background: rgba(8, 7, 18, 0.45);
+    }
+
+    .showcase-stage img {
+      display: block;
+      width: 100%;
+      max-height: 540px;
+      object-fit: contain;
+      margin: 0 auto;
+    }
+
+    .showcase-caption {
+      margin-top: 12px;
+      text-align: center;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    /* Modules Grid */
+    .modules-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .module-card.span-2 {
+      grid-column: span 2;
+    }
+
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 12px;
+    }
+
+    .mini-tag {
+      font-size: 11.5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--code-bg);
+      border: 1px solid var(--border-glass);
+      color: var(--text-secondary);
+    }
+
+    /* Setup / Gatekeeper */
+    .setup-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .cmd-box {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--code-bg);
+      border: 1px solid var(--border-glass);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .cmd-box code {
+      font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      color: var(--text-primary);
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    /* Footer */
+    footer {
+      margin-top: 28px;
+      padding: 28px 0 42px;
+      border-top: 1px solid var(--border-glass);
+      color: var(--text-muted);
+      font-size: 13.5px;
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+
+    .footer-links a {
+      color: var(--text-secondary);
+      text-decoration: none;
+    }
+
+    .footer-links a:hover {
+      color: var(--text-primary);
+      text-decoration: underline;
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(7, 6, 15, 0.86);
+      backdrop-filter: blur(12px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+
+    .lightbox.open {
+      display: flex;
+    }
+
+    .lightbox img {
+      max-width: min(1240px, 94vw);
+      max-height: 90vh;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+    }
+
+    @media (max-width: 960px) {
+      .guardrails-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .modules-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .module-card.span-2 {
+        grid-column: span 2;
+      }
+    }
+
+    @media (max-width: 720px) {
+      .nav-links a.nav-anchor {
+        display: none;
+      }
+      .guardrails-grid,
+      .modules-grid,
+      .setup-grid {
+        grid-template-columns: 1fr;
+      }
+      .module-card.span-2 {
+        grid-column: span 1;
+      }
+      .brew-card {
+        flex-direction: column;
+        align-items: stretch;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"></div>
+
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#top">
+        <img src="assets/klear-icon.png" alt="Klear Icon" />
+        <span>Klear</span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-anchor" href="#safety" data-i18n="nav_safety">Safety</a>
+        <a class="nav-anchor" href="#preview" data-i18n="nav_preview">Preview</a>
+        <a class="nav-anchor" href="#modules" data-i18n="nav_modules">Modules</a>
+        <a class="nav-anchor" href="#setup" data-i18n="nav_setup">First Launch</a>
+        <div class="nav-controls">
+          <button class="pill-btn" id="btn-lang" type="button">中文</button>
+          <button class="pill-btn" id="btn-theme" type="button" aria-label="Toggle theme">☀️</button>
+          <a class="pill-btn" href="https://github.com/dluci8441-a11y/Klear" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="container">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-icon-wrap">
+        <img class="hero-icon" src="assets/klear-icon.png" alt="Klear App Icon" />
+      </div>
+
+      <div class="hero-badges">
+        <span class="badge version" id="badge-version">v1.5.0</span>
+        <span class="badge green" data-i18n="badge_license">GPLv3 Open Source</span>
+        <span class="badge" data-i18n="badge_platform">macOS 12+ · Apple Silicon &amp; Intel</span>
+      </div>
+
+      <h1 data-i18n="hero_title">Clean your Mac clearly.</h1>
+      <p class="hero-sub" data-i18n="hero_sub">
+        Zero permanent deletes, zero sudo, zero background daemons, zero telemetry. Built with Trash-only receipts, 8-app chat database locks, per-model local AI cleanup, and a 4-thread Space Lens.
+      </p>
+
+      <div class="dl-panel">
+        <a id="btn-dl-arm64" class="btn-dl" href="https://github.com/dluci8441-a11y/Klear/releases/download/v1.5.0/Klear-v1.5.0-arm64.dmg">
+          <span data-i18n="dl_arm64">Download for Apple Silicon</span>
+          <span class="rec-tag" id="tag-arm64" style="display:none;" data-i18n="rec_mac">Recommended</span>
+        </a>
+        <a id="btn-dl-x86" class="btn-dl" href="https://github.com/dluci8441-a11y/Klear/releases/download/v1.5.0/Klear-v1.5.0-x86_64.dmg">
+          <span data-i18n="dl_x86">Download for Intel Mac</span>
+          <span class="rec-tag" id="tag-x86" style="display:none;" data-i18n="rec_mac">Recommended</span>
+        </a>
+        <a class="btn-dl" href="https://github.com/dluci8441-a11y/Klear/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="dl_all">All Releases ↗</a>
+      </div>
+      <div class="arch-hint" id="arch-hint" data-i18n="arch_detecting">Detecting Mac architecture…</div>
+
+      <div class="brew-card">
+        <div>
+          <div class="brew-label">Homebrew Cask</div>
+          <pre class="brew-code" id="brew-cmd">brew tap dluci8441-a11y/klear https://github.com/dluci8441-a11y/Klear
+brew install --cask klear</pre>
+        </div>
+        <button class="copy-btn" type="button" data-copy-target="brew-cmd" data-i18n="copy_btn">Copy</button>
+      </div>
+    </section>
+
+    <!-- 4 Safety Guardrails -->
+    <section id="safety">
+      <div class="section-head">
+        <h2 data-i18n="safety_title">Four Non-Negotiable Safety Lines</h2>
+        <p data-i18n="safety_sub">Every cleanup path is enforced by backend guardrails so a fast click never costs your chat history or configs.</p>
+      </div>
+      <div class="guardrails-grid">
+        <article class="glass-card">
+          <div class="card-icon">↺</div>
+          <h3 data-i18n="s1_title">Zero Permanent Deletes</h3>
+          <p data-i18n="s1_desc">All removals pass through a single Trash choke point (send2trash) with a local receipt for 1-click restore.</p>
+        </article>
+        <article class="glass-card">
+          <div class="card-icon">🛡</div>
+          <h3 data-i18n="s2_title">Zero sudo Privileges</h3>
+          <p data-i18n="s2_desc">Runs strictly as your standard user. System roots, SSH keys, and LaunchAgents are hard-protected.</p>
+        </article>
+        <article class="glass-card">
+          <div class="card-icon">⏸</div>
+          <h3 data-i18n="s3_title">Zero Background Daemons</h3>
+          <p data-i18n="s3_desc">No helper services, no menu-bar watchers, no silent timers consuming battery after closing Klear.</p>
+        </article>
+        <article class="glass-card">
+          <div class="card-icon">🔒</div>
+          <h3 data-i18n="s4_title">Zero Telemetry</h3>
+          <p data-i18n="s4_desc">100% local execution bound to 127.0.0.1 with ephemeral token auth. Update checks run only when clicked.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Screenshot Showcase -->
+    <section id="preview">
+      <div class="section-head">
+        <h2 data-i18n="preview_title">Clean Native Feel, Dual Themes</h2>
+        <p data-i18n="preview_sub">Deep Midnight Glass &amp; Mist Light appearances powered by a native WKWebView shell with full keyboard flow.</p>
+      </div>
+      <div class="showcase-wrap">
+        <div class="showcase-tabs">
+          <button class="tab-btn active" type="button" data-shot="screenshots/overview-dark.png" data-caption-key="cap_overview" data-i18n="tab_overview">Smart Scan (Dark)</button>
+          <button class="tab-btn" type="button" data-shot="screenshots/space-lens-dark.png" data-caption-key="cap_space" data-i18n="tab_space">Space Lens</button>
+          <button class="tab-btn" type="button" data-shot="screenshots/cleanup-light.png" data-caption-key="cap_cleanup" data-i18n="tab_cleanup">Mist Light Theme</button>
+        </div>
+        <div class="showcase-stage" id="showcase-stage">
+          <img id="showcase-img" src="screenshots/overview-dark.png" alt="Klear Preview" />
+        </div>
+        <div class="showcase-caption" id="showcase-caption" data-i18n="cap_overview">
+          Real reclaimable footprint, transparent health breakdown, and hardware vitals at a glance.
+        </div>
+      </div>
+    </section>
+
+    <!-- 5 Modules -->
+    <section id="modules">
+      <div class="section-head">
+        <h2 data-i18n="modules_title">Five Focused Modules in v1.5.0</h2>
+        <p data-i18n="modules_sub">Built for developers, creators, and everyday Mac users who want clarity without bloat.</p>
+      </div>
+      <div class="modules-grid">
+        <article class="glass-card">
+          <div class="card-icon">✦</div>
+          <h3 data-i18n="m1_title">Smart Scan</h3>
+          <p data-i18n="m1_desc">Unified 4-stage check of caches, Trash footprint, network &amp; proxy health, and hardware status with a 2×2 review wall.</p>
+          <div class="tag-row">
+            <span class="mini-tag" data-i18n="m1_t1">1-Click Review</span>
+            <span class="mini-tag" data-i18n="m1_t2">Transparent Score</span>
+          </div>
+        </article>
+
+        <article class="glass-card span-2">
+          <div class="card-icon">🧹</div>
+          <h3 data-i18n="m2_title">Junk, 8-App Chat, Local AI Models &amp; Dev Artifacts</h3>
+          <p data-i18n="m2_desc">Safely clears app/HTTP/Apple Mail Downloads caches, logs, and dev caches. Includes 8-app Chat Cleaner (locking SQLite/MMKV/LevelDB), per-model AI Models Cleaner (HuggingFace/MLX, LM Studio, ModelScope, Ollama rm), and manifest-verified project build artifacts.</p>
+          <div class="tag-row">
+            <span class="mini-tag">WeChat · Feishu · Telegram · Slack · Discord</span>
+            <span class="mini-tag">HuggingFace · LM Studio · Ollama</span>
+            <span class="mini-tag">node_modules · .venv · target · Pods</span>
+          </div>
+        </article>
+
+        <article class="glass-card span-2">
+          <div class="card-icon">◎</div>
+          <h3 data-i18n="m3_title">Space Lens, File Breakdown, Snapshots &amp; Similar Photos</h3>
+          <p data-i18n="m3_desc">4-thread concurrent sunburst with instant LRU back/forward folder cache, Apple Storage-style clickable file type bar, 14-day trend sparkline, APFS local snapshot commands, Large Files, Exact Duplicates, and Similar Photos batch keep strategies.</p>
+          <div class="tag-row">
+            <span class="mini-tag" data-i18n="m3_t1">Zero-Wait History Cache</span>
+            <span class="mini-tag" data-i18n="m3_t2">Keep Best / Newest</span>
+            <span class="mini-tag">SF_DATALESS Safe</span>
+          </div>
+        </article>
+
+        <article class="glass-card">
+          <div class="card-icon">◫</div>
+          <h3 data-i18n="m4_title">Applications &amp; Startup Items</h3>
+          <p data-i18n="m4_desc">Full .app uninstaller with Apple Silicon/Intel/Universal badges, exact bundle-ID container matching, >14d leftover scan, and reversible LaunchAgent toggles.</p>
+          <div class="tag-row">
+            <span class="mini-tag" data-i18n="m4_t1">Universal Badges</span>
+            <span class="mini-tag" data-i18n="m4_t2">Reversible launchctl</span>
+          </div>
+        </article>
+
+        <article class="glass-card span-2">
+          <div class="card-icon">⚡</div>
+          <h3 data-i18n="m5_title">Network Doctor &amp; Proxy/VPN Iron Lock</h3>
+          <p data-i18n="m5_desc">3-second 4-stage diagnostics, dead proxy toggle cleanup without touching proxy files, LAN bypass repair, SSRF-safe domain latency probe, and static + live .appex/port protection across 28+ proxy &amp; VPN clients.</p>
+          <div class="tag-row">
+            <span class="mini-tag">28+ Proxy &amp; VPN Locks</span>
+            <span class="mini-tag" data-i18n="m5_t2">SSRF-Safe Probe</span>
+          </div>
+        </article>
+
+        <article class="glass-card">
+          <div class="card-icon">⌘</div>
+          <h3 data-i18n="m6_title">Full Keyboard &amp; Portable Config</h3>
+          <p data-i18n="m6_desc">⌘K command palette, Shift+Click range selection, ↑/↓ + Space Quick Look, portable config import/export, and redacted diagnostic reports.</p>
+          <div class="tag-row">
+            <span class="mini-tag">⌘K · Space · ⌘⌫</span>
+            <span class="mini-tag" data-i18n="m6_t2">EN / 中文</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- First Launch & FDA -->
+    <section id="setup">
+      <div class="section-head">
+        <h2 data-i18n="setup_title">First-Launch Notes</h2>
+        <p data-i18n="setup_sub">Open-source builds are ad-hoc signed without paid Apple notarization.</p>
+      </div>
+      <div class="setup-grid">
+        <article class="glass-card">
+          <h3 data-i18n="gk_title">macOS Gatekeeper</h3>
+          <p data-i18n="gk_desc">If macOS warns that the app cannot be verified on first open, clear the quarantine attribute or click Open Anyway in System Settings → Privacy &amp; Security:</p>
+          <div class="cmd-box">
+            <code id="gk-cmd">xattr -dr com.apple.quarantine /Applications/Klear.app</code>
+            <button class="copy-btn" type="button" data-copy-target="gk-cmd" data-i18n="copy_btn">Copy</button>
+          </div>
+        </article>
+        <article class="glass-card">
+          <h3 data-i18n="fda_title">Full Disk Access (Recommended)</h3>
+          <p data-i18n="fda_desc">Grant Klear.app Full Disk Access in System Settings → Privacy &amp; Security → Full Disk Access, then relaunch so Klear can accurately measure Trash footprint, restore trashed items, and inspect sandboxed app containers.</p>
+        </article>
+      </div>
+    </section>
+
+    <footer>
+      <div class="footer-inner">
+        <div>
+          <strong>Klear</strong> · <span data-i18n="footer_tagline">GPLv3 Free &amp; Open-Source macOS Cleaner</span>
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/dluci8441-a11y/Klear" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/dluci8441-a11y/Klear/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/dluci8441-a11y/Klear/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a>
+          <a href="https://github.com/dluci8441-a11y/Klear/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+          <a href="https://github.com/dluci8441-a11y/Klear/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GPLv3 License</a>
+        </div>
+      </div>
+    </footer>
+  </main>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot Zoom">
+    <img id="lightbox-img" src="screenshots/overview-dark.png" alt="Klear Enlarged Screenshot" />
+  </div>
+
+  <script>
+    (() => {
+      const DICT = {
+        en: {
+          nav_safety: "Safety",
+          nav_preview: "Preview",
+          nav_modules: "Modules",
+          nav_setup: "First Launch",
+          badge_license: "GPLv3 Open Source",
+          badge_platform: "macOS 12+ · Apple Silicon & Intel",
+          hero_title: "Clean your Mac clearly.",
+          hero_sub: "Zero permanent deletes, zero sudo, zero background daemons, zero telemetry. Built with Trash-only receipts, 8-app chat database locks, per-model local AI cleanup, and a 4-thread Space Lens.",
+          dl_arm64: "Download for Apple Silicon",
+          dl_x86: "Download for Intel Mac",
+          dl_all: "All Releases ↗",
+          rec_mac: "Recommended",
+          arch_detecting: "Detecting your Mac architecture…",
+          arch_arm64: "Apple Silicon detected — highlighted the arm64 DMG installer above.",
+          arch_x86: "Intel or non-Apple GPU detected — choose arm64 (M1–M4) or x86_64 (Intel) DMG.",
+          copy_btn: "Copy",
+          copied_btn: "Copied ✓",
+          safety_title: "Four Non-Negotiable Safety Lines",
+          safety_sub: "Every cleanup path is enforced by backend guardrails so a fast click never costs your chat history or configs.",
+          s1_title: "Zero Permanent Deletes",
+          s1_desc: "All removals pass through a single Trash choke point (send2trash) with a local receipt for 1-click restore.",
+          s2_title: "Zero sudo Privileges",
+          s2_desc: "Runs strictly as your standard user. System roots, SSH keys, and LaunchAgents are hard-protected.",
+          s3_title: "Zero Background Daemons",
+          s3_desc: "No helper services, no menu-bar watchers, no silent timers consuming battery after closing Klear.",
+          s4_title: "Zero Telemetry",
+          s4_desc: "100% local execution bound to 127.0.0.1 with ephemeral token auth. Update checks run only when clicked.",
+          preview_title: "Clean Native Feel, Dual Themes",
+          preview_sub: "Deep Midnight Glass & Mist Light appearances powered by a native WKWebView shell with full keyboard flow.",
+          tab_overview: "Smart Scan (Dark)",
+          tab_space: "Space Lens",
+          tab_cleanup: "Mist Light Theme",
+          cap_overview: "Real reclaimable footprint, transparent health breakdown, and hardware vitals at a glance.",
+          cap_space: "Dual-ring sunburst, clickable file type bar, instant folder history cache, and Smart Similar Photos.",
+          cap_cleanup: "Mist Light appearance with Junk Cleanup, 8-app Chat Cleaner, and Per-Model Local AI Cleaner.",
+          modules_title: "Five Focused Modules in v1.5.0",
+          modules_sub: "Built for developers, creators, and everyday Mac users who want clarity without bloat.",
+          m1_title: "Smart Scan",
+          m1_desc: "Unified 4-stage check of caches, Trash footprint, network & proxy health, and hardware status with a 2×2 review wall.",
+          m1_t1: "1-Click Review",
+          m1_t2: "Transparent Score",
+          m2_title: "Junk, 8-App Chat, Local AI Models & Dev Artifacts",
+          m2_desc: "Safely clears app/HTTP/Apple Mail Downloads caches, logs, and dev caches. Includes 8-app Chat Cleaner (locking SQLite/MMKV/LevelDB), per-model AI Models Cleaner (HuggingFace/MLX, LM Studio, ModelScope, Ollama rm), and manifest-verified project build artifacts.",
+          m3_title: "Space Lens, File Breakdown, Snapshots & Similar Photos",
+          m3_desc: "4-thread concurrent sunburst with instant LRU back/forward folder cache, Apple Storage-style clickable file type bar, 14-day trend sparkline, APFS local snapshot commands, Large Files, Exact Duplicates, and Similar Photos batch keep strategies.",
+          m3_t1: "Zero-Wait History Cache",
+          m3_t2: "Keep Best / Newest",
+          m4_title: "Applications & Startup Items",
+          m4_desc: "Full .app uninstaller with Apple Silicon/Intel/Universal badges, exact bundle-ID container matching, >14d leftover scan, and reversible LaunchAgent toggles.",
+          m4_t1: "Universal Badges",
+          m4_t2: "Reversible launchctl",
+          m5_title: "Network Doctor & Proxy/VPN Iron Lock",
+          m5_desc: "3-second 4-stage diagnostics, dead proxy toggle cleanup without touching proxy files, LAN bypass repair, SSRF-safe domain latency probe, and static + live .appex/port protection across 28+ proxy & VPN clients.",
+          m5_t2: "SSRF-Safe Probe",
+          m6_title: "Full Keyboard & Portable Config",
+          m6_desc: "⌘K command palette, Shift+Click range selection, ↑/↓ + Space Quick Look, portable config import/export, and redacted diagnostic reports.",
+          m6_t2: "EN / 中文",
+          setup_title: "First-Launch Notes",
+          setup_sub: "Open-source builds are ad-hoc signed without paid Apple notarization.",
+          gk_title: "macOS Gatekeeper",
+          gk_desc: "If macOS warns that the app cannot be verified on first open, clear the quarantine attribute or click Open Anyway in System Settings → Privacy & Security:",
+          fda_title: "Full Disk Access (Recommended)",
+          fda_desc: "Grant Klear.app Full Disk Access in System Settings → Privacy & Security → Full Disk Access, then relaunch so Klear can accurately measure Trash footprint, restore trashed items, and inspect sandboxed app containers.",
+          footer_tagline: "GPLv3 Free & Open-Source macOS Cleaner"
+        },
+        zh: {
+          nav_safety: "安全底线",
+          nav_preview: "实机预览",
+          nav_modules: "五大模块",
+          nav_setup: "首次使用",
+          badge_license: "GPLv3 免费开源",
+          badge_platform: "macOS 12+ · Apple Silicon & Intel",
+          hero_title: "看得清、删得稳、随时可反悔。",
+          hero_sub: "零永久删除、零 sudo 提权、零后台常驻、零遥测上报。所有清理只进废纸篓并留回执一键还原，内置 8 款聊天数据库死锁、按单模型清理本地 AI 与 4 线程空间透视。",
+          dl_arm64: "下载 Apple Silicon 版",
+          dl_x86: "下载 Intel Mac 版",
+          dl_all: "全部发行版 ↗",
+          rec_mac: "推荐当前 Mac",
+          arch_detecting: "正在识别当前 Mac 芯片架构…",
+          arch_arm64: "已识别为 Apple Silicon (M 系列芯片) — 已高亮推荐 arm64 DMG 安装包。",
+          arch_x86: "未检测到 Apple Silicon GPU — 请按机型选择 arm64（M 芯片）或 x86_64（Intel）安装包。",
+          copy_btn: "复制",
+          copied_btn: "已复制 ✓",
+          safety_title: "四条不可逾越的安全底线",
+          safety_sub: "每一步清理都在后端守卫层强校验，让你敢点、敢清、绝不误删聊天记录与配置。",
+          s1_title: "零永久删除",
+          s1_desc: "全部清理统一经由系统废纸篓（send2trash）并生成本地回执，误删随时一键原路还原。",
+          s2_title: "零 sudo 提权",
+          s2_desc: "纯普通用户权限运行，系统核心目录、SSH 密钥、聊天数据库与代理配置硬锁定。",
+          s3_title: "零后台常驻",
+          s3_desc: "不装 Helper 守护进程、不驻留菜单栏图标、关闭窗口即彻底退出，零额外耗电。",
+          s4_title: "零遥测上报",
+          s4_desc: "100% 本地闭环绑定 127.0.0.1 与随机 Token 鉴权，仅在你主动点击时检查更新。",
+          preview_title: "深浅双外观 · 原生毛玻璃质感",
+          preview_sub: "原生 WKWebView 桌面容器打造「流光深境」与「微雾浅白」双主题，支持全键盘流操作。",
+          tab_overview: "智能体检（深色）",
+          tab_space: "空间透视",
+          tab_cleanup: "微雾浅白外观",
+          cap_overview: "一屏掌控可释放缓存、真实磁盘余量、硬件健康与透明计分明细。",
+          cap_space: "双环旭日图、可点击文件类型占比条、毫秒级目录缓存与智能相似照片清理。",
+          cap_cleanup: "微雾浅白外观，集合垃圾清理、8 款聊天工具专清与本地 AI 模型单粒度清理。",
+          modules_title: "v1.5.0 五大核心模块",
+          modules_sub: "兼顾普通 Mac 用户与重度开发者，体积轻巧但能力扎实。",
+          m1_title: "智能体检",
+          m1_desc: "4 阶段一键扫描缓存垃圾、废纸篓占用、网络代理状态与硬件健康，展示 2×2 可解释结果墙。",
+          m1_t1: "一键总览",
+          m1_t2: "透明计分",
+          m2_title: "垃圾清理 · 8 款聊天专清 · 本地 AI 模型 · 项目构建",
+          m2_desc: "清理应用/HTTP/苹果邮件附件副本与开发缓存；内置 8 款聊天软件专清（死锁 SQLite/MMKV/LevelDB）、本地 AI 模型按单模型清理（HuggingFace/MLX、LM Studio、ModelScope、Ollama 命令复制）与按工程清单校验的构建产物专清。",
+          m3_title: "空间透视 · 文件类型条 · 本地快照 · 相似图片",
+          m3_desc: "4 线程并发旭日图配合 16 槽位 LRU 缓存实现前进/后退毫秒秒开，顶部配备可点击文件类型占比条、14 天磁盘趋势图、APFS 快照命令解读、大文件、精确重复文件与相似照片智能选留。",
+          m3_t1: "后退前进秒开",
+          m3_t2: "保留最佳/最新",
+          m4_title: "应用程序与开机启动项",
+          m4_desc: "完整 .app 卸载器（显示 Apple Silicon / Intel / 通用架构标签），精准定位残余容器，支持无损停用/恢复用户 LaunchAgent。",
+          m4_t1: "架构清晰标注",
+          m4_t2: "可逆启停自启",
+          m5_title: "网络诊断与代理/VPN 铁律保护",
+          m5_desc: "3 秒四阶段定位断网根因、不改代理配置文件清空残留死开关、局域网绕过修复、防 SSRF 单域名测速，动态锁定 28+ 代理与 VPN 客户端。",
+          m5_t2: "防 SSRF 测速",
+          m6_title: "全键盘流与便携配置",
+          m6_desc: "⌘K 全局命令面板、Shift+Click 范围连选、↑/↓ + 空格 Quick Look 快速预览、配置导入导出与脱敏诊断报告。",
+          m6_t2: "中英双语切换",
+          setup_title: "首次打开说明",
+          setup_sub: "免费开源版本采用社区 ad-hoc 签名，未购买 Apple 付费公证。",
+          gk_title: "Gatekeeper 首次放行",
+          gk_desc: "若首次双击提示“无法验证开发者”，可执行下方命令解除隔离属性，或在「系统设置 → 隐私与安全性」中点击「仍要打开」：",
+          fda_title: "完全磁盘访问权限（推荐开启）",
+          fda_desc: "在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」勾选 Klear.app 并重启，即可准确读取废纸篓大小、还原已清理文件并扫描沙盒聊天容器。",
+          footer_tagline: "GPLv3 免费开源 macOS 清理工具"
+        }
+      };
+
+      const state = {
+        lang: localStorage.getItem("klear_site_lang") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en"),
+        theme: localStorage.getItem("klear_site_theme") || "dark",
+        version: "v1.5.0",
+        arch: "unknown",
+        captionKey: "cap_overview"
+      };
+
+      function applyTheme(theme) {
+        state.theme = theme === "light" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", state.theme);
+        localStorage.setItem("klear_site_theme", state.theme);
+        document.getElementById("btn-theme").textContent = state.theme === "dark" ? "☀️" : "🌙";
+      }
+
+      function applyLang(lang) {
+        state.lang = lang === "zh" ? "zh" : "en";
+        document.documentElement.lang = state.lang === "zh" ? "zh-CN" : "en";
+        localStorage.setItem("klear_site_lang", state.lang);
+        const t = DICT[state.lang];
+        document.querySelectorAll("[data-i18n]").forEach((el) => {
+          const key = el.getAttribute("data-i18n");
+          if (t[key]) el.textContent = t[key];
+        });
+        document.getElementById("btn-lang").textContent = state.lang === "zh" ? "English" : "中文";
+        updateArchUI();
+        document.getElementById("showcase-caption").textContent = t[state.captionKey] || "";
+      }
+
+      function detectMacArch() {
+        try {
+          const canvas = document.createElement("canvas");
+          const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+          if (gl) {
+            const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+            if (dbg) {
+              const renderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "");
+              if (/Apple\s*(M\d|GPU)/i.test(renderer)) return "arm64";
+            }
+          }
+        } catch (_e) {}
+        return "unknown";
+      }
+
+      function updateArchUI() {
+        const t = DICT[state.lang];
+        const armBtn = document.getElementById("btn-dl-arm64");
+        const x86Btn = document.getElementById("btn-dl-x86");
+        const armTag = document.getElementById("tag-arm64");
+        const x86Tag = document.getElementById("tag-x86");
+        const hint = document.getElementById("arch-hint");
+
+        if (state.arch === "arm64") {
+          armBtn.classList.add("recommended");
+          x86Btn.classList.remove("recommended");
+          armTag.style.display = "inline-flex";
+          x86Tag.style.display = "none";
+          hint.textContent = t.arch_arm64;
+        } else {
+          armBtn.classList.add("recommended");
+          x86Btn.classList.remove("recommended");
+          armTag.style.display = "none";
+          x86Tag.style.display = "none";
+          hint.textContent = t.arch_x86;
+        }
+      }
+
+      function updateVersionLinks(tag) {
+        const cleanTag = tag.startsWith("v") ? tag : `v${tag}`;
+        state.version = cleanTag;
+        document.getElementById("badge-version").textContent = cleanTag;
+        document.getElementById("btn-dl-arm64").href = `https://github.com/dluci8441-a11y/Klear/releases/download/${cleanTag}/Klear-${cleanTag}-arm64.dmg`;
+        document.getElementById("btn-dl-x86").href = `https://github.com/dluci8441-a11y/Klear/releases/download/${cleanTag}/Klear-${cleanTag}-x86_64.dmg`;
+      }
+
+      // Bind copy buttons
+      document.querySelectorAll("[data-copy-target]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const target = document.getElementById(btn.getAttribute("data-copy-target"));
+          if (!target) return;
+          try {
+            await navigator.clipboard.writeText(target.textContent.trim());
+            const t = DICT[state.lang];
+            btn.classList.add("copied");
+            btn.textContent = t.copied_btn;
+            setTimeout(() => {
+              btn.classList.remove("copied");
+              btn.textContent = DICT[state.lang].copy_btn;
+            }, 1600);
+          } catch (_e) {}
+        });
+      });
+
+      // Bind screenshot tabs & lightbox
+      const showcaseImg = document.getElementById("showcase-img");
+      const lightbox = document.getElementById("lightbox");
+      const lightboxImg = document.getElementById("lightbox-img");
+
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          const src = btn.getAttribute("data-shot");
+          state.captionKey = btn.getAttribute("data-caption-key") || "cap_overview";
+          showcaseImg.src = src;
+          lightboxImg.src = src;
+          document.getElementById("showcase-caption").textContent = DICT[state.lang][state.captionKey] || "";
+        });
+      });
+
+      document.getElementById("showcase-stage").addEventListener("click", () => {
+        lightboxImg.src = showcaseImg.src;
+        lightbox.classList.add("open");
+      });
+      lightbox.addEventListener("click", () => lightbox.classList.remove("open"));
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") lightbox.classList.remove("open");
+      });
+
+      document.getElementById("btn-theme").addEventListener("click", () => {
+        applyTheme(state.theme === "dark" ? "light" : "dark");
+      });
+      document.getElementById("btn-lang").addEventListener("click", () => {
+        applyLang(state.lang === "zh" ? "en" : "zh");
+      });
+
+      state.arch = detectMacArch();
+      applyTheme(state.theme);
+      applyLang(state.lang);
+
+      // Non-blocking live version check with silent fallback to v1.5.0
+      fetch("https://api.github.com/repos/dluci8441-a11y/Klear/releases/latest")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && typeof data.tag_name === "string" && /^v\d+\.\d+\.\d+/.test(data.tag_name)) {
+            updateVersionLinks(data.tag_name);
+          }
+        })
+        .catch(() => {});
+    })();
+  </script>
+</body>
+</html>

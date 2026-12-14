@@ -6,7 +6,7 @@
 
 **看得清、删得稳、随时可反悔的 macOS 极简安全清理工具。**
 
-[English](README.md) | 简体中文
+[English](README.md) | 简体中文 | [官网](https://dluci8441-a11y.github.io/Klear/)
 
 [![License: GPLv3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform: macOS 12+](https://img.shields.io/badge/macOS-12.0%2B-informational.svg)](https://github.com/features)
