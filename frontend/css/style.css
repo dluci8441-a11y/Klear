@@ -5394,6 +5394,40 @@ html[data-theme="light"] .sidebar-cmdk-kbd {
   padding: 10px 14px;
 }
 
+[data-ql-path]:focus-visible,
+.space-row:focus-visible,
+.app-item-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  background: var(--glass-row-hover);
+}
+
+.pref-backup-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cmd-box-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cmd-box-row .cmd-box {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.snapshot-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .orb-cta-btn::before,
   .emblem-3d-wrap,

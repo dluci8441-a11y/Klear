@@ -216,6 +216,38 @@ class StorageManager:
             self._excl_cache_mtime_ns = None
             return True
 
+    def replace_exclusions(self, records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Atomically replace all saved exclusion entries and clear the lookup cache."""
+        clean_items: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for entry in records:
+            if not isinstance(entry, dict):
+                continue
+            raw_p = str(entry.get("path") or "").strip()
+            if not raw_p:
+                continue
+            expanded = self._expand_user_path(raw_p)
+            real_path = os.path.realpath(expanded)
+            nk = self._norm_key(real_path)
+            if nk in seen:
+                continue
+            seen.add(nk)
+            clean_items.append(
+                {
+                    "id": str(entry.get("id") or uuid.uuid4().hex[:12])[:16],
+                    "path": str(expanded),
+                    "real_path": real_path,
+                    "note": str(entry.get("note") or "")[:200],
+                    "added_at": str(entry.get("added_at") or "")
+                    or datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+                }
+            )
+        with self._lock:
+            self._write_json_atomic(self.exclusions_file, clean_items)
+            self._excl_cache_norm_paths = None
+            self._excl_cache_mtime_ns = None
+        return clean_items
+
     def get_history(self, limit: int = 100) -> list[dict[str, Any]]:
         with self._lock:
             items = self._read_json_list(self.history_file)

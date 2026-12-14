@@ -187,6 +187,34 @@ window.KlearAPI = {
     return null;
   },
 
+  async saveExportFile(filename, content, mimeType = "text/plain;charset=utf-8") {
+    if (
+      window.pywebview &&
+      window.pywebview.api &&
+      typeof window.pywebview.api.save_export_file === "function"
+    ) {
+      try {
+        return await window.pywebview.api.save_export_file(String(filename || "klear-export.txt"), String(content || ""));
+      } catch (err) {
+        return { ok: false, cancelled: false, error: (err && err.message) || "Save failed" };
+      }
+    }
+    try {
+      const blob = new Blob([String(content || "")], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename || "klear-export.txt";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return { ok: true, cancelled: false, path: filename || "" };
+    } catch (err) {
+      return { ok: false, cancelled: false, error: (err && err.message) || "Download failed" };
+    }
+  },
+
   thumbnailUrl(path) {
     return `/api/preview/thumbnail?path=${encodeURIComponent(path)}`;
   },
@@ -324,6 +352,18 @@ window.KlearAPI = {
       method: "PUT",
       body: JSON.stringify(prefs),
     });
+  },
+  exportConfig() {
+    return this.request("/api/config/export");
+  },
+  importConfig(payload) {
+    return this.request("/api/config/import", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+  exportDiagnosticReport(format = "markdown") {
+    return this.request(`/api/report/export?format=${encodeURIComponent(format || "markdown")}`);
   },
   quitApp(bundleId = null, appName = null) {
     return this.request("/api/actions/quit-app", {

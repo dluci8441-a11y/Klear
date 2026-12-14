@@ -170,6 +170,49 @@ class DesktopBridge:
             return str(result[0]) if result else None
         return str(result)
 
+    def save_export_file(self, filename: str, content: str) -> dict[str, Any]:
+        """Save an exported JSON/Markdown file via native macOS NSSavePanel."""
+        if self._window is None:
+            return {"ok": False, "cancelled": False, "error": "Desktop window unavailable"}
+        try:
+            import webview
+        except ImportError:
+            return {"ok": False, "cancelled": False, "error": "pywebview unavailable"}
+
+        clean_name = os.path.basename(str(filename or "klear-export.txt")).strip() or "klear-export.txt"
+        text = str(content or "")
+        if len(text.encode("utf-8")) > 5 * 1024 * 1024:
+            return {"ok": False, "cancelled": False, "error": "Export payload too large"}
+
+        save_dialog = getattr(getattr(webview, "FileDialog", None), "SAVE", None)
+        if save_dialog is None:
+            save_dialog = getattr(webview, "SAVE_DIALOG", 30)
+
+        start_dir = str(Path.home() / "Downloads")
+        if not os.path.isdir(start_dir):
+            start_dir = str(Path.home())
+
+        try:
+            result = self._window.create_file_dialog(
+                save_dialog,
+                directory=start_dir,
+                save_filename=clean_name,
+            )
+        except Exception as exc:
+            return {"ok": False, "cancelled": False, "error": str(exc)}
+
+        if not result:
+            return {"ok": False, "cancelled": True, "path": ""}
+        chosen = str(result[0] if isinstance(result, (list, tuple)) else result).strip()
+        if not chosen:
+            return {"ok": False, "cancelled": True, "path": ""}
+        try:
+            with open(chosen, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            return {"ok": True, "cancelled": False, "path": chosen}
+        except OSError as exc:
+            return {"ok": False, "cancelled": False, "error": str(exc)}
+
     def open_fda_settings(self) -> bool:
         """Open macOS System Settings -> Privacy & Security -> Full Disk Access."""
         url = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
@@ -216,6 +259,21 @@ class DesktopBridge:
                         win.setAppearance_(appearance)
                     if hasattr(win, "setBackgroundColor_"):
                         win.setBackgroundColor_(bg_color)
+                    try:
+                        content_view = win.contentView()
+                        theme_frame = content_view.superview() if content_view is not None else None
+                        if theme_frame is not None:
+                            subviews = list(theme_frame.subviews())
+                            for idx, sub in enumerate(subviews):
+                                if sub is content_view:
+                                    continue
+                                cls_name = type(sub).__name__
+                                if ("Titlebar" in cls_name or idx == len(subviews) - 1) and hasattr(sub, "setBackgroundColor_"):
+                                    sub.setBackgroundColor_(AppKit.NSColor.clearColor())
+                        if hasattr(win, "displayIfNeeded"):
+                            win.displayIfNeeded()
+                    except Exception:
+                        pass
             except Exception:
                 pass
 
@@ -1009,7 +1067,49 @@ def _maybe_run_ui_probe(window: Any) -> None:
             assert s5["hasSpaceTargetOrCrumb"] and s5["hasSpaceStrip"], s5
             assert not s5["hasTopbarChatBtn"] and not s5["hasCleanupBody"] and not s5["hasNetDiag"], s5
 
-            # 6. Dual-theme (dark + light) real PNG emblem + sidebar brand icon verification
+            # 6. Dev Artifacts modal + Preferences Backup/Report controls + live EN switch
+            _eval("void window.__klearSwitchView('cleanup')")
+            time.sleep(0.15)
+            dev_btn_ok = bool(_eval("Boolean(document.getElementById('btn-topbar-dev-cleaner'))"))
+            assert dev_btn_ok, "Missing #btn-topbar-dev-cleaner on cleanup view"
+            _eval("void document.getElementById('btn-topbar-dev-cleaner').click()")
+            dev_deadline = time.monotonic() + 4.0
+            dev_modal_ok = False
+            while time.monotonic() < dev_deadline:
+                dev_modal_ok = bool(_eval("Boolean(document.getElementById('modal-backdrop') && !document.getElementById('modal-backdrop').classList.contains('hidden') && document.querySelector('#modal-body .dev-modal-toolbar'))"))
+                if dev_modal_ok:
+                    break
+                time.sleep(0.12)
+            assert dev_modal_ok, "Dev Artifacts modal did not open"
+            _eval("void document.getElementById('modal-close').click()")
+            time.sleep(0.28)
+
+            _eval("void (window.__klearOpenPreferences && window.__klearOpenPreferences())")
+            pref_deadline = time.monotonic() + 3.0
+            pref_controls_ok = False
+            while time.monotonic() < pref_deadline:
+                pref_controls_ok = bool(_eval("Boolean(document.getElementById('btn-export-config') && document.getElementById('btn-import-config') && document.getElementById('btn-export-report'))"))
+                if pref_controls_ok:
+                    break
+                time.sleep(0.1)
+            assert pref_controls_ok, "Preferences backup/report buttons missing"
+            _eval("void document.getElementById('modal-close').click()")
+            time.sleep(0.28)
+
+            _eval("void window.__klearSwitchView('overview')")
+            _eval("window.__klearApplyPrefs && window.__klearApplyPrefs({ ...window.__klearGetState().prefs, language: 'en' })")
+            en_deadline = time.monotonic() + 4.0
+            en_title = ""
+            while time.monotonic() < en_deadline:
+                en_title = str(_eval("(document.getElementById('view-title') || {}).textContent || ''") or "")
+                if en_title == "Smart Scan":
+                    break
+                time.sleep(0.12)
+            assert en_title == "Smart Scan", f"Expected English overview title 'Smart Scan', got {en_title!r}"
+            _eval("window.__klearApplyPrefs && window.__klearApplyPrefs({ ...window.__klearGetState().prefs, language: 'system' })")
+            time.sleep(0.2)
+
+            # 7. Dual-theme (dark + light) real PNG emblem + sidebar brand icon verification
             view_emblems = [
                 ("overview", "overview"),
                 ("cleanup", "cleanup"),

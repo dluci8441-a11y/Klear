@@ -46,6 +46,7 @@ DEV_AI_MEDIUM_RISK_RELS: frozenset[str] = frozenset(
         ".cache/huggingface",
         ".cargo/registry/src",
         "go/pkg/mod/cache",
+        ".nuget/packages",
     }
 )
 
@@ -224,6 +225,51 @@ DEV_AI_DESCRIPTIONS: dict[str, tuple[str, str, str]] = {
         "Go 模块下载缓存 (~/go/pkg/mod/cache · 中风险)",
         "存放 go mod download 缓存的依赖 zip 归档（不触碰已安装二进制 ~/go/bin）。",
         "默认不勾选；清理后重新拉取新模块需联网下载。",
+    ),
+    ".bun/install/cache": (
+        "Bun 全局依赖缓存 (~/.bun/install/cache)",
+        "存放 Bun 安装 JavaScript / TypeScript 依赖时缓存的包归档（不触碰 ~/.bun/bin）。",
+        "已安装项目的 node_modules 完全不受影响，后续 bun install 按需重新缓存。",
+    ),
+    "Library/Caches/deno": (
+        "Deno 运行时依赖缓存 (Library/Caches/deno)",
+        "存放 Deno 编译与远程模块缓存副本（不触碰 ~/.deno/bin）。",
+        "不影响工程源码，后续运行 deno run 时按需重新缓存。",
+    ),
+    ".cache/deno": (
+        "Deno 模块缓存 (~/.cache/deno)",
+        "存放 Deno 下载缓存的远端模块与编译产物。",
+        "不影响工程源码，下次执行时自动按需重建。",
+    ),
+    "Library/Caches/mise": (
+        "mise 运行时下载缓存 (Library/Caches/mise)",
+        "存放 mise / rtx 下载语言工具链时的临时安装包缓存（不触碰已安装版本）。",
+        "已安装的 Node / Python / Go 版本完全不受影响。",
+    ),
+    ".cache/mise": (
+        "mise 工具链缓存 (~/.cache/mise)",
+        "存放 mise 下载的压缩归档与远端索引缓存。",
+        "已切换好的工具链与环境完全不受影响。",
+    ),
+    "Library/Caches/composer": (
+        "PHP Composer 依赖缓存 (Library/Caches/composer)",
+        "存放 Composer 安装 PHP 扩展包下载的 zip 归档缓存。",
+        "不影响已有项目 vendor 目录，下次安装按需下载。",
+    ),
+    ".composer/cache": (
+        "PHP Composer 依赖缓存 (~/.composer/cache)",
+        "存放旧版或跨工具路径下的 Composer 下载包缓存。",
+        "不影响已安装依赖，后续按需重新缓存。",
+    ),
+    ".nuget/packages": (
+        ".NET NuGet 全局包缓存 (~/.nuget/packages · 中风险)",
+        "存放 .NET / C# 项目恢复的 NuGet 包全局缓存。",
+        "默认不勾选；清理后重新执行 dotnet restore 需联网下载。",
+    ),
+    "Library/Caches/Mozilla.sccache": (
+        "sccache 分布式编译缓存 (Library/Caches/Mozilla.sccache)",
+        "存放 Rust / C++ sccache 本地编译缓存对象（不影响工具二进制与源码）。",
+        "安全可清，后续编译时自动重新填充缓存。",
     ),
 }
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -11,14 +12,16 @@ import sys
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .models import (
+    ConfigImportRequest,
     DomainProbeRequest,
     DuplicateScanRequest,
     ExclusionRequest,
@@ -757,6 +760,225 @@ def create_app(
         if pruned_pins:
             saved["pinned_space_dirs_pruned"] = pruned_pins
         return saved
+
+    def _to_portable_path(raw_path: str) -> str:
+        text = str(raw_path or "").strip()
+        if not text:
+            return ""
+        home_real = os.path.realpath(guard.home_dir)
+        home_raw = str(guard.home_dir).rstrip("/")
+        for prefix in (home_real, home_raw):
+            if prefix and (text == prefix or text.startswith(prefix + "/")):
+                rel = text[len(prefix) :].lstrip("/")
+                return f"~/{rel}" if rel else "~"
+        return text
+
+    def _sanitize_report_text(text: str) -> str:
+        out = str(text or "")
+        home_real = os.path.realpath(guard.home_dir)
+        for prefix in sorted({home_real, str(guard.home_dir).rstrip("/")}, key=len, reverse=True):
+            if prefix:
+                out = out.replace(prefix, "~")
+        out = re.sub(r"/Users/[^/\s\"'`]+", "~", out)
+        return out
+
+    @app.get("/api/config/export")
+    def export_config() -> dict[str, Any]:
+        prefs = dict(storage.get_preferences())
+        pins = [_to_portable_path(p) for p in (prefs.get("pinned_space_dirs") or []) if p]
+        prefs["pinned_space_dirs"] = pins[:2]
+        exclusions_out: list[dict[str, str]] = []
+        for ex in storage.get_exclusions():
+            raw_p = str(ex.get("real_path") or ex.get("path") or "").strip()
+            if not raw_p:
+                continue
+            exclusions_out.append(
+                {
+                    "path": _to_portable_path(raw_p),
+                    "note": str(ex.get("note") or "")[:200],
+                    "added_at": str(ex.get("added_at") or ""),
+                }
+            )
+        return {
+            "format": "klear-config-v1",
+            "app_version": APP_VERSION,
+            "exported_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+            "preferences": prefs,
+            "exclusions": exclusions_out,
+        }
+
+    @app.post("/api/config/import")
+    def import_config(req: ConfigImportRequest) -> dict[str, Any]:
+        saved_prefs = storage.get_preferences()
+        if req.preferences is not None:
+            raw_pref = dict(req.preferences)
+            raw_pins_in = raw_pref.get("pinned_space_dirs") or []
+            if not isinstance(raw_pins_in, list):
+                raise HTTPException(status_code=400, detail="pinned_space_dirs 必须是列表")
+            expanded_pins: list[str] = []
+            for p_item in raw_pins_in[:2]:
+                p_str = str(p_item or "").strip()
+                if not p_str:
+                    continue
+                ok, msg_or_real = guard.validate_pinned_space_dir(p_str)
+                if ok and msg_or_real not in expanded_pins:
+                    expanded_pins.append(msg_or_real)
+            raw_pref["pinned_space_dirs"] = expanded_pins
+            try:
+                pref_model = PreferencesPayload.model_validate(raw_pref)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"偏好设置格式无效：{exc}") from exc
+            saved_prefs = storage.save_preferences(pref_model.model_dump())
+
+        imported_exclusions = 0
+        skipped_invalid = 0
+        if req.exclusions is not None:
+            blocked_sys_roots = ("/", "/System", "/Library", "/usr", "/bin", "/sbin", "/private", "/etc", "/var")
+            valid_records: list[dict[str, Any]] = []
+            home_real = os.path.realpath(guard.home_dir)
+            for item in req.exclusions[:500]:
+                if not isinstance(item, dict):
+                    skipped_invalid += 1
+                    continue
+                raw_p = str(item.get("path") or "").strip()
+                if not raw_p or "\x00" in raw_p or ".." in Path(raw_p).parts:
+                    skipped_invalid += 1
+                    continue
+                expanded_p = os.path.abspath(guard.expand_home_path(raw_p))
+                real_p = os.path.realpath(expanded_p)
+                in_home = guard._is_under(real_p, home_real) and real_p != home_real
+                in_apps = guard._is_under(real_p, "/Applications") and real_p != "/Applications"
+                if not in_home and (
+                    real_p in blocked_sys_roots
+                    or any(
+                        real_p == sr or real_p.startswith(sr + "/")
+                        for sr in blocked_sys_roots
+                        if sr != "/"
+                    )
+                ):
+                    skipped_invalid += 1
+                    continue
+                if not (in_home or in_apps):
+                    skipped_invalid += 1
+                    continue
+                valid_records.append(
+                    {
+                        "path": expanded_p,
+                        "note": str(item.get("note") or "")[:200],
+                        "added_at": str(item.get("added_at") or ""),
+                    }
+                )
+            if req.mode == "replace":
+                storage.replace_exclusions(valid_records)
+                imported_exclusions = len(valid_records)
+            else:
+                before_n = len(storage.get_exclusions())
+                for rec in valid_records:
+                    storage.add_exclusion(rec["path"], rec["note"])
+                after_n = len(storage.get_exclusions())
+                imported_exclusions = max(0, after_n - before_n)
+
+        return {
+            "ok": True,
+            "preferences": saved_prefs,
+            "imported_exclusions": imported_exclusions,
+            "skipped_invalid": skipped_invalid,
+            "total_exclusions": len(storage.get_exclusions()),
+        }
+
+    @app.get("/api/report/export")
+    def export_diagnostic_report(
+        format: Literal["markdown", "json"] = Query(default="markdown"),
+    ) -> dict[str, Any]:
+        ov = get_overview_snapshot(guard, network_doctor)
+        hw = get_hardware_details(force_refresh=False)
+        snaps = space_scanner.list_local_snapshots()
+        now_local = datetime.now(timezone.utc).astimezone()
+        date_stamp = now_local.strftime("%Y%m%d")
+        gen_iso = now_local.isoformat(timespec="seconds")
+
+        machine = ov.get("machine") or {}
+        disk = ov.get("disk") or {}
+        mem = ov.get("memory") or {}
+        trash = ov.get("trash") or {}
+        net_sum = ov.get("network_summary") or {}
+        fda = ov.get("fda") or {}
+
+        sanitized_payload = {
+            "report_type": "klear-sanitized-diagnostic-v1",
+            "app_version": APP_VERSION,
+            "generated_at": gen_iso,
+            "system": {
+                "macos_version": str(machine.get("macos_version") or ""),
+                "arch": str(machine.get("arch") or ""),
+                "model": _sanitize_report_text(str((hw.get("overview") or {}).get("model_name") or "")),
+                "chip": _sanitize_report_text(str((hw.get("overview") or {}).get("chip") or "")),
+                "full_disk_access": bool(fda.get("full_disk_access")),
+            },
+            "disk": {
+                "used_human": str(disk.get("used_human") or ""),
+                "free_human": str(disk.get("free_human") or ""),
+                "total_human": str(disk.get("total_human") or ""),
+                "used_percent": disk.get("used_percent"),
+                "purgeable_human": str(snaps.purgeable_human),
+                "local_snapshots_count": int(snaps.count),
+            },
+            "memory": {
+                "pressure_label": _sanitize_report_text(str(mem.get("pressure_label") or "")),
+                "used_percent": mem.get("used_percent"),
+            },
+            "trash": {
+                "size_human": "Requires FDA" if trash.get("needs_fda") else str(trash.get("size_human") or "0 B"),
+                "needs_fda": bool(trash.get("needs_fda")),
+            },
+            "network": {
+                "mode_summary": _sanitize_report_text(str(net_sum.get("mode_summary") or "")),
+                "system_proxy_enabled": bool(net_sum.get("system_proxy_enabled")),
+                "tun_active": bool(net_sum.get("tun_active")),
+                "protected_clients_count": len(net_sum.get("detected_clients_names") or []),
+            },
+            "hardware_summary": _sanitize_report_text(str(hw.get("copy_summary") or "")),
+        }
+
+        if format == "json":
+            return {
+                "format": "json",
+                "filename": f"klear-report-{date_stamp}.json",
+                "generated_at": gen_iso,
+                "content": json.dumps(sanitized_payload, ensure_ascii=False, indent=2),
+                "summary": sanitized_payload,
+            }
+
+        md_lines = [
+            f"# Klear Diagnostic Report (v{APP_VERSION})",
+            "",
+            f"- Generated: `{gen_iso}`",
+            f"- macOS: `{sanitized_payload['system']['macos_version']}` ({sanitized_payload['system']['arch']})",
+            f"- Chip / Model: {sanitized_payload['system']['chip'] or 'Apple Mac'} · {sanitized_payload['system']['model'] or 'Mac'}",
+            f"- Full Disk Access (FDA): `{'Granted' if sanitized_payload['system']['full_disk_access'] else 'Not Granted'}`",
+            "",
+            "## Storage & APFS Snapshots",
+            f"- Used: **{sanitized_payload['disk']['used_human']}** / {sanitized_payload['disk']['total_human']} ({sanitized_payload['disk']['used_percent']}%)",
+            f"- Available: **{sanitized_payload['disk']['free_human']}**",
+            f"- APFS Purgeable Estimate: `{sanitized_payload['disk']['purgeable_human']}`",
+            f"- Local Snapshots: `{sanitized_payload['disk']['local_snapshots_count']}`",
+            f"- Trash Footprint: `{sanitized_payload['trash']['size_human']}`",
+            "",
+            "## Memory & Network",
+            f"- Memory Pressure: `{sanitized_payload['memory']['pressure_label']}` ({sanitized_payload['memory']['used_percent']}%)",
+            f"- Network Mode: `{sanitized_payload['network']['mode_summary']}`",
+            f"- Protected Proxy/VPN Clients Detected: `{sanitized_payload['network']['protected_clients_count']}`",
+            "",
+            "## Privacy Notice",
+            "- Home paths, usernames, hostnames, personal folders, and chat details are omitted/redacted (`~`).",
+        ]
+        return {
+            "format": "markdown",
+            "filename": f"klear-report-{date_stamp}.md",
+            "generated_at": gen_iso,
+            "content": _sanitize_report_text("\n".join(md_lines) + "\n"),
+            "summary": sanitized_payload,
+        }
 
     @app.post("/api/actions/quit-app")
     def action_quit_app(req: QuitAppRequest) -> dict[str, Any]:

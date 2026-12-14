@@ -1,6 +1,6 @@
 /* Shared user actions, trash/restore modals, preferences, exclusions, and image lightbox. */
 import { api, icons, state, runtime, appHooks, normSearch, isModalOpen } from "./state.js";
-import { tr, getCurrentLang } from "./i18n.js";
+import { tr, getCurrentLang, localizeDynamicText } from "./i18n.js";
 import {
   escapeHtml,
   openModal,
@@ -10,7 +10,9 @@ import {
   formatFriendlyTime,
   formatPathBreadcrumb,
   bindDebouncedSearch,
+  applyPreferencesToDOM,
   saveAndApplyPreferences,
+  syncPreferencesModalControls,
   invalidateAfterDataMutation,
   markRestoredPaths,
   animateCountUp,
@@ -408,12 +410,12 @@ export async function openHistoryModal() {
       const visibleCards = matchedCards.slice(0, histLimit);
       const hasMoreHist = matchedCards.length > visibleCards.length;
       const moreHistHtml = hasMoreHist
-        ? `<div class="load-more-row" style="margin-top:4px;"><button class="btn btn-sm" id="btn-history-more">展开更多回执 (还有 ${matchedCards.length - visibleCards.length} 批)</button></div>`
+        ? `<div class="load-more-row" style="margin-top:4px;"><button class="btn btn-sm" id="btn-history-more">${tr(`展开更多回执 (还有 ${matchedCards.length - visibleCards.length} 批)`, `Show More Receipts (${matchedCards.length - visibleCards.length} remaining)`)}</button></div>`
         : "";
 
       listSlot.innerHTML = visibleCards.length
         ? `${visibleCards.join("")}${moreHistHtml}`
-        : `<div class="empty-state">当前筛选条件下暂无匹配的回执记录</div>`;
+        : `<div class="empty-state">${tr("当前筛选条件下暂无匹配的回执记录", "No cleanup receipts match the current filter")}</div>`;
 
       const moreHistBtn = document.getElementById("btn-history-more");
       if (moreHistBtn) {
@@ -579,10 +581,10 @@ export async function openTrashInspectorModal() {
       ? `
         <div class="banner banner-warn" style="margin-top:8px;">
           <div>
-            <strong>读取废纸篓需要「完全磁盘访问权限」</strong>
-            <div class="muted" style="margin-top:3px;">macOS 受系统隐私保护限制，未授权时无法直接列举 ~/.Trash 文件或记录一键还原路径。请前往系统设置授权并重启 Klear 后生效。</div>
+            <strong>${tr("读取废纸篓需要「完全磁盘访问权限」", "Full Disk Access Required to Inspect Trash")}</strong>
+            <div class="muted" style="margin-top:3px;">${tr("macOS 受系统隐私保护限制，未授权时无法直接列举 ~/.Trash 文件或记录一键还原路径。请前往系统设置授权并重启 Klear 后生效。", "macOS TCC restricts reading ~/.Trash without Full Disk Access. Grant access in System Settings and restart Klear.")}</div>
           </div>
-          <button class="btn btn-sm" id="btn-trash-open-fda">打开系统设置</button>
+          <button class="btn btn-sm" id="btn-trash-open-fda">${tr("打开系统设置", "Open System Settings")}</button>
         </div>
       `
       : items.length
@@ -591,22 +593,22 @@ export async function openTrashInspectorModal() {
             const barPct = Math.max(2, Math.min(100, Number(it.percent) || 0));
             const sourceBadge =
               it.source === "klear"
-                ? `<span class="badge badge-blue">Klear 清理</span>`
-                : `<span class="badge badge-muted">外部移入</span>`;
+                ? `<span class="badge badge-blue">${tr("Klear 清理", "Klear")}</span>`
+                : `<span class="badge badge-muted">${tr("外部移入", "External")}</span>`;
             const actionHtml =
               it.can_restore && it.receipt_id
                 ? `
-                  <button class="btn btn-sm" data-trash-restore="${idx}">${icons.undo} 一键还原</button>
-                  <button class="icon-action-btn" data-trash-reveal="${idx}" title="在访达中定位">${icons.folder} <span>定位</span></button>
+                  <button class="btn btn-sm" data-trash-restore="${idx}">${icons.undo} ${tr("一键还原", "Restore")}</button>
+                  <button class="icon-action-btn" data-trash-reveal="${idx}" title="${tr("在访达中定位", "Reveal in Finder")}">${icons.folder} <span>${tr("定位", "Reveal")}</span></button>
                 `
-                : `<button class="icon-action-btn" data-trash-reveal="${idx}" title="在访达中定位">${icons.folder} <span>在访达中定位</span></button>`;
+                : `<button class="icon-action-btn" data-trash-reveal="${idx}" title="${tr("在访达中定位", "Reveal in Finder")}">${icons.folder} <span>${tr("在访达中定位", "Reveal in Finder")}</span></button>`;
 
             return `
               <div class="history-item-row" style="padding:9px 2px;">
                 <div style="min-width:0; flex:1;">
                   <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
                     <strong style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:340px;" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</strong>
-                    ${it.is_dir ? `<span class="badge badge-muted">文件夹</span>` : ""}
+                    ${it.is_dir ? `<span class="badge badge-muted">${tr("文件夹", "Folder")}</span>` : ""}
                     ${sourceBadge}
                     <span class="tabular" style="font-weight:620;">${escapeHtml(it.size_human || "")}</span>
                     <span class="muted tabular">(${Number(it.percent || 0).toFixed(1)}%)</span>
@@ -615,8 +617,8 @@ export async function openTrashInspectorModal() {
                     <div class="trash-item-bar-fill" style="width:${barPct}%;"></div>
                   </div>
                   <div class="muted tabular" style="font-size:11.2px; margin-top:3px;">
-                    移入时间：${escapeHtml(formatFriendlyTime(it.trashed_at))}${
-                      it.original_path ? ` · 原位置：${escapeHtml(formatPathBreadcrumb(it.original_path))}` : ""
+                    ${tr("移入时间：", "Trashed: ")}${escapeHtml(formatFriendlyTime(it.trashed_at))}${
+                      it.original_path ? ` · ${tr("原位置：", "Original: ")}${escapeHtml(formatPathBreadcrumb(it.original_path))}` : ""
                     }
                   </div>
                 </div>
@@ -625,21 +627,21 @@ export async function openTrashInspectorModal() {
             `;
           })
           .join("")
-      : `<div class="empty-state">废纸篓当前为空，暂无占用项目。</div>`;
+      : `<div class="empty-state">${tr("废纸篓当前为空，暂无占用项目。", "Trash is currently empty.")}</div>`;
 
     bodyEl.innerHTML = `
       <div class="trash-modal-top">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
           <div>
-            <strong>废纸篓总占用：</strong><span class="tabular" style="font-weight:700;">${escapeHtml(needsFda ? "需授权" : (data && data.total_human) || "0 B")}</span>
+            <strong>${tr("废纸篓总占用：", "Total Trash Size: ")}</strong><span class="tabular" style="font-weight:700;">${escapeHtml(needsFda ? tr("需授权", "Needs FDA") : (data && data.total_human) || "0 B")}</span>
             ${
               needsFda
-                ? `<span class="muted">（授权并重启 Klear 后可查看明细与一键还原）</span>`
-                : `<span class="muted tabular">（共 ${Number((data && data.total_count) || 0)} 项，展示前 ${items.length} 大占用项）</span>`
+                ? `<span class="muted">${tr("（授权并重启 Klear 后可查看明细与一键还原）", "(Grant access and restart Klear to inspect items)")}</span>`
+                : `<span class="muted tabular">${tr(`（共 ${Number((data && data.total_count) || 0)} 项，展示前 ${items.length} 大占用项）`, `(${Number((data && data.total_count) || 0)} total, showing top ${items.length})`)}</span>`
             }
           </div>
         </div>
-        <div class="muted" style="margin-top:4px;">仅由 Klear 清理移入且保留回执的记录支持「一键还原」，外部移入项仅支持在访达中定位。本工具绝不提供永久清空按钮，如需释放空间请前往访达废纸篓确认清空。</div>
+        <div class="muted" style="margin-top:4px;">${tr("仅由 Klear 清理移入且保留回执的记录支持「一键还原」，外部移入项仅支持在访达中定位。本工具绝不提供永久清空按钮，如需释放空间请前往访达废纸篓确认清空。", "Only items moved by Klear with a saved receipt support 1-click restore. Klear never offers an auto-empty Trash button; empty Trash manually in Finder when ready.")}</div>
       </div>
       <div class="trash-modal-scroll">${rowsHtml}</div>
     `;
@@ -721,6 +723,40 @@ export async function openTrashInspectorModal() {
   }
 }
 
+export async function exportConfigBackup() {
+  try {
+    const data = await api.exportConfig();
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const fname = `klear-config-${stamp}.json`;
+    const res = await api.saveExportFile(fname, JSON.stringify(data, null, 2), "application/json;charset=utf-8");
+    if (res && res.cancelled) return;
+    if (res && res.ok) {
+      showToast(tr("已导出 Klear 偏好与排除规则配置", "Exported Klear config & exclusions"));
+    } else {
+      showToast((res && res.error) || tr("导出配置失败", "Failed to export config"));
+    }
+  } catch (err) {
+    showToast((err && err.message) || tr("导出配置失败", "Failed to export config"));
+  }
+}
+
+export async function exportDiagnosticReportFile(format = "markdown") {
+  try {
+    const data = await api.exportDiagnosticReport(format);
+    const fname = (data && data.filename) || `klear-report.${format === "json" ? "json" : "md"}`;
+    const mime = format === "json" ? "application/json;charset=utf-8" : "text/markdown;charset=utf-8";
+    const res = await api.saveExportFile(fname, (data && data.content) || "", mime);
+    if (res && res.cancelled) return;
+    if (res && res.ok) {
+      showToast(tr("已导出脱敏体检报告（不含用户名与个人目录）", "Exported privacy-sanitized diagnostic report"));
+    } else {
+      showToast((res && res.error) || tr("导出体检报告失败", "Failed to export report"));
+    }
+  } catch (err) {
+    showToast((err && err.message) || tr("导出体检报告失败", "Failed to export report"));
+  }
+}
+
 export function openPreferencesModal() {
   const accents = [
     { id: "blue", label: tr("经典蓝", "Blue"), color: "#0071e3" },
@@ -730,7 +766,7 @@ export function openPreferencesModal() {
     { id: "purple", label: tr("星云紫", "Purple"), color: "#7b4dff" },
   ];
   const p = state.prefs;
-  const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.3.0");
+  const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.4.0");
 
   const renderPinnedChipsHtml = (dirs) => {
     if (!dirs || !dirs.length) {
@@ -839,6 +875,21 @@ export function openPreferencesModal() {
     <div class="pref-group">
       <div class="pref-label">${tr("空间分析已钉选目录", "Pinned Space Lens Folders")}</div>
       <div id="pref-pinned-wrap">${renderPinnedChipsHtml(p.pinned_space_dirs)}</div>
+    </div>
+
+    <div class="pref-group">
+      <div class="pref-row">
+        <div>
+          <div class="pref-label">${tr("配置迁移与脱敏诊断报告", "Config Backup & Sanitized Report")}</div>
+          <div class="pref-hint">${tr("可换机迁移偏好与排除列表（自动转为 ~ 相对路径），或导出不含个人隐私的排查报告", "Portable preferences & exclusions (~ relative), plus privacy-redacted diagnostics")}</div>
+        </div>
+        <div class="pref-backup-actions">
+          <button type="button" class="btn btn-sm" id="btn-export-config">${icons.copy} ${tr("导出配置", "Export Config")}</button>
+          <button type="button" class="btn btn-sm" id="btn-import-config">${icons.folderOpen} ${tr("导入配置", "Import Config")}</button>
+          <input type="file" id="pref-import-file" accept=".json,application/json" style="display:none;" />
+          <button type="button" class="btn btn-sm" id="btn-export-report">${icons.shield} ${tr("导出报告 (.md)", "Sanitized Report")}</button>
+        </div>
+      </div>
     </div>
 
     <div class="pref-group">
@@ -1009,6 +1060,56 @@ export function openPreferencesModal() {
     });
   };
   bindUnpinHandlers();
+
+  const exportCfgBtn = document.getElementById("btn-export-config");
+  if (exportCfgBtn) exportCfgBtn.onclick = () => exportConfigBackup();
+  const exportRepBtn = document.getElementById("btn-export-report");
+  if (exportRepBtn) exportRepBtn.onclick = () => exportDiagnosticReportFile("markdown");
+  const importCfgBtn = document.getElementById("btn-import-config");
+  const importFileEl = document.getElementById("pref-import-file");
+  if (importCfgBtn && importFileEl) {
+    importCfgBtn.onclick = () => {
+      importFileEl.value = "";
+      importFileEl.click();
+    };
+    importFileEl.onchange = async () => {
+      const file = importFileEl.files && importFileEl.files[0];
+      if (!file) return;
+      try {
+        const raw = await file.text();
+        const parsed = JSON.parse(raw);
+        const payload = {
+          preferences: parsed && typeof parsed.preferences === "object" ? parsed.preferences : null,
+          exclusions: Array.isArray(parsed && parsed.exclusions) ? parsed.exclusions : null,
+          mode: "merge",
+        };
+        const res = await api.importConfig(payload);
+        if (res && res.preferences) {
+          const prevLang = getCurrentLang();
+          applyPreferencesToDOM(res.preferences);
+          syncPreferencesModalControls(res.preferences);
+          if (getCurrentLang() !== prevLang) {
+            openPreferencesModal();
+          } else {
+            const wrap = document.getElementById("pref-pinned-wrap");
+            if (wrap) {
+              wrap.innerHTML = renderPinnedChipsHtml(res.preferences.pinned_space_dirs);
+              bindUnpinHandlers();
+            }
+          }
+        }
+        invalidateAfterDataMutation({ invalidateCleanup: true, invalidateSpace: true, invalidateLeftovers: true });
+        showToast(
+          tr(
+            `已导入配置：新增 ${Number(res.imported_exclusions || 0)} 条排除规则`,
+            `Config imported: ${Number(res.imported_exclusions || 0)} exclusion(s) added`
+          )
+        );
+      } catch (err) {
+        showToast((err && err.message) || tr("导入配置失败，请检查 JSON 文件", "Failed to import config JSON"));
+      }
+    };
+  }
   syncAllSegIndicators(false);
 }
 

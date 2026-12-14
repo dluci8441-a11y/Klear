@@ -157,6 +157,24 @@ DEV_ARTIFACT_RULES: dict[str, dict[str, Any]] = {
         "label": "CocoaPods 依赖 (Pods)",
         "rebuild_hint": "pod install",
     },
+    ".dart_tool": {
+        "manifests": ("pubspec.yaml",),
+        "inner_marker": None,
+        "label": "Flutter / Dart 构建缓存 (.dart_tool)",
+        "rebuild_hint": "flutter pub get / dart pub get",
+    },
+    ".svelte-kit": {
+        "manifests": ("package.json",),
+        "inner_marker": None,
+        "label": "SvelteKit 构建缓存 (.svelte-kit)",
+        "rebuild_hint": "npm run dev / npx svelte-kit sync",
+    },
+    ".parcel-cache": {
+        "manifests": ("package.json",),
+        "inner_marker": None,
+        "label": "Parcel 打包缓存 (.parcel-cache)",
+        "rebuild_hint": "npx parcel build",
+    },
 }
 
 # Core input methods & security services protected in LaunchAgents
@@ -587,6 +605,15 @@ DEV_AI_CACHE_REL_PATHS: tuple[str, ...] = (
     ".cargo/registry/cache",
     ".cargo/registry/src",
     "go/pkg/mod/cache",
+    ".bun/install/cache",
+    "Library/Caches/deno",
+    ".cache/deno",
+    "Library/Caches/mise",
+    ".cache/mise",
+    "Library/Caches/composer",
+    ".composer/cache",
+    ".nuget/packages",
+    "Library/Caches/Mozilla.sccache",
 )
 
 # Explicit safe residual directories under HOME (updates / pure media caches; never drafts/models/chats)

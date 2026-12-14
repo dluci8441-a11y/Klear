@@ -428,23 +428,26 @@ function init() {
       }
       const hw = state.hardwareData;
       const ov = state.overview || (typeof api.getOverview === "function" ? await api.getOverview().catch(() => null) : null);
-      const lines = ["Klear 本机只读诊断摘要", `生成时间：${new Date().toLocaleString()}`];
+      const lines = [
+        tr("Klear 本机只读诊断摘要", "Klear Read-Only Diagnostic Summary"),
+        tr(`生成时间：${new Date().toLocaleString()}`, `Generated: ${new Date().toLocaleString()}`),
+      ];
       if (hw && hw.copy_summary) {
         lines.push(hw.copy_summary);
       } else if (ov && ov.machine) {
-        lines.push(`系统：macOS ${ov.machine.macos_version} · ${ov.machine.arch}`);
+        lines.push(tr(`系统：macOS ${ov.machine.macos_version} · ${ov.machine.arch}`, `macOS ${ov.machine.macos_version} · ${ov.machine.arch}`));
       }
       if (ov && ov.disk) {
-        lines.push(`磁盘：可用 ${ov.disk.free_human} / 总计 ${ov.disk.total_human}（已用 ${ov.disk.used_percent}%）`);
+        lines.push(tr(`磁盘：可用 ${ov.disk.free_human} / 总计 ${ov.disk.total_human}（已用 ${ov.disk.used_percent}%）`, `Disk: ${ov.disk.free_human} free / ${ov.disk.total_human} (${ov.disk.used_percent}% used)`));
       }
       if (ov && ov.network_summary) {
-        const clients = (ov.network_summary.detected_clients_names || []).join("、") || "无";
-        lines.push(`网络模式：${ov.network_summary.mode_summary} · 已保护代理：${clients}`);
+        const clients = (ov.network_summary.detected_clients_names || []).join(", ") || tr("无", "None");
+        lines.push(tr(`网络模式：${ov.network_summary.mode_summary} · 已保护代理：${clients}`, `Network: ${ov.network_summary.mode_summary} · Protected clients: ${clients}`));
       }
       const ok = await copyPlainText(lines.join("\n"));
-      showToast(ok ? "已复制本机只读诊断摘要到剪贴板" : "未能写入剪贴板");
+      showToast(ok ? tr("已复制本机只读诊断摘要到剪贴板", "Diagnostic summary copied to clipboard") : tr("未能写入剪贴板", "Failed to copy to clipboard"));
     } catch (_err) {
-      showToast("未能生成本机诊断摘要");
+      showToast(tr("未能生成本机诊断摘要", "Failed to generate diagnostic summary"));
     }
   };
   window.__klearGetState = () => ({

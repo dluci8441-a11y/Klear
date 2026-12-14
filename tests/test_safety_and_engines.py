@@ -5789,7 +5789,7 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
     version_file = ROOT_DIR / "VERSION"
     assert version_file.is_file()
     expected_version = version_file.read_text(encoding="utf-8").strip().lstrip("v")
-    assert expected_version == "1.3.0"
+    assert expected_version == "1.4.0"
 
     en_clean = re.sub(r"<!--.*?-->", "", en_src, flags=re.S)
     zh_clean = re.sub(r"<!--.*?-->", "", zh_src, flags=re.S)
@@ -6251,7 +6251,7 @@ def test_v102_safety_perf_and_ui_regressions(tmp_path: Path, monkeypatch) -> Non
     app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
     client = TestClient(app)
     r_ov = client.get("/api/overview", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
-    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.3.0"
+    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.4.0"
     r_hist = client.get("/api/history", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
     assert r_hist.status_code == 200
     for rec in r_hist.json()["items"]:
@@ -6734,6 +6734,152 @@ const { pathToFileURL } = require("url");
 """
     p = subprocess.run([node_bin, "-e", i18n_check], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=10)
     assert p.returncode == 0, f"i18n dynamic check failed: {p.stderr}"
+
+
+def test_v140_snapshots_dev_caches_config_io_report_and_keyboard_ux(sandbox):
+    """Verify v1.4.0 APFS snapshot breakdown, expanded dev caches, config I/O, sanitized report, and keyboard UX."""
+    from backend.safety_guard import DEV_AI_CACHE_REL_PATHS, DEV_ARTIFACT_RULES
+    from backend.scanner_cleanup import DEV_AI_DESCRIPTIONS
+    from backend.scanner_dev_artifacts import DevArtifactsScanner
+    from backend.scanner_space import SpaceScanner, parse_local_snapshots
+
+    home, data, apps_dir = sandbox["home"], sandbox["data"], sandbox["apps"]
+    guard = sandbox["guard"]
+
+    # 1. APFS Local Snapshots command extraction & purgeable breakdown
+    snaps = parse_local_snapshots(
+        "Snapshots for disk /:\ncom.apple.TimeMachine.2026-12-10-081530.local\ncom.apple.os.update-ABC\n"
+    )
+    assert len(snaps) == 2
+    assert snaps[0].delete_command == "tmutil deletelocalsnapshots 2026-12-10-081530"
+    assert snaps[1].delete_command == ""
+
+    snap_resp = SpaceScanner.list_local_snapshots()
+    assert snap_resp.purgeable_bytes >= 0
+    assert isinstance(snap_resp.purgeable_human, str) and snap_resp.purgeable_human
+    assert isinstance(snap_resp.explanation, str) and snap_resp.explanation
+
+    # 2. Expanded dev ecosystem caches & manifest-verified project build artifacts
+    new_cache_rels = (
+        ".bun/install/cache",
+        "Library/Caches/deno",
+        ".cache/deno",
+        "Library/Caches/mise",
+        ".cache/mise",
+        "Library/Caches/composer",
+        ".composer/cache",
+        ".nuget/packages",
+        "Library/Caches/Mozilla.sccache",
+    )
+    for rel in new_cache_rels:
+        assert rel in DEV_AI_CACHE_REL_PATHS
+        assert rel in DEV_AI_DESCRIPTIONS
+
+    for art_key in (".dart_tool", ".svelte-kit", ".parcel-cache"):
+        assert art_key in DEV_ARTIFACT_RULES
+
+    proj_flutter = home / "Projects" / "flutter_app"
+    proj_flutter.mkdir(parents=True)
+    (proj_flutter / "pubspec.yaml").write_text("name: flutter_app\n", encoding="utf-8")
+    (proj_flutter / ".dart_tool").mkdir()
+    (proj_flutter / ".dart_tool" / "package_config.json").write_bytes(b"d" * 2048)
+
+    proj_svelte = home / "Projects" / "svelte_app"
+    proj_svelte.mkdir(parents=True)
+    (proj_svelte / "package.json").write_text('{"name":"svelte_app"}', encoding="utf-8")
+    (proj_svelte / ".svelte-kit").mkdir()
+    (proj_svelte / ".svelte-kit" / "generated.js").write_bytes(b"s" * 2048)
+
+    dev_scan = DevArtifactsScanner(guard=guard).scan(root_path="~", min_age_days=0, min_size_bytes=1)
+    found_dev_paths = {os.path.realpath(it.path) for it in dev_scan.items}
+    assert os.path.realpath(proj_flutter / ".dart_tool") in found_dev_paths
+    assert os.path.realpath(proj_svelte / ".svelte-kit") in found_dev_paths
+
+    # 3. Portable Config Export / Import + Sanitized Diagnostic Report Export
+    tok = "v140-test-token"
+    app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
+    client = TestClient(app)
+    hdrs = {"X-Klear-Token": tok, "Host": "127.0.0.1:18765"}
+
+    pin_dir = home / "Projects"
+    excl_dir = home / "Projects" / "keep_me"
+    excl_dir.mkdir(parents=True, exist_ok=True)
+    assert client.put(
+        "/api/preferences",
+        json={
+            "theme_mode": "light",
+            "accent": "green",
+            "density": "compact",
+            "large_file_threshold_mb": 500,
+            "pinned_space_dirs": [str(pin_dir)],
+            "display_name": "Tester",
+            "language": "en",
+        },
+        headers=hdrs,
+    ).status_code == 200
+    assert client.post(
+        "/api/exclusions",
+        json={"path": str(excl_dir), "note": "keep project"},
+        headers=hdrs,
+    ).status_code == 200
+
+    r_exp = client.get("/api/config/export", headers=hdrs)
+    assert r_exp.status_code == 200
+    exp_body = r_exp.json()
+    assert exp_body["format"] == "klear-config-v1"
+    assert exp_body["preferences"]["pinned_space_dirs"] == ["~/Projects"]
+    assert any(ex["path"] == "~/Projects/keep_me" for ex in exp_body["exclusions"])
+
+    # Import into fresh app/home with traversal & system-root red-team rejection
+    home2 = sandbox["tmp"] / "home2"
+    data2 = sandbox["tmp"] / "data2"
+    (home2 / "Projects" / "keep_me").mkdir(parents=True)
+    app2 = create_app(home_dir=home2, data_dir=data2, app_dirs=[apps_dir], session_token=tok)
+    client2 = TestClient(app2)
+
+    r_imp = client2.post(
+        "/api/config/import",
+        json={
+            "preferences": exp_body["preferences"],
+            "exclusions": [
+                {"path": "~/Projects/keep_me", "note": "portable"},
+                {"path": "../escape", "note": "bad"},
+                {"path": "/System/Library", "note": "bad sys"},
+            ],
+            "mode": "replace",
+        },
+        headers=hdrs,
+    )
+    assert r_imp.status_code == 200
+    imp_data = r_imp.json()
+    assert imp_data["ok"] is True
+    assert imp_data["imported_exclusions"] == 1
+    assert imp_data["skipped_invalid"] == 2
+    assert imp_data["total_exclusions"] == 1
+    assert imp_data["preferences"]["accent"] == "green"
+    assert imp_data["preferences"]["language"] == "en"
+
+    # Diagnostic Report Export must never leak real home directory path
+    r_rep_md = client.get("/api/report/export?format=markdown", headers=hdrs)
+    assert r_rep_md.status_code == 200
+    md_text = r_rep_md.json()["content"]
+    assert "# Klear Diagnostic Report (v1.4.0)" in md_text
+    assert str(home) not in md_text
+
+    r_rep_json = client.get("/api/report/export?format=json", headers=hdrs)
+    assert r_rep_json.status_code == 200
+    assert str(home) not in r_rep_json.json()["content"]
+
+    # 4. Direction 3 keyboard flow, native save bridge, and upgraded WKWebView probe checks
+    app_src = _read_frontend_app_js()
+    desktop_src = (ROOT_DIR / "desktop_app.py").read_text(encoding="utf-8")
+    assert 'e.key === "Backspace"' in app_src and "btn-trash-cleanup" in app_src
+    assert 'e.key === "x" || e.key === "X" || e.key === "Enter"' in app_src
+    assert "data-ql-path" in (ROOT_DIR / "frontend" / "js" / "modules" / "cleanup.js").read_text(encoding="utf-8")
+    assert "data-ql-path" in (ROOT_DIR / "frontend" / "js" / "modules" / "apps.js").read_text(encoding="utf-8")
+    assert "def save_export_file" in desktop_src
+    assert 'Smart Scan' in desktop_src and 'btn-export-config' in desktop_src
+
 
 
 

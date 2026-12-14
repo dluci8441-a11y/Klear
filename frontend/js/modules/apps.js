@@ -665,7 +665,7 @@ export function renderUninstallTab() {
             : `<button class="btn btn-sm btn-uninstall-soft" data-app-open-modal="${escapeHtml(app.id)}">卸载…</button>`;
 
         return `
-          <div class="app-item-card ${app.is_protected ? "is-protected" : ""}" data-item-path="${escapeHtml(app.app_path)}">
+          <div class="app-item-card ${app.is_protected ? "is-protected" : ""}" tabindex="0" data-ql-path="${escapeHtml(app.app_path)}" data-item-path="${escapeHtml(app.app_path)}">
             <div class="app-item-head" data-app-row="${escapeHtml(app.id)}" style="${app.is_protected ? "cursor:default;" : ""}">
               <div class="app-item-main">
                 <div class="app-icon-box">${iconHtml}</div>
@@ -877,7 +877,7 @@ export function renderLeftoversView() {
         ? `<span class="badge badge-muted">已有 ${item.days_inactive} 天未使用</span>`
         : "";
     return `
-      <div class="scan-row ${item.is_blocked ? "blocked" : ""}" data-item-path="${escapeHtml(item.path)}">
+      <div class="scan-row ${item.is_blocked ? "blocked" : ""}" tabindex="0" data-ql-path="${escapeHtml(item.path)}" data-item-path="${escapeHtml(item.path)}">
         <div class="scan-left">
           <input type="checkbox" class="leftover-cb" data-lidx="${idx}" ${checked ? "checked" : ""} ${
       item.is_blocked ? "disabled" : ""

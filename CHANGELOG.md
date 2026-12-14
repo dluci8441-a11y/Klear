@@ -6,6 +6,23 @@ The format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ---
 
+## [1.4.0] - 2026-12-14
+
+### Added
+- **APFS Local Snapshots Transparent Breakdown & Command Guidance**:
+  - Reads zero-`sudo` APFS purgeable space estimates (`diskutil info -plist /`), explains why macOS "System Data" may stay elevated temporarily after deleting large files, and adds 1-click Copy Command actions for individual `tmutil deletelocalsnapshots` timestamps as well as `tmutil thinlocalsnapshots`.
+- **Expanded Developer Ecosystem Caches & Build Artifacts**:
+  - Added Bun (`.bun/install/cache`), Deno (`deno`), mise (`mise`), Composer (`composer`), NuGet (`.nuget/packages`), and `sccache` (`Mozilla.sccache`) to Junk Cleanup, plus `.dart_tool` (`pubspec.yaml`), `.svelte-kit` (`package.json`), and `.parcel-cache` (`package.json`) to Developer Artifacts Cleaner.
+- **Portable Config Import/Export & Privacy-Sanitized Diagnostic Report**:
+  - Added `GET /api/config/export`, `POST /api/config/import` (portable `~/` paths, strict preference & exclusion validation), and `GET /api/report/export` (Markdown / JSON reports redacting home directories, usernames, and hostnames), wired to native macOS Save dialogs (`NSSavePanel`) in Preferences and `⌘K`.
+
+### Changed
+- **Full Keyboard Flow & Live Window Chrome Sync**:
+  - Extended focusable `↑` / `↓` + `Space` Quick Look rows across Cleanup, Applications, and Leftovers; added `x` to toggle selection, `Enter` to drill into folders or inspect apps, and `⌘⌫` to trigger the Trash confirmation dialog.
+  - Enhanced live macOS `NSWindow` appearance switching to clear titlebar tint immediately on Dark / Mist Light toggles.
+
+---
+
 ## [1.3.0] - 2026-12-14
 
 ### Added

@@ -28,8 +28,9 @@ import {
   closeSpaceDirMenus,
   bindShiftRangeSelect,
   enhanceSearchClearButton,
+  copyPlainText,
 } from "./ui.js";
-import { tr } from "./i18n.js";
+import { tr, localizeDynamicText } from "./i18n.js";
 import { confirmTrashItems, quickLookByPath, revealByPath, showCombinedReceipt } from "./actions.js";
 
 export async function openFolderForSpaceScan() {
@@ -243,37 +244,61 @@ export function bindLocalSnapshotEvents(rootEl) {
   if (thinSnapBtn && state.snapshotsData) {
     thinSnapBtn.onclick = () => openThinSnapshotsModal(state.snapshotsData);
   }
+  rootEl.querySelectorAll("[data-copy-snap-cmd]").forEach((btn) => {
+    btn.onclick = async () => {
+      const cmd = btn.getAttribute("data-copy-snap-cmd") || "";
+      if (!cmd) return;
+      const ok = await copyPlainText(cmd);
+      showToast(ok ? tr("已复制快照命令（可在终端粘贴运行）", "Snapshot command copied") : cmd);
+    };
+  });
 }
 
 export function openThinSnapshotsModal(snapData) {
   const cmd = snapData.thin_command || "tmutil thinlocalsnapshots / 10000000000 4";
+  const purgeBytes = Number(snapData.purgeable_bytes || 0);
+  const purgeHtml =
+    purgeBytes > 0
+      ? `<div class="muted" style="margin-bottom:8px;">${tr(`当前系统估算可自动回收空间：`, "Estimated auto-reclaimable disk headroom: ")}<strong class="tabular">${escapeHtml(snapData.purgeable_human || formatSize(purgeBytes))}</strong></div>`
+      : "";
   openModal(
-    "安全释放本地快照空间",
+    tr("安全释放本地快照空间", "Thin APFS Local Snapshots Safely"),
     `
-      <p>本地快照是 macOS 在系统更新或备份前自动留下的隐藏还原点。执行释放命令只会清理可自动重建的本地快照，<strong>绝对不会删除任何个人文件、照片或应用程序</strong>。</p>
-      <p class="muted">将通过 macOS 原生管理员授权窗口执行以下单条标准命令：</p>
-      <div class="cmd-box">${escapeHtml(cmd)}</div>
+      <p>${tr("本地快照是 macOS 在系统更新或备份前自动留下的隐藏还原点。执行释放命令只会清理可自动重建的本地快照，<strong>绝对不会删除任何个人文件、照片或应用程序</strong>。", "Local snapshots are temporary APFS restore points created before updates or backups. Thinning them only removes rebuildable snapshots and <strong>never deletes personal files, photos, or apps</strong>.")}</p>
+      ${purgeHtml}
+      <p class="muted">${tr("你可以直接复制终端命令自行审阅执行，或通过 macOS 原生管理员授权窗口一键释放：", "Copy the standard command below to run manually in Terminal, or run it via macOS's native administrator prompt:")}</p>
+      <div class="cmd-box-row">
+        <div class="cmd-box">${escapeHtml(cmd)}</div>
+        <button type="button" class="btn btn-sm" id="btn-copy-thin-cmd">${icons.copy} ${tr("复制命令", "Copy")}</button>
+      </div>
     `,
     `
-      <button class="btn" id="modal-cancel-snap">取消</button>
-      <button class="btn btn-primary" id="modal-confirm-snap">${icons.snapshot} 授权并安全释放</button>
+      <button class="btn" id="modal-cancel-snap">${tr("取消", "Cancel")}</button>
+      <button class="btn btn-primary" id="modal-confirm-snap">${icons.snapshot} ${tr("授权并安全释放", "Authorize & Thin Safely")}</button>
     `
   );
+  const copyThinBtn = document.getElementById("btn-copy-thin-cmd");
+  if (copyThinBtn) {
+    copyThinBtn.onclick = async () => {
+      const ok = await copyPlainText(cmd);
+      showToast(ok ? tr("已复制快照释放命令", "Command copied to clipboard") : cmd);
+    };
+  }
   document.getElementById("modal-cancel-snap").onclick = closeModal;
   document.getElementById("modal-confirm-snap").onclick = async () => {
     const btn = document.getElementById("modal-confirm-snap");
     const cancelBtn = document.getElementById("modal-cancel-snap");
     btn.disabled = true;
     cancelBtn.disabled = true;
-    btn.innerHTML = `<span class="btn-spinner"></span> 等待授权并释放...`;
+    btn.innerHTML = `<span class="btn-spinner"></span> ${tr("等待授权并释放...", "Waiting for authorization...")}`;
     try {
       const res = await api.thinLocalSnapshots();
       closeModal();
-      showToast(res.message || (res.success ? "快照空间已释放" : "操作已取消"));
+      showToast(localizeDynamicText(res.message) || (res.success ? tr("快照空间已释放", "Snapshots thinned") : tr("操作已取消", "Cancelled")));
       await loadLocalSnapshots(true);
     } catch (err) {
       closeModal();
-      showToast(err.message || "释放快照空间失败");
+      showToast((err && err.message) || tr("释放快照空间失败", "Failed to thin snapshots"));
     }
   };
 }
@@ -316,32 +341,47 @@ export function renderSpaceStatusStripHtml(trend, snap) {
   let snapHtml = `<span class="muted">${tr("正在核对本地快照…", "Checking local snapshots…")}</span>`;
   let detailsHtml = "";
   if (snap) {
+    const purgeBytes = Number(snap.purgeable_bytes || 0);
+    const purgeBadge =
+      purgeBytes > 0
+        ? `<span class="badge badge-muted tabular" title="${escapeHtml(tr("macOS 系统可按需自动回收的空间估算", "Estimated auto-reclaimable APFS space"))}" style="margin-left:4px;">${tr("可回收", "Reclaimable")} ${escapeHtml(snap.purgeable_human || formatSize(purgeBytes))}</span>`
+        : "";
     if (!snap.has_snapshots) {
       snapHtml = `
         <span class="status-dot dot-green"></span>
         <span class="muted">${tr("隐藏快照干净", "Snapshots clean")}</span>
+        ${purgeBadge}
         <button type="button" class="space-micro-link" id="btn-refresh-snapshots">${tr("复检", "Recheck")}</button>
       `;
     } else {
       snapHtml = `
         <span class="badge badge-yellow"><span class="status-dot dot-yellow"></span> ${tr(`${snap.count} 个隐藏还原点`, `${snap.count} hidden snapshots`)}</span>
+        ${purgeBadge}
         <button type="button" class="space-micro-link" id="btn-refresh-snapshots">${tr("刷新", "Refresh")}</button>
         <button type="button" class="btn btn-primary btn-sm" id="btn-thin-snapshots">${tr("安全释放", "Thin Safely")}</button>
       `;
+      const explainText = localizeDynamicText(snap.explanation || snap.notice || "");
       detailsHtml = `
         <details class="snapshot-details">
-          <summary>${tr(`查看隐藏快照说明与列表（点击展开 ${snap.count} 项）`, `View local snapshots (${snap.count})`)}</summary>
-          <p class="muted" style="margin-top:8px;">${escapeHtml(snap.notice)}</p>
+          <summary>${tr(`查看隐藏快照说明与列表（点击展开 ${snap.count} 项）`, `View APFS local snapshots (${snap.count})`)}</summary>
+          <p class="muted" style="margin-top:8px; line-height:1.5;">${escapeHtml(explainText)}</p>
           <div class="snapshot-list">
             ${snap.snapshots
               .map(
                 (s) => `
                 <div class="snapshot-row">
                   <div>
-                    <strong>${escapeHtml(s.kind)}</strong>
+                    <strong>${escapeHtml(localizeDynamicText(s.kind))}</strong>
                     <div class="muted mono">${escapeHtml(s.name)}</div>
                   </div>
-                  <span class="badge badge-muted tabular">${escapeHtml(s.timestamp_label)}</span>
+                  <div class="snapshot-row-actions">
+                    <span class="badge badge-muted tabular">${escapeHtml(localizeDynamicText(s.timestamp_label))}</span>
+                    ${
+                      s.delete_command
+                        ? `<button type="button" class="icon-action-btn" data-copy-snap-cmd="${escapeHtml(s.delete_command)}" title="${escapeHtml(s.delete_command)}">${icons.copy} <span>${tr("复制命令", "Copy Cmd")}</span></button>`
+                        : ""
+                    }
+                  </div>
                 </div>
               `
               )

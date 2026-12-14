@@ -281,6 +281,12 @@ const DYN_EXACT_EN = new Map([
   ["通用二进制 (Universal)", "Universal"],
   ["Apple 芯片原生", "Apple Silicon"],
   ["仅 Intel (Rosetta)", "Intel Only (Rosetta)"],
+  ["Time Machine 本地快照", "Time Machine Local Snapshot"],
+  ["系统更新/内部还原点", "macOS Update / System Snapshot"],
+  ["系统在更新或备份前自动留下的还原点，通常系统会在空间紧张时自动释放；如急需腾出空间可手动清理", "macOS saves these automatic restore points before updates or backups. They are purged automatically when space runs low, or you can thin them manually below."],
+  ["未发现隐藏本地快照，系统空间干净", "No hidden local snapshots detected"],
+  ["未检测到阻塞空间回收的 APFS 本地快照。", "No APFS local snapshots are holding back disk reclamation."],
+  ["删除大文件后若「系统数据」或可用空间未立刻回升，通常是 APFS 本地快照仍在临时保留历史数据块；系统会在存储紧张时自动收回，也可手动复制下方命令按时间逐个移除或整体瘦身。", "If available space or System Data does not shrink immediately after deleting large files, APFS local snapshots are still holding older blocks. macOS reclaims them automatically when needed, or you can copy a command below."],
 ]);
 
 const DYN_REPLACE_EN = [

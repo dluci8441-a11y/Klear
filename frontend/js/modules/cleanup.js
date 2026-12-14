@@ -577,7 +577,7 @@ export function renderCleanupRow(item, idxAttrName, idxVal) {
   ].filter(Boolean);
   const isExpanded = state.cleanupExpandedPaths.has(item.path);
   return `
-    <div class="scan-row is-cleanup-compact ${item.is_blocked ? "blocked" : ""}" data-item-path="${escapeHtml(item.path)}">
+    <div class="scan-row is-cleanup-compact ${item.is_blocked ? "blocked" : ""}" tabindex="0" data-ql-path="${escapeHtml(item.path)}" data-item-path="${escapeHtml(item.path)}">
       <div class="cleanup-row-main">
         <div class="scan-left">
           ${leftIndicator}

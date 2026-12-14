@@ -298,6 +298,7 @@ class LocalSnapshotItem(BaseModel):
     name: str
     timestamp_label: str
     kind: str
+    delete_command: str = ""
 
 
 class LocalSnapshotsResponse(BaseModel):
@@ -307,6 +308,9 @@ class LocalSnapshotsResponse(BaseModel):
     snapshots: list[LocalSnapshotItem]
     thin_command: str
     notice: str
+    purgeable_bytes: int = 0
+    purgeable_human: str = "0 B"
+    explanation: str = ""
 
 
 class SimilarImageScanRequest(BaseModel):
@@ -455,3 +459,9 @@ class LaunchAgentToggleRequest(BaseModel):
 
 class DomainProbeRequest(BaseModel):
     domain: str = Field(..., min_length=1, max_length=255)
+
+
+class ConfigImportRequest(BaseModel):
+    preferences: dict[str, Any] | None = None
+    exclusions: list[dict[str, Any]] | None = None
+    mode: Literal["merge", "replace"] = "merge"

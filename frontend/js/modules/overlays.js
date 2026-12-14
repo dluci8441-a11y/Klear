@@ -15,6 +15,8 @@ import {
   quickLookByPath,
   revealByPath,
   showCombinedReceipt,
+  exportConfigBackup,
+  exportDiagnosticReportFile,
 } from "./actions.js";
 import { tr } from "./i18n.js";
 
@@ -258,6 +260,8 @@ export function buildCommandPaletteItems() {
     { id: "act-net-diag", group: grpScan, title: tr("运行 3 秒四段式网络诊断", "Run 3s 4-Stage Network Diagnostics"), hint: tr("操作", "Action"), icon: icons.wifi, action: () => { appHooks.switchView("network"); setTimeout(() => appHooks.runNetworkDiagnose(), 60); } },
     { id: "act-dns", group: grpTool, title: tr("刷新系统 DNS 缓存", "Flush System DNS Cache"), hint: tr("网络", "Network"), icon: icons.refresh, action: async () => { try { const r = await api.flushDns(); showToast(r.message); } catch (err) { showToast(err.message); } } },
     { id: "act-diag-copy", group: grpTool, title: tr("复制本机只读诊断摘要", "Copy Read-Only System Diagnostics Summary"), hint: tr("剪贴板", "Clipboard"), icon: icons.copy, action: () => window.__klearCopyDiagSummary && window.__klearCopyDiagSummary() },
+    { id: "act-export-config", group: grpTool, title: tr("导出偏好与排除配置 (.json)", "Export Preferences & Exclusions (.json)"), aliases: "备份 迁移 导出 backup export config", hint: tr("导出", "Export"), icon: icons.copy, action: () => exportConfigBackup() },
+    { id: "act-export-report", group: grpTool, title: tr("导出脱敏体检报告 (.md)", "Export Privacy-Sanitized Diagnostic Report (.md)"), aliases: "报告 诊断 脱敏 report diagnostic", hint: tr("报告", "Report"), icon: icons.shield, action: () => exportDiagnosticReportFile("markdown") },
 
     { id: "mod-prefs", group: grpWin, title: tr("打开偏好设置（外观、强调色与大文件阈值）", "Open Preferences (Theme, Language, Accent & Thresholds)"), hint: "⌘,", icon: icons.settings, action: () => appHooks.openPreferencesModal && appHooks.openPreferencesModal() },
     { id: "mod-history", group: grpWin, title: tr("打开清理回执记录与一键还原", "Open Cleanup Receipts & One-Click Restore"), hint: tr("历史", "History"), icon: icons.history, action: () => appHooks.openHistoryModal && appHooks.openHistoryModal() },
@@ -642,7 +646,51 @@ export function handleGlobalKeydown(e) {
     return;
   }
 
-  // Finder-style ArrowUp / ArrowDown focus navigation across visible [data-ql-path] rows + Space Quick Look
+  // Finder-style ArrowUp / ArrowDown focus navigation across visible rows + x / Enter / ⌘⌫ + Space Quick Look
+  const findNavRow = (el) => {
+    if (!el || typeof el.closest !== "function") return null;
+    return el.closest("[data-ql-path], .space-row");
+  };
+
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === "Backspace") {
+    if (modalOpen || trashLocked) return;
+    const ae = document.activeElement;
+    const tag = ae && ae.tagName ? ae.tagName.toUpperCase() : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (ae && ae.isContentEditable)) {
+      return;
+    }
+    const dockSelectors = [
+      "#btn-trash-cleanup",
+      "#btn-trash-space-batch",
+      "#btn-dup-trash",
+      "#btn-sim-trash",
+      "#btn-trash-leftovers",
+    ];
+    const findDockBtn = () => dockSelectors.map((sel) => document.querySelector(sel)).find(Boolean) || null;
+    let dockBtn = findDockBtn();
+    if (dockBtn && !dockBtn.disabled) {
+      e.preventDefault();
+      dockBtn.click();
+      return;
+    }
+    const curRow = findNavRow(ae);
+    const rowCb = curRow && typeof curRow.querySelector === "function"
+      ? curRow.querySelector("input[type='checkbox']:not([disabled])")
+      : null;
+    if (rowCb) {
+      e.preventDefault();
+      if (!rowCb.checked) {
+        rowCb.checked = true;
+        rowCb.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      dockBtn = findDockBtn();
+      if (dockBtn && !dockBtn.disabled) {
+        dockBtn.click();
+      }
+    }
+    return;
+  }
+
   if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !modalOpen && !e.metaKey && !e.ctrlKey && !e.altKey) {
     const ae = document.activeElement;
     const tag = ae && ae.tagName ? ae.tagName.toUpperCase() : "";
@@ -651,9 +699,11 @@ export function handleGlobalKeydown(e) {
     }
     const viewContainer = document.getElementById("view-container");
     if (viewContainer) {
-      const rows = [...viewContainer.querySelectorAll("[data-ql-path]")].filter((el) => el.offsetParent !== null);
+      const rows = [...viewContainer.querySelectorAll("[data-ql-path], .space-row")].filter(
+        (el) => el.offsetParent !== null
+      );
       if (rows.length) {
-        const curRow = ae && typeof ae.closest === "function" ? ae.closest("[data-ql-path]") : null;
+        const curRow = findNavRow(ae);
         let idx = curRow ? rows.indexOf(curRow) : -1;
         if (idx < 0) {
           idx = e.key === "ArrowDown" ? 0 : rows.length - 1;
@@ -668,6 +718,38 @@ export function handleGlobalKeydown(e) {
             targetRow.scrollIntoView({ block: "nearest" });
           }
         }
+        return;
+      }
+    }
+  }
+
+  if (!modalOpen && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "x" || e.key === "X" || e.key === "Enter")) {
+    const ae = document.activeElement;
+    const tag = ae && ae.tagName ? ae.tagName.toUpperCase() : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || tag === "A" || tag === "SUMMARY" || (ae && ae.isContentEditable)) {
+      return;
+    }
+    const curRow = findNavRow(ae);
+    if (curRow) {
+      if (e.key === "Enter") {
+        const drillBtn = curRow.querySelector("[data-space-drill]");
+        if (drillBtn && !drillBtn.disabled) {
+          e.preventDefault();
+          drillBtn.click();
+          return;
+        }
+        const appBtn = curRow.querySelector("[data-app-open-modal]");
+        if (appBtn && !appBtn.disabled) {
+          e.preventDefault();
+          appBtn.click();
+          return;
+        }
+      }
+      const rowCb = curRow.querySelector("input[type='checkbox']:not([disabled])");
+      if (rowCb) {
+        e.preventDefault();
+        rowCb.checked = !rowCb.checked;
+        rowCb.dispatchEvent(new Event("change", { bubbles: true }));
         return;
       }
     }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -1044,6 +1045,20 @@ class SpaceScanner:
             output = ""
 
         snaps = parse_local_snapshots(output)
+        purgeable_bytes = _read_apfs_purgeable_bytes()
+        purgeable_human = format_bytes(purgeable_bytes)
+        if snaps:
+            explanation = (
+                "删除大文件后若「系统数据」或可用空间未立刻回升，通常是 APFS 本地快照仍在临时保留历史数据块；"
+                "系统会在存储紧张时自动收回，也可手动复制下方命令按时间逐个移除或整体瘦身。"
+            )
+        elif purgeable_bytes > 0:
+            explanation = (
+                f"当前 APFS 卷仍有约 {purgeable_human} 系统可自动回收空间（Purgeable），"
+                "并非实际残留文件；磁盘紧张时 macOS 会自动腾出这部分空间。"
+            )
+        else:
+            explanation = "未检测到阻塞空间回收的 APFS 本地快照。"
         return LocalSnapshotsResponse(
             checked_at=datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
             count=len(snaps),
@@ -1055,6 +1070,9 @@ class SpaceScanner:
                 if snaps
                 else "未发现隐藏本地快照，系统空间干净"
             ),
+            purgeable_bytes=purgeable_bytes,
+            purgeable_human=purgeable_human,
+            explanation=explanation,
         )
 
     @staticmethod
@@ -1227,6 +1245,39 @@ def cluster_similar_images(
 SNAPSHOT_TIME_RE = re.compile(r"(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2})")
 
 
+def _read_apfs_purgeable_bytes() -> int:
+    """Read zero-sudo APFS purgeable space estimate on / via `diskutil info -plist /`."""
+    try:
+        proc = subprocess.run(
+            ["diskutil", "info", "-plist", "/"],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        if proc.returncode != 0 or not proc.stdout:
+            return 0
+        plist = plistlib.loads(proc.stdout)
+        if not isinstance(plist, dict):
+            return 0
+        explicit = plist.get("APFSVolumePurgeableSpace") or plist.get("PurgeableSpace")
+        if isinstance(explicit, (int, float)) and explicit > 0:
+            return int(explicit)
+        avail = plist.get("APFSContainerFree")
+        vol_avail = plist.get("VolumeAvailableSpace")
+        vol_free = plist.get("VolumeFreeSpace")
+        if isinstance(vol_avail, (int, float)) and isinstance(vol_free, (int, float)):
+            diff = int(vol_avail) - int(vol_free)
+            if diff > 0:
+                return diff
+        if isinstance(vol_avail, (int, float)) and isinstance(avail, (int, float)):
+            diff = int(vol_avail) - int(avail)
+            if diff > 0:
+                return diff
+    except Exception:
+        return 0
+    return 0
+
+
 def parse_local_snapshots(output: str) -> list[LocalSnapshotItem]:
     """Parse `tmutil listlocalsnapshots /` lines into user-friendly snapshot items."""
     items: list[LocalSnapshotItem] = []
@@ -1238,7 +1289,15 @@ def parse_local_snapshots(output: str) -> list[LocalSnapshotItem]:
             continue
         m = SNAPSHOT_TIME_RE.search(line)
         ts_label = f"{m.group(1)} {m.group(2)}:{m.group(3)}:{m.group(4)}" if m else "时间未知（系统还原点）"
+        delete_cmd = f"tmutil deletelocalsnapshots {m.group(0)}" if m else ""
         lower = line.lower()
         kind = "Time Machine 本地快照" if "timemachine" in lower else "系统更新/内部还原点"
-        items.append(LocalSnapshotItem(name=line, timestamp_label=ts_label, kind=kind))
+        items.append(
+            LocalSnapshotItem(
+                name=line,
+                timestamp_label=ts_label,
+                kind=kind,
+                delete_command=delete_cmd,
+            )
+        )
     return items

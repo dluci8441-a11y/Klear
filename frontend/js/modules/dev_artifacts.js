@@ -23,6 +23,9 @@ const DEV_TYPE_LABELS = {
   ".nuxt": ["Nuxt (.nuxt)", "Nuxt (.nuxt)"],
   ".turbo": ["Turborepo (.turbo)", "Turborepo (.turbo)"],
   Pods: ["CocoaPods (Pods)", "CocoaPods (Pods)"],
+  ".dart_tool": ["Flutter / Dart (.dart_tool)", "Flutter / Dart (.dart_tool)"],
+  ".svelte-kit": ["SvelteKit (.svelte-kit)", "SvelteKit (.svelte-kit)"],
+  ".parcel-cache": ["Parcel (.parcel-cache)", "Parcel (.parcel-cache)"],
 };
 
 function _minDaysForFilter(filterKey) {
