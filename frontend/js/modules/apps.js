@@ -1,0 +1,1064 @@
+/* Applications Uninstaller, Leftover Residual Scanner, and Launch Agents Manager. */
+import { api, icons, state, PAGE_SIZE_ITEMS, normSearch } from "./state.js";
+import {
+  escapeHtml,
+  openModal,
+  closeModal,
+  showToast,
+  formatSize,
+  formatPathBreadcrumb,
+  joinExplain,
+  beginScanToken,
+  isCurrentScan,
+  finishScanToken,
+  cancelActiveScan,
+  renderActionDock,
+  renderImmersiveStageHtml,
+  bindStageParallax,
+  renderScanningOrb,
+  bindDebouncedSearch,
+  animateRemovedRows,
+  handleGracefulQuit,
+  syncAllSegIndicators,
+  triggerViewEnter,
+} from "./ui.js";
+import { confirmTrashItems, excludeByPath, revealByPath, showCombinedReceipt } from "./actions.js";
+
+export function getAppsSubviewContainer() {
+  return document.getElementById("apps-subview") || document.getElementById("view-container");
+}
+
+export function hideAppsScanningChrome() {
+  renderAppsTopbarActions("");
+  const stickyBar = document.getElementById("apps-sticky-bar");
+  const stickyToolbar = document.getElementById("apps-sticky-toolbar");
+  const stickyMeta = document.getElementById("apps-sticky-meta");
+  if (stickyToolbar) stickyToolbar.innerHTML = "";
+  if (stickyMeta) stickyMeta.textContent = "";
+  if (stickyBar) stickyBar.classList.add("is-empty");
+}
+
+export function renderAppsTopbarActions(extraHtml = "") {
+  const actions = document.getElementById("topbar-actions");
+  if (!actions) return;
+  actions.innerHTML = `
+    ${extraHtml}
+    <div class="seg-control">
+      <button class="seg-btn ${state.appsSubTab === "uninstall" ? "active" : ""}" id="apps-tab-uninstall">软件完整卸载</button>
+      <button class="seg-btn ${state.appsSubTab === "leftovers" ? "active" : ""}" id="apps-tab-leftovers">已删软件残余</button>
+      <button class="seg-btn ${state.appsSubTab === "launch_agents" ? "active" : ""}" id="apps-tab-launch-agents">开机自启项体检</button>
+    </div>
+  `;
+  const switchAppsSubTab = (nextTab) => {
+    if (state.appsSubTab === nextTab) return;
+    state.viewEpoch += 1;
+    if (state.activeScan) cancelActiveScan(true, state.activeScan.scanId).catch(() => {});
+    state.appsSubTab = nextTab;
+    triggerViewEnter(document.getElementById("apps-subview"));
+    renderAppsView();
+  };
+  const uBtn = document.getElementById("apps-tab-uninstall");
+  if (uBtn) uBtn.onclick = () => switchAppsSubTab("uninstall");
+  const lBtn = document.getElementById("apps-tab-leftovers");
+  if (lBtn) lBtn.onclick = () => switchAppsSubTab("leftovers");
+  const laBtn = document.getElementById("apps-tab-launch-agents");
+  if (laBtn) laBtn.onclick = () => switchAppsSubTab("launch_agents");
+  syncAllSegIndicators(true);
+}
+
+export function renderAppsView() {
+  const container = document.getElementById("view-container");
+  container.innerHTML = `
+    <div class="sticky-bar is-empty" id="apps-sticky-bar">
+      <div class="subtab-bar">
+        <div id="apps-sticky-meta" class="muted tabular"></div>
+      </div>
+      <div id="apps-sticky-toolbar"></div>
+    </div>
+    <div id="apps-subview" style="display:flex; flex-direction:column; gap:14px;"></div>
+  `;
+
+  if (state.appsSubTab === "uninstall") renderUninstallTab();
+  else if (state.appsSubTab === "leftovers") renderLeftoversView();
+  else renderLaunchAgentsTab();
+}
+
+export function renderLaunchAgentsTab() {
+  const subview = getAppsSubviewContainer();
+  const stickyBar = document.getElementById("apps-sticky-bar");
+  const stickyToolbar = document.getElementById("apps-sticky-toolbar");
+  const stickyMeta = document.getElementById("apps-sticky-meta");
+  if (stickyToolbar) stickyToolbar.innerHTML = "";
+  if (!state.launchAgentsData) {
+    renderAppsTopbarActions("");
+    if (stickyMeta) stickyMeta.textContent = "";
+    if (stickyBar) stickyBar.classList.add("is-empty");
+    renderActionDock("");
+    subview.innerHTML = renderImmersiveStageHtml({
+      emblemKey: "apps",
+      title: "检查软件开机自启与后台残留项",
+      desc: "扫描用户级后台启动配置，自动置顶原程序已删的孤立残留项，并支持无损停用与一键恢复（绝不修改原配置）。",
+      features: [
+        { icon: icons.featPause, text: "非系统/代理自启项支持「无损停用 / 一键恢复」闭环" },
+        { icon: icons.featArchive, text: "自动置顶原软件已卸载的孤立 LaunchAgent 残留" },
+        { icon: icons.featLock, text: "Apple 系统、输入法、安全守护及代理后台服务全程锁定" },
+      ],
+      ctaId: "btn-start-la-inline",
+      ctaLabel: "检查",
+      ctaAria: "检查开机自启项",
+    });
+    bindStageParallax(subview);
+    document.getElementById("btn-start-la-inline").onclick = runLaunchAgentsScan;
+    return;
+  }
+
+  renderAppsTopbarActions(`<button class="btn" id="btn-refresh-la">${icons.refresh} 重新扫描</button>`);
+  document.getElementById("btn-refresh-la").onclick = runLaunchAgentsScan;
+  if (stickyBar) stickyBar.classList.remove("is-empty");
+
+  const d = state.launchAgentsData;
+  if (stickyMeta) {
+    stickyMeta.innerHTML = `用户级 <strong>${d.user_count}</strong> 个 · 孤立残留 <strong>${d.orphaned_count}</strong> 个`;
+  }
+  const selItems = d.items.filter((x) => state.launchAgentsSelected.has(x.plist_path) && x.can_trash);
+
+  subview.innerHTML = `
+    <div class="banner ${d.orphaned_count > 0 ? "banner-warn" : "banner-success"}">
+      <div style="display:flex; align-items:center; gap:9px;">
+        <span class="status-dot ${d.orphaned_count > 0 ? "dot-yellow" : "dot-green"}"></span>
+        <span>共检测用户自启项 <strong>${d.user_count}</strong> 个、全局系统只读参考 <strong>${d.system_count}</strong> 个 · 发现孤立失效自启残留 <strong>${d.orphaned_count}</strong> 个</span>
+      </div>
+    </div>
+    <div class="item-list">
+      ${
+        d.items.length
+          ? d.items
+              .map((item, idx) => {
+                const checked = state.launchAgentsSelected.has(item.plist_path) && item.can_trash;
+                const scopeBadge =
+                  item.scope_level === "system_global"
+                    ? `<span class="badge badge-muted">${icons.lock} 系统全局 · 只读参考</span>`
+                    : item.is_protected
+                      ? `<span class="badge badge-green">${icons.lock} 系统/代理保护</span>`
+                      : item.is_orphaned
+                        ? `<span class="badge badge-yellow">原软件已删 · 孤立残留</span>`
+                        : item.run_at_load
+                          ? `<span class="badge badge-blue">开机自动运行</span>`
+                          : `<span class="badge badge-muted">按需后台唤醒</span>`;
+                return `
+                  <div class="scan-row ${!item.can_trash ? "blocked" : ""}" data-item-path="${escapeHtml(item.plist_path)}">
+                    <div class="scan-left">
+                      <input type="checkbox" class="la-cb" data-laidx="${idx}" ${checked ? "checked" : ""} ${item.can_trash ? "" : "disabled"} />
+                      <div style="min-width:0; flex:1;">
+                        <div class="scan-title-line">
+                          <span>${escapeHtml(item.display_name)}</span>
+                          <span class="badge badge-muted">${escapeHtml(item.label)}</span>
+                          ${scopeBadge}
+                          ${
+                            item.is_disabled
+                              ? `<span class="badge badge-yellow">已无损停用 · 原配置保留</span>`
+                              : ""
+                          }
+                        </div>
+                        <div class="path-crumb" title="${escapeHtml(item.plist_path)}">${escapeHtml(formatPathBreadcrumb(item.plist_path))}</div>
+                        <div class="scan-explain">${escapeHtml(item.explain)}</div>
+                        ${
+                          item.program_path
+                            ? `<details class="tech-details"><summary>查看指向程序与路径</summary><div class="tech-details-body mono">配置：${escapeHtml(item.plist_path)}<br/>目标程序：${escapeHtml(item.program_path)}（${item.program_exists ? "存在" : "已不存在"}）</div></details>`
+                            : ""
+                        }
+                      </div>
+                    </div>
+                    <div class="scan-right">
+                      ${
+                        item.can_toggle
+                          ? `<button class="btn btn-sm ${item.is_disabled ? "btn-primary" : ""}" data-la-toggle="${idx}" ${
+                              state.laTogglingPath === item.plist_path ? "disabled" : ""
+                            }>${
+                              state.laTogglingPath === item.plist_path
+                                ? "处理中..."
+                                : item.is_disabled
+                                  ? `${icons.play} 一键恢复`
+                                  : `${icons.pause} 无损停用`
+                            }</button>`
+                          : ""
+                      }
+                      ${
+                        item.scope_level === "user"
+                          ? `<button class="icon-action-btn" data-la-reveal="${idx}" title="在访达中定位">${icons.folder} <span>定位</span></button>`
+                          : `<span class="muted">只读</span>`
+                      }
+                    </div>
+                  </div>
+                `;
+              })
+              .join("")
+          : `<div class="card empty-state">未发现用户或系统级的第三方开机自启配置。</div>`
+      }
+    </div>
+  `;
+
+  const updateLaunchAgentsDockOnly = () => {
+    const nextSelItems = d.items.filter((x) => state.launchAgentsSelected.has(x.plist_path) && x.can_trash);
+    renderActionDock(`
+      <div class="dock-summary">
+        <span class="status-dot ${nextSelItems.length > 0 ? "dot-yellow" : "dot-muted"}"></span>
+        <span>已选 <strong>${nextSelItems.length}</strong> 项自启配置 · 移除前将自动停用对应后台任务</span>
+      </div>
+      <div class="dock-actions">
+        ${
+          d.orphaned_count > 0
+            ? `<button class="btn btn-sm" id="btn-la-select-orphans">仅选孤立失效项 (${d.orphaned_count})</button>`
+            : ""
+        }
+        <button class="btn btn-sm" id="btn-la-clear" ${nextSelItems.length === 0 ? "disabled" : ""}>清空选择</button>
+        <button class="btn btn-danger" id="btn-la-trash" ${nextSelItems.length === 0 ? "disabled" : ""}>${icons.trash} 安全停用并移入废纸篓 (${nextSelItems.length})</button>
+      </div>
+    `);
+    const orphanBtn = document.getElementById("btn-la-select-orphans");
+    if (orphanBtn) {
+      orphanBtn.onclick = () => {
+        state.launchAgentsSelected.clear();
+        d.items.forEach((it) => {
+          if (it.is_orphaned && it.can_trash) state.launchAgentsSelected.add(it.plist_path);
+        });
+        subview.querySelectorAll(".la-cb").forEach((cb) => {
+          const it = d.items[Number(cb.dataset.laidx)];
+          if (it && it.can_trash) cb.checked = state.launchAgentsSelected.has(it.plist_path);
+        });
+        updateLaunchAgentsDockOnly();
+      };
+    }
+    const clearLaBtn = document.getElementById("btn-la-clear");
+    if (clearLaBtn) {
+      clearLaBtn.onclick = () => {
+        state.launchAgentsSelected.clear();
+        subview.querySelectorAll(".la-cb").forEach((cb) => {
+          cb.checked = false;
+        });
+        updateLaunchAgentsDockOnly();
+      };
+    }
+    const trashLaBtn = document.getElementById("btn-la-trash");
+    if (trashLaBtn) {
+      trashLaBtn.onclick = () => {
+        confirmTrashItems(
+          nextSelItems.map((x) => ({ name: x.label, path: x.plist_path, size_bytes: 0 })),
+          async () => {
+            const receipt = await api.trashPaths(
+              nextSelItems.map((x) => x.plist_path),
+              "launch_agent_cleanup"
+            );
+            return async () => {
+              closeModal();
+              const trashed = (receipt.results || []).filter((x) => x.status === "trashed").map((x) => x.real_path || x.path);
+              await animateRemovedRows(trashed);
+              showCombinedReceipt([receipt], runLaunchAgentsScan);
+            };
+          }
+        );
+      };
+    }
+  };
+
+  updateLaunchAgentsDockOnly();
+
+  subview.querySelectorAll(".la-cb").forEach((cb) => {
+    cb.onchange = () => {
+      const it = d.items[Number(cb.dataset.laidx)];
+      if (!it || !it.can_trash) return;
+      if (cb.checked) state.launchAgentsSelected.add(it.plist_path);
+      else state.launchAgentsSelected.delete(it.plist_path);
+      updateLaunchAgentsDockOnly();
+    };
+  });
+  subview.querySelectorAll("[data-la-reveal]").forEach((btn) => {
+    btn.onclick = () => revealByPath(d.items[Number(btn.dataset.laReveal)].plist_path);
+  });
+  subview.querySelectorAll("[data-la-toggle]").forEach((btn) => {
+    btn.onclick = async () => {
+      const it = d.items[Number(btn.dataset.laToggle)];
+      if (!it || !it.can_toggle || state.laTogglingPath) return;
+      const action = it.is_disabled ? "enable" : "disable";
+      state.laTogglingPath = it.plist_path;
+      renderLaunchAgentsTab();
+      try {
+        const res = await api.toggleLaunchAgent(it.plist_path, action);
+        it.is_disabled = Boolean(res.is_disabled);
+        it.explain = it.is_disabled
+          ? "已无损停用（原配置文件完好保留，不随系统加载）；需要时可随时一键恢复。"
+          : it.run_at_load
+            ? "开机登录后自动启动；支持「无损停用」随时恢复，也可在确认后移入废纸篓。"
+            : "随软件按需唤醒的后台服务；支持无损停用，仅在彻底弃用时才建议移入废纸篓。";
+        showToast(res.message || (it.is_disabled ? "已无损停用" : "已恢复启用"));
+      } catch (err) {
+        showToast((err && err.message) || "切换自启状态失败");
+      } finally {
+        state.laTogglingPath = null;
+        if (state.view === "leftovers" && state.appsSubTab === "launch_agents") {
+          renderLaunchAgentsTab();
+        }
+      }
+    };
+  });
+}
+
+export async function runLaunchAgentsScan() {
+  const token = beginScanToken();
+  const epoch = token.epoch;
+  const target = getAppsSubviewContainer();
+  hideAppsScanningChrome();
+  renderActionDock("");
+  renderScanningOrb(
+    "正在检查开机自启与后台项...",
+    "排查原软件已删但仍残留的自启配置，严格保护苹果系统与代理服务",
+    async () => {
+      await cancelActiveScan(true, token.scanId);
+      if (epoch !== state.viewEpoch || state.view !== "leftovers" || state.appsSubTab !== "launch_agents") {
+        return;
+      }
+      renderLaunchAgentsTab();
+      showToast("已停止当前检查");
+    },
+    target,
+    {
+      emblemKey: "apps",
+      stages: [
+        "正在扫描用户级 LaunchAgents 配置清单",
+        "正在校验对应主程序路径与代理锁定规则",
+        "正在识别孤立残留与可无损停用项",
+      ],
+    }
+  );
+  try {
+    const res = await api.scanLaunchAgents(token.controller.signal, token.scanId);
+    if (
+      !isCurrentScan(token) ||
+      epoch !== state.viewEpoch ||
+      state.view !== "leftovers" ||
+      state.appsSubTab !== "launch_agents"
+    ) {
+      return;
+    }
+    finishScanToken(token);
+    state.launchAgentsData = res;
+    state.launchAgentsSelected.clear();
+    renderLaunchAgentsTab();
+  } catch (err) {
+    finishScanToken(token);
+    if (err && err.isAbort) return;
+    if (epoch !== state.viewEpoch || state.view !== "leftovers" || state.appsSubTab !== "launch_agents") {
+      return;
+    }
+    target.innerHTML = `<div class="banner banner-danger">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+export function getAppSelectionSet(app) {
+  if (!state.appUninstallSelected.has(app.id)) {
+    const defaults = new Set([app.app_path, ...app.associated_items.map((a) => a.path)]);
+    state.appUninstallSelected.set(app.id, defaults);
+  }
+  return state.appUninstallSelected.get(app.id);
+}
+
+export function openAppUninstallModal(app) {
+  if (!app || app.is_protected) return;
+  const allParts = [
+    {
+      name: `${app.name}.app（主程序本体）`,
+      location_type: "应用程序",
+      path: app.app_path,
+      size_bytes: app.app_size_bytes,
+      size_human: app.app_size_human,
+      explain: "软件主程序执行包本身，移入废纸篓后可随时还原",
+    },
+    ...app.associated_items,
+  ];
+  const selSet = getAppSelectionSet(app);
+  const iconHtml = app.has_icon
+    ? `<img class="app-icon-img" src="${api.appIconUrl(app.app_path)}" alt="${escapeHtml(app.display_name)}" />`
+    : icons.appBox;
+
+  function buildModalBodyHtml() {
+    const selCount = allParts.filter((p) => selSet.has(p.path)).length;
+    return `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:10px; border-bottom:1px solid var(--border); flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:12px; min-width:0;">
+          <div class="app-icon-box" style="width:46px; height:46px;">${iconHtml}</div>
+          <div style="min-width:0;">
+            <div style="font-size:15px; font-weight:700;">${escapeHtml(app.display_name)} ${
+      app.version ? `<span class="badge badge-muted">v${escapeHtml(app.version)}</span>` : ""
+    }</div>
+            <div class="muted tabular">总占用 ${escapeHtml(app.total_size_human)}（本体 ${escapeHtml(app.app_size_human)} + 精准关联 ${escapeHtml(app.associated_size_human)}）</div>
+          </div>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button class="btn btn-sm" id="app-modal-sel-all">全选 (${allParts.length})</button>
+          <button class="btn btn-sm" id="app-modal-sel-none">取消全选</button>
+        </div>
+      </div>
+      ${
+        app.is_running
+          ? `<div class="banner banner-danger" style="justify-content:space-between; flex-wrap:wrap; gap:8px;"><span>检测到「${escapeHtml(app.running_app || app.display_name)}」正在运行，请先完全退出软件后再卸载。</span>${
+              !app.is_protected && app.can_graceful_quit
+                ? `<button class="btn btn-sm" id="btn-modal-quit-app">优雅退出并刷新</button>`
+                : ""
+            }</div>`
+          : ""
+      }
+      <div class="app-assoc-list">
+        ${allParts
+          .map((sub, sidx) => {
+            const checked = selSet.has(sub.path);
+            return `
+              <div class="scan-row" style="padding:9px 12px;">
+                <div class="scan-left">
+                  <input type="checkbox" class="modal-app-cb" data-mpidx="${sidx}" ${checked ? "checked" : ""} />
+                  <div style="min-width:0; flex:1;">
+                    <div class="scan-title-line">
+                      <span>${escapeHtml(sub.name)}</span>
+                      <span class="badge badge-blue">${escapeHtml(sub.location_type)}</span>
+                    </div>
+                    <div class="path-crumb" title="${escapeHtml(sub.path)}">${escapeHtml(formatPathBreadcrumb(sub.path))}</div>
+                    <div class="scan-explain">${escapeHtml(sub.explain)}</div>
+                  </div>
+                </div>
+                <div class="scan-right">
+                  <div class="size-tag">${sub.size_human}</div>
+                  <button class="icon-action-btn modal-app-reveal" data-mpath="${escapeHtml(sub.path)}" title="在访达中定位">${icons.folder} <span>定位</span></button>
+                </div>
+              </div>
+            `;
+          })
+          .join("")}
+      </div>
+      <div class="muted" style="font-size:12px;">已自动排除其他厂商软件及共享总目录；已选 ${selCount} 项，所有内容均移入 macOS 废纸篓，随时可还原。</div>
+    `;
+  }
+
+  function updateFooter() {
+    const selected = allParts.filter((p) => selSet.has(p.path));
+    const selBytes = selected.reduce((s, p) => s + (Number(p.size_bytes) || 0), 0);
+    const footerEl = document.getElementById("modal-footer");
+    footerEl.innerHTML = `
+      <div style="margin-right:auto; font-size:12.6px; color:var(--text-secondary);" class="tabular">
+        已选 <strong>${selected.length}</strong> 项 · 预计移入废纸篓 <strong>${formatSize(selBytes)}</strong>
+      </div>
+      <button class="btn" id="modal-app-cancel">取消</button>
+      <button class="btn btn-danger" id="modal-app-confirm" ${app.is_running || selected.length === 0 ? "disabled" : ""}>${icons.trash} 安全移入废纸篓</button>
+    `;
+    document.getElementById("modal-app-cancel").onclick = closeModal;
+    document.getElementById("modal-app-confirm").onclick = () => {
+      confirmTrashItems(
+        selected.map((x) => ({ name: x.name, path: x.path, size_bytes: x.size_bytes })),
+        async () => {
+          const receipt = await api.trashPaths(
+            selected.map((x) => x.path),
+            "app_uninstall"
+          );
+          return async () => {
+            closeModal();
+            const trashed = (receipt.results || [])
+              .filter((x) => x.status === "trashed")
+              .map((x) => x.real_path || x.path);
+            await animateRemovedRows(trashed);
+            showCombinedReceipt([receipt], runAppsScan);
+          };
+        }
+      );
+    };
+  }
+
+  function renderModalContent() {
+    document.getElementById("modal-body").innerHTML = buildModalBodyHtml();
+    const selAllBtn = document.getElementById("app-modal-sel-all");
+    if (selAllBtn) {
+      selAllBtn.onclick = () => {
+        allParts.forEach((p) => selSet.add(p.path));
+        renderModalContent();
+      };
+    }
+    const selNoneBtn = document.getElementById("app-modal-sel-none");
+    if (selNoneBtn) {
+      selNoneBtn.onclick = () => {
+        selSet.clear();
+        renderModalContent();
+      };
+    }
+    document.querySelectorAll(".modal-app-cb").forEach((cb) => {
+      cb.onchange = () => {
+        const target = allParts[Number(cb.dataset.mpidx)];
+        if (!target) return;
+        if (cb.checked) selSet.add(target.path);
+        else selSet.delete(target.path);
+        renderModalContent();
+      };
+    });
+    document.querySelectorAll(".modal-app-reveal").forEach((btn) => {
+      btn.onclick = () => revealByPath(btn.dataset.mpath);
+    });
+    const modalQuitBtn = document.getElementById("btn-modal-quit-app");
+    if (modalQuitBtn) {
+      modalQuitBtn.onclick = () => {
+        handleGracefulQuit(modalQuitBtn, {
+          bundleId: app.bundle_id || null,
+          appName: app.running_app || app.display_name,
+          onExited: async () => {
+            closeModal();
+            await runAppsScan();
+            const updated =
+              state.appsData &&
+              Array.isArray(state.appsData.items) &&
+              state.appsData.items.find((x) => x.id === app.id);
+            if (updated && !updated.is_running && !updated.is_protected) {
+              openAppUninstallModal(updated);
+            }
+          },
+        });
+      };
+    }
+    updateFooter();
+  }
+
+  openModal(`卸载软件 · ${app.display_name}`, "", "", "modal-uninstall");
+  renderModalContent();
+}
+
+export function renderUninstallTab() {
+  const subview = getAppsSubviewContainer();
+  const stickyBar = document.getElementById("apps-sticky-bar");
+  const stickyToolbar = document.getElementById("apps-sticky-toolbar");
+  const stickyMeta = document.getElementById("apps-sticky-meta");
+
+  if (!state.appsData) {
+    renderAppsTopbarActions("");
+    if (stickyToolbar) stickyToolbar.innerHTML = "";
+    if (stickyMeta) stickyMeta.textContent = "";
+    if (stickyBar) stickyBar.classList.add("is-empty");
+    renderActionDock("");
+    subview.innerHTML = renderImmersiveStageHtml({
+      emblemKey: "apps",
+      title: "完整卸载软件与芯片架构识别",
+      desc: "纯文件头识别 Apple Silicon 原生与 Intel (Rosetta) 应用，精确关联每款软件自己的配置、缓存与沙盒容器。",
+      features: [
+        { icon: icons.featChip, text: "纯 Mach-O 文件头秒级识别 Apple Silicon / Universal / Intel 应用" },
+        { icon: icons.featBan, text: "绝不误伤共享厂商目录、苹果自带应用、代理软件或自身" },
+        { icon: icons.featTrash, text: "所有卸载本体与关联数据均移入废纸篓，随时可撤销" },
+      ],
+      ctaId: "btn-start-apps-inline",
+      ctaLabel: "扫描",
+      ctaAria: "扫描已安装应用",
+    });
+    bindStageParallax(subview);
+    document.getElementById("btn-start-apps-inline").onclick = runAppsScan;
+    return;
+  }
+
+  renderAppsTopbarActions(`<button class="btn" id="btn-refresh-apps">${icons.refresh} 刷新列表</button>`);
+  document.getElementById("btn-refresh-apps").onclick = runAppsScan;
+  if (stickyBar) stickyBar.classList.remove("is-empty");
+  renderActionDock("");
+
+  const d = state.appsData;
+  const LARGE_500M_BYTES = 500 * 1024 * 1024;
+  const allCount = d.items.length;
+  const unused90Count = d.items.filter((a) => Boolean(a.is_unused_90d)).length;
+  const large500Count = d.items.filter((a) => Number(a.total_size_bytes) > LARGE_500M_BYTES).length;
+  const intelCount = d.items.filter((a) => Boolean(a.is_intel_only)).length;
+
+  if (stickyMeta) {
+    stickyMeta.innerHTML = `共 <strong>${d.apps_count}</strong> 款应用 · 合计占用 <strong>${escapeHtml(d.total_size_human)}</strong>`;
+  }
+  if (stickyToolbar) {
+    stickyToolbar.innerHTML = `
+      <div class="app-toolbar">
+        <div class="app-search-wrap" style="max-width:340px;">
+          <span class="app-search-icon">${icons.search}</span>
+          <input class="app-search-input" id="app-search-input" value="${escapeHtml(state.appsSearch)}" placeholder="搜索软件名称或包名（如 Google Drive、QQ、飞书）" />
+        </div>
+        <div class="app-filter-pills" role="group" aria-label="应用筛选">
+          <button class="cat-pill ${state.appsFilter === "all" ? "active" : ""}" data-app-filter="all">全部 (${allCount})</button>
+          <button class="cat-pill ${state.appsFilter === "unused_90d" ? "active" : ""}" data-app-filter="unused_90d">超过 90 天未使用 (${unused90Count})</button>
+          <button class="cat-pill ${state.appsFilter === "large_500m" ? "active" : ""}" data-app-filter="large_500m">体积 &gt; 500 MB (${large500Count})</button>
+          <button class="cat-pill ${state.appsFilter === "intel" ? "active" : ""}" data-app-filter="intel">Intel 转译 (${intelCount})</button>
+        </div>
+      </div>
+    `;
+  }
+  subview.innerHTML = `<div class="app-list" id="app-list-slot"></div>`;
+
+  function renderAppCards() {
+    const slot = document.getElementById("app-list-slot");
+    if (!slot) return;
+    const q = normSearch(state.appsSearch).trim();
+    const filtered = d.items.filter((a) => {
+      if (state.appsFilter === "unused_90d" && !a.is_unused_90d) return false;
+      if (state.appsFilter === "large_500m" && Number(a.total_size_bytes) <= LARGE_500M_BYTES) {
+        return false;
+      }
+      if (state.appsFilter === "intel" && !a.is_intel_only) return false;
+      if (!q) return true;
+      return (
+        normSearch(a.display_name).includes(q) ||
+        normSearch(a.name).includes(q) ||
+        normSearch(a.bundle_id).includes(q)
+      );
+    });
+
+    if (!filtered.length) {
+      const emptyMsg = q
+        ? `未找到匹配「${escapeHtml(state.appsSearch)}」的应用程序`
+        : state.appsFilter === "unused_90d"
+          ? "当前没有可确认超过 90 天未使用的应用（未索引或从未打开的软件均保守归为未知，避免误判）"
+          : state.appsFilter === "large_500m"
+            ? "当前没有总占用超过 500 MB 的应用程序"
+            : state.appsFilter === "intel"
+              ? "未检测到仅支持 Intel (Rosetta) 架构的旧应用，本机软件生态非常现代"
+              : "未检测到可展示的应用程序";
+      slot.innerHTML = `<div class="card empty-state">${emptyMsg}</div>`;
+      return;
+    }
+
+    const visibleApps = filtered.slice(0, state.appsVisibleLimit);
+    const hasMoreApps = filtered.length > visibleApps.length;
+
+    slot.innerHTML = visibleApps
+      .map((app) => {
+        const iconHtml = app.has_icon
+          ? `<img class="app-icon-img" src="${api.appIconUrl(app.app_path)}" alt="${escapeHtml(app.display_name)}" loading="lazy" data-app-icon-fallback="1" />`
+          : icons.appBox;
+
+        const archBadgeHtml = app.is_intel_only
+          ? `<span class="badge badge-yellow" title="仅含 x86_64/i386 指令集，在 Apple Silicon 上需通过 Rosetta 2 转译运行">Intel (Rosetta)</span>`
+          : app.arch_label
+            ? `<span class="badge badge-muted">${escapeHtml(app.arch_label)}</span>`
+            : "";
+
+        const badgesHtml = [
+          app.version ? `<span class="badge badge-muted">v${escapeHtml(app.version)}</span>` : "",
+          archBadgeHtml,
+          app.is_shortcut ? `<span class="badge badge-muted">快捷方式组件</span>` : "",
+          app.is_unused_90d && !app.is_protected
+            ? `<span class="badge badge-yellow">超 90 天未用</span>`
+            : "",
+          app.is_protected
+            ? `<span class="badge badge-muted">${icons.lock} 系统/代理保护</span>`
+            : app.is_running
+              ? `<span class="badge badge-red"><span class="status-dot dot-red"></span> 运行中 · 请先退出</span>`
+              : app.associated_items.length > 0
+                ? `<span class="badge badge-blue">含 ${app.associated_items.length} 项精确关联数据</span>`
+                : `<span class="badge badge-muted">仅主程序本体</span>`,
+        ].join("");
+
+        const rightActionHtml = app.is_protected
+          ? `<button class="btn btn-sm" disabled title="${escapeHtml(app.protect_reason || "受保护不可卸载")}">${icons.lock} 已保护</button>`
+          : app.is_running
+            ? app.can_graceful_quit
+              ? `<button class="btn btn-sm" data-quit-app-uninstall="1" data-quit-bid="${escapeHtml(app.bundle_id || "")}" data-quit-name="${escapeHtml(app.running_app || app.display_name)}">优雅退出并刷新</button>`
+              : `<button class="btn btn-sm" disabled title="请先退出运行中的软件">运行中</button>`
+            : `<button class="btn btn-sm btn-uninstall-soft" data-app-open-modal="${escapeHtml(app.id)}">卸载…</button>`;
+
+        return `
+          <div class="app-item-card ${app.is_protected ? "is-protected" : ""}" data-item-path="${escapeHtml(app.app_path)}">
+            <div class="app-item-head" data-app-row="${escapeHtml(app.id)}" style="${app.is_protected ? "cursor:default;" : ""}">
+              <div class="app-item-main">
+                <div class="app-icon-box">${iconHtml}</div>
+                <div style="min-width:0; flex:1;">
+                  <div class="scan-title-line">
+                    <span style="font-size:14.2px; font-weight:660;">${escapeHtml(app.display_name)}</span>
+                    ${badgesHtml}
+                  </div>
+                  <div class="muted tabular" style="margin-top:2px;">
+                    本体 ${app.app_size_human}${app.associated_size_bytes > 0 ? ` + 关联数据 ${app.associated_size_human}` : ""}${
+          app.last_used_label ? ` · ${escapeHtml(app.last_used_label)}` : ""
+        }${
+          app.bundle_id ? ` · <span style="opacity:0.78;">${escapeHtml(app.bundle_id)}</span>` : ""
+        }
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex; align-items:center; gap:12px;">
+                <div class="size-tag">${app.total_size_human}</div>
+                ${rightActionHtml}
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join("") +
+      (hasMoreApps
+        ? `<div style="display:flex; justify-content:center; padding-top:6px;">
+             <button type="button" class="btn btn-sm" id="btn-apps-load-more">显示更多应用程序（剩余 ${filtered.length - visibleApps.length} 款）</button>
+           </div>`
+        : "");
+
+    const moreAppsBtn = document.getElementById("btn-apps-load-more");
+    if (moreAppsBtn) {
+      moreAppsBtn.onclick = () => {
+        state.appsVisibleLimit += PAGE_SIZE_ITEMS;
+        renderAppCards();
+      };
+    }
+
+    slot.querySelectorAll("img[data-app-icon-fallback]").forEach((img) => {
+      img.onerror = () => {
+        const box = img.parentElement;
+        if (box) box.innerHTML = icons.appBox;
+      };
+    });
+    slot.querySelectorAll("[data-app-open-modal]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const app = d.items.find((x) => x.id === btn.dataset.appOpenModal);
+        if (app) openAppUninstallModal(app);
+      };
+    });
+    slot.querySelectorAll("[data-quit-app-uninstall]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        handleGracefulQuit(btn, {
+          bundleId: btn.getAttribute("data-quit-bid") || null,
+          appName: btn.getAttribute("data-quit-name") || null,
+          onExited: () => runAppsScan(),
+        });
+      };
+    });
+    slot.querySelectorAll("[data-app-row]").forEach((row) => {
+      row.onclick = () => {
+        const app = d.items.find((x) => x.id === row.dataset.appRow);
+        if (app && !app.is_protected) openAppUninstallModal(app);
+      };
+    });
+  }
+
+  const searchInput = document.getElementById("app-search-input");
+  if (searchInput) {
+    bindDebouncedSearch(searchInput, (val) => {
+      state.appsSearch = val;
+      state.appsVisibleLimit = PAGE_SIZE_ITEMS;
+      renderAppCards();
+    });
+  }
+  if (stickyToolbar) {
+    stickyToolbar.querySelectorAll("[data-app-filter]").forEach((btn) => {
+      btn.onclick = () => {
+        state.appsFilter = btn.dataset.appFilter || "all";
+        state.appsVisibleLimit = PAGE_SIZE_ITEMS;
+        stickyToolbar.querySelectorAll("[data-app-filter]").forEach((b) => {
+          b.classList.toggle("active", b === btn);
+        });
+        renderAppCards();
+      };
+    });
+  }
+  renderAppCards();
+}
+
+export async function runAppsScan() {
+  const token = beginScanToken();
+  const epoch = token.epoch;
+  const target = getAppsSubviewContainer();
+  hideAppsScanningChrome();
+  renderActionDock("");
+  renderScanningOrb(
+    "正在分析已安装软件及配套数据...",
+    "自动关联应用支持目录、缓存与沙盒容器体积，绝不触碰系统应用与代理软件",
+    async () => {
+      await cancelActiveScan(true, token.scanId);
+      if (epoch !== state.viewEpoch || state.view !== "leftovers" || state.appsSubTab !== "uninstall") {
+        return;
+      }
+      renderUninstallTab();
+      showToast("已停止当前应用扫描");
+    },
+    target,
+    {
+      emblemKey: "apps",
+      scanId: token.scanId,
+      stages: [
+        "正在扫描应用程序目录与软件配置清单",
+        "正在纯只读识别机器芯片架构",
+        "正在关联软件偏好、容器与支持文件真实占用",
+      ],
+    }
+  );
+  try {
+    const res = await api.scanApps(token.controller.signal, token.scanId);
+    if (
+      !isCurrentScan(token) ||
+      epoch !== state.viewEpoch ||
+      state.view !== "leftovers" ||
+      state.appsSubTab !== "uninstall"
+    ) {
+      return;
+    }
+    finishScanToken(token);
+    state.appsData = res;
+    state.appUninstallSelected.clear();
+    renderUninstallTab();
+  } catch (err) {
+    finishScanToken(token);
+    if (err && err.isAbort) return;
+    if (epoch !== state.viewEpoch || state.view !== "leftovers" || state.appsSubTab !== "uninstall") {
+      return;
+    }
+    target.innerHTML = `<div class="banner banner-danger">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+export function renderLeftoversView() {
+  const actions = document.getElementById("topbar-actions");
+  const container = getAppsSubviewContainer();
+  const stickyBar = document.getElementById("apps-sticky-bar");
+  const stickyToolbar = document.getElementById("apps-sticky-toolbar");
+  const stickyMeta = document.getElementById("apps-sticky-meta");
+  if (stickyToolbar) stickyToolbar.innerHTML = "";
+  if (!state.leftoverData) {
+    if (actions) actions.innerHTML = "";
+    renderAppsTopbarActions("");
+    if (stickyMeta) stickyMeta.textContent = "";
+    if (stickyBar) stickyBar.classList.add("is-empty");
+    renderActionDock("");
+    container.innerHTML = renderImmersiveStageHtml({
+      emblemKey: "apps",
+      title: "查找已卸载软件的残余文件",
+      desc: "自动对照已安装的应用程序列表，找出已删除软件遗留在支持目录、容器与偏好设置中的孤立配置。",
+      features: [
+        { icon: icons.featArchive, text: "高置信度与低置信度残余分层展示，先在访达核对" },
+        { icon: icons.featShield, text: "Apple 系统数据与全部代理客户端已受严格保护排除" },
+        { icon: icons.featLock, text: "默认全不勾选，仅由您确认后安全移入废纸篓" },
+      ],
+      ctaId: "btn-start-leftovers-inline",
+      ctaLabel: "比对",
+      ctaAria: "开始比对残余",
+    });
+    bindStageParallax(container);
+    document.getElementById("btn-start-leftovers-inline").onclick = runLeftoverScan;
+    return;
+  }
+  renderAppsTopbarActions(`<button class="btn" id="btn-scan-leftovers">${icons.refresh} 重新扫描</button>`);
+  document.getElementById("btn-scan-leftovers").onclick = runLeftoverScan;
+  if (stickyBar) stickyBar.classList.remove("is-empty");
+
+  const d = state.leftoverData;
+  if (stickyMeta) {
+    stickyMeta.innerHTML = `已对照 <strong>${d.installed_apps_count}</strong> 款软件`;
+  }
+  const selectedItems = d.items.filter((i) => state.leftoverSelected.has(i.path) && !i.is_blocked);
+  const selCount = selectedItems.length;
+  const selBytes = selectedItems.reduce((sum, i) => sum + i.size_bytes, 0);
+
+  const indexedItems = d.items.map((item, idx) => ({ item, idx }));
+  const highList = indexedItems.filter((x) => x.item.confidence !== "low");
+  const lowList = indexedItems.filter((x) => x.item.confidence === "low");
+  const visibleHigh = highList.slice(0, state.leftoverLimit);
+  const hasMoreHigh = highList.length > visibleHigh.length;
+  const highBytes = highList.reduce((sum, x) => sum + x.item.size_bytes, 0);
+  const lowBytes = lowList.reduce((sum, x) => sum + x.item.size_bytes, 0);
+
+  function renderLeftoverRow(entry) {
+    const { item, idx } = entry;
+    const checked = state.leftoverSelected.has(item.path) && !item.is_blocked;
+    const primaryTitle = item.display_name || item.name;
+    const subIdTag =
+      item.display_name && item.display_name !== item.name
+        ? `<span class="badge badge-muted">${escapeHtml(item.name)}</span>`
+        : "";
+    const inactiveTag =
+      item.days_inactive > 0
+        ? `<span class="badge badge-muted">已有 ${item.days_inactive} 天未使用</span>`
+        : "";
+    return `
+      <div class="scan-row ${item.is_blocked ? "blocked" : ""}" data-item-path="${escapeHtml(item.path)}">
+        <div class="scan-left">
+          <input type="checkbox" class="leftover-cb" data-lidx="${idx}" ${checked ? "checked" : ""} ${
+      item.is_blocked ? "disabled" : ""
+    } />
+          <div style="min-width:0; flex:1;">
+            <div class="scan-title-line">
+              <span>${escapeHtml(primaryTitle)}</span>
+              ${subIdTag}
+              ${inactiveTag}
+              <span class="badge badge-blue">${escapeHtml(item.location_type)}</span>
+            </div>
+            <div class="path-crumb" title="${escapeHtml(item.path)}">${escapeHtml(formatPathBreadcrumb(item.path))}</div>
+            <div class="scan-explain">${escapeHtml(joinExplain(item.what_is_it, item.after_delete))}</div>
+            <details class="tech-details">
+              <summary>查看完整路径</summary>
+              <div class="tech-details-body mono">${escapeHtml(item.path)}</div>
+            </details>
+          </div>
+        </div>
+        <div class="scan-right">
+          <div class="size-tag">${item.size_human}</div>
+          <div class="row-actions">
+            <button class="icon-action-btn" data-l-reveal="${idx}" title="在访达中定位">${icons.folder} <span>定位</span></button>
+            <button class="icon-action-btn" data-l-exclude="${idx}" title="永久排除">${icons.ban} <span>排除</span></button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const lowDrawerHtml = lowList.length
+    ? `
+      <details class="uncertain-drawer">
+        <summary class="uncertain-drawer-summary">
+          <span>更多不确定项（共 <strong class="tabular">${lowList.length}</strong> 项 · 体积 ${formatSize(lowBytes)} · 一般无需清理）</span>
+          <span class="muted">点击展开核对 ▾</span>
+        </summary>
+        <div class="item-list">
+          ${lowList.map(renderLeftoverRow).join("")}
+        </div>
+      </details>
+    `
+    : "";
+
+  container.innerHTML = `
+    <div class="banner banner-warn">
+      <div style="display:flex; align-items:center; gap:9px;">
+        <span class="status-dot dot-yellow"></span>
+        <span>已对照 <strong class="tabular">${d.installed_apps_count}</strong> 个已安装软件（近 14 天活跃及未知沙盒已自动隐藏）· 确认残留 <strong class="tabular">${highList.length}</strong> 项 (${formatSize(highBytes)}) · 默认全不勾选，请先核对</span>
+      </div>
+    </div>
+    <div class="item-list">
+      ${
+        visibleHigh.length
+          ? visibleHigh.map(renderLeftoverRow).join("")
+          : `<div class="card empty-state">未发现大体积高确信度的已卸载软件残留，当前环境较干净。</div>`
+      }
+    </div>
+    ${
+      hasMoreHigh
+        ? `<div class="load-more-row"><button class="btn" id="btn-leftover-more">展开更多 (还有 ${highList.length - visibleHigh.length} 项)</button></div>`
+        : ""
+    }
+    ${lowDrawerHtml}
+  `;
+
+  const updateLeftoversDockOnly = () => {
+    const nextSelectedItems = d.items.filter((i) => state.leftoverSelected.has(i.path) && !i.is_blocked);
+    const nextSelCount = nextSelectedItems.length;
+    const nextSelBytes = nextSelectedItems.reduce((s, i) => s + i.size_bytes, 0);
+    renderActionDock(`
+      <div class="dock-summary">
+        <span class="status-dot ${nextSelCount > 0 ? "dot-yellow" : "dot-muted"}"></span>
+        <span>已选 <strong>${nextSelCount}</strong> 项残余 · 预计移入废纸篓 <strong>${formatSize(nextSelBytes)}</strong></span>
+      </div>
+      <div class="dock-actions">
+        <button class="btn btn-sm" id="btn-leftovers-clear" ${nextSelCount === 0 ? "disabled" : ""}>清空选择</button>
+        <button class="btn btn-danger" id="btn-trash-leftovers" ${nextSelCount === 0 ? "disabled" : ""}>${icons.trash} 移入废纸篓 (${nextSelCount})</button>
+      </div>
+    `);
+    const clearLeftBtn = document.getElementById("btn-leftovers-clear");
+    if (clearLeftBtn) {
+      clearLeftBtn.onclick = () => {
+        state.leftoverSelected.clear();
+        container.querySelectorAll(".leftover-cb").forEach((cb) => {
+          cb.checked = false;
+        });
+        updateLeftoversDockOnly();
+      };
+    }
+    const trashLeftBtn = document.getElementById("btn-trash-leftovers");
+    if (trashLeftBtn) {
+      trashLeftBtn.onclick = () => {
+        confirmTrashItems(nextSelectedItems, async () => {
+          const receipt = await api.trashPaths(
+            nextSelectedItems.map((i) => i.path),
+            "leftover_cleanup"
+          );
+          return async () => {
+            closeModal();
+            const trashed = (receipt.results || [])
+              .filter((x) => x.status === "trashed")
+              .map((x) => x.real_path || x.path);
+            await animateRemovedRows(trashed);
+            showCombinedReceipt([receipt], runLeftoverScan);
+          };
+        });
+      };
+    }
+  };
+
+  updateLeftoversDockOnly();
+
+  container.querySelectorAll(".leftover-cb").forEach((cb) => {
+    cb.onchange = () => {
+      const item = d.items[Number(cb.dataset.lidx)];
+      if (!item) return;
+      if (cb.checked) state.leftoverSelected.add(item.path);
+      else state.leftoverSelected.delete(item.path);
+      updateLeftoversDockOnly();
+    };
+  });
+  container.querySelectorAll("[data-l-reveal]").forEach((btn) => {
+    btn.onclick = () => revealByPath(d.items[Number(btn.dataset.lReveal)].path);
+  });
+  container.querySelectorAll("[data-l-exclude]").forEach((btn) => {
+    btn.onclick = () => excludeByPath(d.items[Number(btn.dataset.lExclude)].path, runLeftoverScan);
+  });
+  const moreLeftBtn = document.getElementById("btn-leftover-more");
+  if (moreLeftBtn) {
+    moreLeftBtn.onclick = () => {
+      state.leftoverLimit += PAGE_SIZE_ITEMS;
+      renderLeftoversView();
+    };
+  }
+}
+
+export async function runLeftoverScan() {
+  const token = beginScanToken();
+  const epoch = token.epoch;
+  const target = getAppsSubviewContainer();
+  hideAppsScanningChrome();
+  renderActionDock("");
+  renderScanningOrb(
+    "正在对照已安装软件列表...",
+    "严格排除系统组件与全部代理软件，只列举孤立遗留数据",
+    async () => {
+      await cancelActiveScan(true, token.scanId);
+      if (epoch !== state.viewEpoch || state.view !== "leftovers" || state.appsSubTab !== "leftovers") {
+        return;
+      }
+      renderLeftoversView();
+      showToast("已停止当前比对");
+    },
+    target,
+    {
+      emblemKey: "apps",
+      stages: [
+        "正在盘点当前所有已安装应用 Bundle ID",
+        "正在交叉比对支持目录与沙盒容器",
+        "正在按活跃度过滤并锁定系统及代理配置",
+      ],
+    }
+  );
+  try {
+    const res = await api.scanLeftovers(token.controller.signal, token.scanId);
+    if (
+      !isCurrentScan(token) ||
+      epoch !== state.viewEpoch ||
+      state.view !== "leftovers" ||
+      state.appsSubTab !== "leftovers"
+    ) {
+      return;
+    }
+    finishScanToken(token);
+    state.leftoverData = res;
+    state.leftoverLimit = PAGE_SIZE_ITEMS;
+    state.leftoverSelected.clear();
+    renderLeftoversView();
+  } catch (err) {
+    finishScanToken(token);
+    if (err && err.isAbort) return;
+    if (epoch !== state.viewEpoch || state.view !== "leftovers" || state.appsSubTab !== "leftovers") {
+      return;
+    }
+    target.innerHTML = `<div class="banner banner-danger">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+// ==================== 5. NETWORK & PROXY DOCTOR ====================

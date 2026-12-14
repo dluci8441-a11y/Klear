@@ -75,11 +75,9 @@ jobs:
       - name: Run pre-build verification
         run: |
           bash -n build_app.sh scripts/build_dmg.sh start.command
-          node --check frontend/js/api.js
-          node --check frontend/js/icons.js
-          node --check frontend/js/emblems.js
-          node --check frontend/js/charts.js
-          node --check frontend/js/app.js
+          for f in frontend/js/*.js frontend/js/modules/*.js; do
+            node --check "$f"
+          done
           .venv/bin/python -c 's=open("frontend/css/style.css", encoding="utf-8").read(); assert s.count("{")==s.count("}"); print("CSS braces:", s.count("{"))'
           .venv/bin/python -m pytest -q
 

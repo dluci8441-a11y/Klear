@@ -22,6 +22,35 @@ from send2trash import send2trash as real_send2trash
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
 
+
+def _read_frontend_app_js() -> str:
+    """Concatenate native ES module entrypoint and submodules in logical order for contract checks."""
+    js_root = ROOT_DIR / "frontend" / "js"
+    mod_dir = js_root / "modules"
+    order = (
+        "state.js",
+        "ui.js",
+        "overview.js",
+        "cleanup.js",
+        "space.js",
+        "duplicates.js",
+        "apps.js",
+        "network.js",
+        "actions.js",
+        "overlays.js",
+    )
+    parts: list[str] = []
+    if mod_dir.is_dir():
+        for name in order:
+            p = mod_dir / name
+            if p.is_file():
+                parts.append(p.read_text(encoding="utf-8"))
+        for extra in sorted(mod_dir.glob("*.js")):
+            if extra.name not in order:
+                parts.append(extra.read_text(encoding="utf-8"))
+    parts.append((js_root / "app.js").read_text(encoding="utf-8"))
+    return "\n".join(parts)
+
 from backend.app import create_app  # noqa: E402
 from backend.network_doctor import (  # noqa: E402
     NetworkDoctor,
@@ -1065,7 +1094,7 @@ def test_trash_directory_dedicated_protection(sandbox):
 
 def test_frontend_polish_contracts():
     css = (ROOT_DIR / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
-    js = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    js = _read_frontend_app_js()
     html = (ROOT_DIR / "frontend" / "index.html").read_text(encoding="utf-8")
 
     assert ".main-drag-spacer" in css and "main-drag-spacer" in html
@@ -1198,7 +1227,7 @@ def test_dejargonized_frontend_and_global_error_handling(sandbox):
     assert "/api/preview/thumbnail" in route_paths
 
     html = (ROOT_DIR / "frontend" / "index.html").read_text(encoding="utf-8")
-    app_js = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_js = _read_frontend_app_js()
     charts_js = (ROOT_DIR / "frontend" / "js" / "charts.js").read_text(encoding="utf-8")
     combined = html + "\n" + app_js + "\n" + charts_js
     for jargon in ("DaisyDisk", "Czkawka", "osascript", "Purgeable", "ExceptionsList", "send2trash"):
@@ -1420,7 +1449,7 @@ def test_macos_native_user_system_dirs_protected_and_friendly_names(sandbox):
 
 
 def test_initial_idle_views_hide_duplicate_topbar_buttons():
-    app_js = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_js = _read_frontend_app_js()
 
     ov_start = app_js.index("async function loadOverview()")
     cl_start = app_js.index("function renderCleanupView()")
@@ -2030,7 +2059,7 @@ def test_network_full_process_name_tun_probe_and_clean_copy(sandbox, monkeypatch
         for bad in ("V2Ray", "VMess", "Clash TLS"):
             assert bad not in label
 
-    app_js = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_js = _read_frontend_app_js()
     net_sec = app_js[app_js.index("function loadNetworkView()") : app_js.index("async function runNetworkDiagnose()")]
     top_sec = net_sec[: net_sec.index("function renderNetworkView()")]
     assert "btn-net-refresh" in top_sec
@@ -2319,7 +2348,7 @@ def test_chat_apps_decoupled_card_and_scan_cancellation(sandbox):
                 assert bad not in it.name, f"标题不应含冗余英文括号: {it.name}"
 
     # Frontend contracts: compact top strip + 3-part viewport modal + auto-scan cleanup view
-    app_js = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_js = _read_frontend_app_js()
     css = (ROOT_DIR / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
 
     # 1. Topbar chat cleaner trigger & 3-part viewport modal (dead inline strip removed)
@@ -2800,7 +2829,7 @@ def test_resident_and_occupied_logs_denoising_and_desktop_menu_contracts(sandbox
     ):
         assert token in desktop_src
 
-    app_js = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_js = _read_frontend_app_js()
     assert "优雅退出并刷新" in app_js
     assert "window.__klearToggleTheme" in app_js
     assert "window.__klearRefreshView" in app_js
@@ -2879,7 +2908,7 @@ def test_phase2_p1_hardening_cancel_lsof_menu_singleton_and_ui_contracts(sandbox
     assert "terminate_(None)" in desktop_src
 
     # 6. UI/UX, Dark Mode, Modal Stack, Focus Trap & Accessibility contracts
-    app_js = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_js = _read_frontend_app_js()
     css = (ROOT_DIR / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
     assert "restoreParent" in app_js
     assert "activeModalOnClose" in app_js
@@ -3019,7 +3048,7 @@ def test_mdls_last_used_parser_and_conservative_null_handling(sandbox, monkeypat
 
 def test_ux_wave2_dual_ring_skeleton_and_app_filters_contracts():
     charts_js = (ROOT_DIR / "frontend" / "js" / "charts.js").read_text(encoding="utf-8")
-    app_js = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_js = _read_frontend_app_js()
     css = (ROOT_DIR / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
 
     # 1. Dual-ring sunburst outer ring & drillable folder semantics
@@ -3047,7 +3076,7 @@ def test_ux_wave2_dual_ring_skeleton_and_app_filters_contracts():
 
 def test_space_tab_three_way_layout_compact_strip_and_svg_tspan_contracts():
     charts_js = (ROOT_DIR / "frontend" / "js" / "charts.js").read_text(encoding="utf-8")
-    app_js = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_js = _read_frontend_app_js()
     css = (ROOT_DIR / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
 
     # 1. 3-segment topbar tabs & dedicated large-files tab + jump button
@@ -3241,11 +3270,13 @@ windowObj.KlearAPI = {
   getNetworkStatus: () => { const d = deferred(); pending.network.push(d); return d.promise; },
 };
 
+const path = require("path");
+const { pathToFileURL } = require("url");
 vm.runInThisContext(fs.readFileSync("frontend/js/icons.js", "utf8"));
 vm.runInThisContext(fs.readFileSync("frontend/js/charts.js", "utf8"));
-vm.runInThisContext(fs.readFileSync("frontend/js/app.js", "utf8"));
 
 (async () => {
+  await import(pathToFileURL(path.resolve("frontend/js/app.js")).href);
   for (const fn of (docListeners["DOMContentLoaded"] || [])) fn();
   await new Promise((r) => setTimeout(r, 25));
 
@@ -3472,10 +3503,13 @@ global.document = {
   getElementById: (id) => ids.get(id) || null, querySelectorAll: () => [], addEventListener() {},
 };
 
+const path = require("path");
+const { pathToFileURL } = require("url");
 vm.runInThisContext(fs.readFileSync("frontend/js/icons.js", "utf8"));
 vm.runInThisContext(fs.readFileSync("frontend/js/charts.js", "utf8"));
-vm.runInThisContext(fs.readFileSync("frontend/js/app.js", "utf8"));
 
+(async () => {
+await import(pathToFileURL(path.resolve("frontend/js/app.js")).href);
 const calc = global.window.__klearComputeHealthScore;
 const GIB = 1024 * 1024 * 1024;
 
@@ -3518,6 +3552,7 @@ assert.strictEqual(degraded.score, 26);
 assert.strictEqual(degraded.deductions.length, 6);
 assert.strictEqual(degraded.tier.label, "建议整理");
 console.log(JSON.stringify({ ok: true, perfectScore: perfect.score, degradedScore: degraded.score }));
+})().catch((e) => { console.error(e); process.exit(1); });
 """
     proc = subprocess.run([node_bin, "-e", script], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=15)
     assert proc.returncode == 0, f"Node score test failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
@@ -3666,10 +3701,13 @@ global.document = {
   createElement: () => mkEl(),
 };
 
+const path = require("path");
+const { pathToFileURL } = require("url");
 vm.runInThisContext(fs.readFileSync("frontend/js/icons.js", "utf8"));
 vm.runInThisContext(fs.readFileSync("frontend/js/charts.js", "utf8"));
-vm.runInThisContext(fs.readFileSync("frontend/js/app.js", "utf8"));
 
+(async () => {
+await import(pathToFileURL(path.resolve("frontend/js/app.js")).href);
 const mutate = global.window.__klearMutateSpaceData;
 const GIB = 1024 * 1024 * 1024;
 const spaceData = {
@@ -3726,9 +3764,13 @@ assert.strictEqual(spaceData.top_entries[0].percent, 100);
 assert.strictEqual(spaceData.large_files.length, 0);
 
 // Assert executeSpaceTrash uses local mutation + undo toast and NEVER calls runSpaceScan after trash
-const appSrc = fs.readFileSync("frontend/js/app.js", "utf8");
+const spaceSrc = fs.readFileSync("frontend/js/modules/space.js", "utf8");
+const appSrc = [
+  fs.readFileSync("frontend/js/app.js", "utf8"),
+  ...fs.readdirSync("frontend/js/modules").filter((f) => f.endsWith(".js")).map((f) => fs.readFileSync("frontend/js/modules/" + f, "utf8")),
+].join("\n");
 assert.ok(!appSrc.includes("overviewTime"), "overviewTime state must be removed");
-const execFn = appSrc.slice(appSrc.indexOf("function executeSpaceTrash("), appSrc.indexOf("function renderSpaceLensTab("));
+const execFn = spaceSrc.slice(spaceSrc.indexOf("function executeSpaceTrash("), spaceSrc.indexOf("export function renderSpaceLensTab("));
 assert.ok(execFn.includes("mutateSpaceDataAfterTrash("));
 assert.ok(execFn.includes("一键撤销还原"));
 assert.ok(execFn.includes("showCombinedReceipt([receipt], null)"));
@@ -3736,6 +3778,7 @@ const beforeToast = execFn.slice(0, execFn.indexOf("onAction:"));
 assert.ok(!beforeToast.includes("runSpaceScan"), "Trash completion must NOT call runSpaceScan");
 
 console.log(JSON.stringify({ ok: true }));
+})().catch((e) => { console.error(e); process.exit(1); });
 """
     proc = subprocess.run([node_bin, "-e", script], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=15)
     assert proc.returncode == 0, f"Space mutation test failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
@@ -4229,13 +4272,17 @@ const svgHtml = chartCtx.window.KlearCharts.renderSunburst({
 assert.ok(svgHtml.includes("sunburst-svg is-entering"), "Sunburst SVG missing is-entering class");
 assert.ok(svgHtml.includes("--tx:") && svgHtml.includes("--ty:"), "Sunburst slices missing --tx/--ty radial offsets");
 
-// 2. Check duplicate shallow/archive path priority heuristic extracted from app.js
-const appSrc = fs.readFileSync("frontend/js/app.js", "utf8");
-const fnStart = appSrc.indexOf("function scoreDuplicateKeepPriority(");
-const fnEnd = appSrc.indexOf("window.__klearScoreDupKeep = scoreDuplicateKeepPriority;");
+// 2. Check duplicate shallow/archive path priority heuristic extracted from duplicates.js
+const dupSrc = fs.readFileSync("frontend/js/modules/duplicates.js", "utf8");
+const appSrc = [
+  fs.readFileSync("frontend/js/app.js", "utf8"),
+  ...fs.readdirSync("frontend/js/modules").filter((f) => f.endsWith(".js")).map((f) => fs.readFileSync("frontend/js/modules/" + f, "utf8")),
+].join("\n");
+const fnStart = dupSrc.indexOf("function scoreDuplicateKeepPriority(");
+const fnEnd = dupSrc.indexOf("window.__klearScoreDupKeep = scoreDuplicateKeepPriority;");
 assert.ok(fnStart > 0 && fnEnd > fnStart, "scoreDuplicateKeepPriority helper must exist");
 const scoreCtx = vm.createContext({ window: {} });
-vm.runInContext(appSrc.slice(fnStart, fnEnd + 55), scoreCtx);
+vm.runInContext(dupSrc.slice(fnStart, fnEnd + 55), scoreCtx);
 const scoreFn = scoreCtx.window.__klearScoreDupKeep;
 
 const sDocs = scoreFn("/Users/test/Documents/report.pdf", 200);
@@ -4818,7 +4865,7 @@ def test_phase4_round2_menu_and_frontend_contracts():
     for dom_id in ("cmdk-backdrop", "cmdk-input", "cmdk-list", "ctx-menu"):
         assert f'id="{dom_id}"' in index_src
 
-    app_src = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_src = _read_frontend_app_js()
     for sym in (
         "__klearOpenCommandPalette",
         "spaceHistoryStack",
@@ -4928,7 +4975,7 @@ def test_flagship_aurora_visual_contracts(sandbox):
     view_enter_block = css_src[css_src.index("@keyframes view-enter {") : css_src.index("@keyframes modal-backdrop-in")]
     assert "translateY" not in view_enter_block, "@keyframes view-enter on scroll container must be opacity-only"
 
-    app_src = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_src = _read_frontend_app_js()
     assert "health-score-pill" not in app_src, "Overview must not render central .health-score-pill"
     assert "space-bar-row" not in app_src, "Space bar row must be completely removed"
     for sym in (
@@ -5133,7 +5180,7 @@ def test_stage5_pinned_tilde_anchoring_and_dead_ui_cleanup(sandbox):
     ):
         assert dead_tok not in css_src, f"Dead CSS token still present: {dead_tok}"
 
-    app_src = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_src = _read_frontend_app_js()
     for sym in ("has-open-popover", "closeBentoInfoPopovers", "cleanupExpandedPaths", "cleanupReadonlyOpen", "getScanProgress"):
         assert sym in app_src
 
@@ -5411,7 +5458,7 @@ def test_batch1_trash_fda_notice_desktop_port_and_escaping(sandbox, monkeypatch)
     css_src = (ROOT_DIR / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
     m_cmdk = re.search(r"\.cmdk-backdrop\s*\{[^}]*z-index:\s*(\d+)", css_src)
     assert m_cmdk and int(m_cmdk.group(1)) >= 120
-    app_src = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_src = _read_frontend_app_js()
     assert "p && p.found === true && p.done === true" in app_src
     assert "escapeHtml(formatFriendlyTime(" in app_src
     assert "function isTrashInProgress()" in app_src
@@ -5910,15 +5957,16 @@ def test_v101_hardening_and_regressions(tmp_path: Path, monkeypatch) -> None:
             return _FakeProc("/Applications/Warp.app/Contents/MacOS/stable")
         return _FakeProc("/Library/Application Support/Cloudflare/warp-svc")
 
-    monkeypatch.setattr("backend.network_doctor.psutil.Process", _fake_psutil_proc)
-    monkeypatch.setattr(
-        guard,
-        "_read_app_plist_meta",
-        lambda b: {"bundle_id": "dev.warp.Warp-Stable", "name": "Warp", "executable": "stable"}
-        if "Warp.app" in b
-        else {"bundle_id": "", "name": "", "executable": ""},
-    )
-    enriched = doc.enrich_listening_ports(fake_rows, guard=guard)
+    with monkeypatch.context() as mp:
+        mp.setattr("backend.network_doctor.psutil.Process", _fake_psutil_proc)
+        mp.setattr(
+            guard,
+            "_read_app_plist_meta",
+            lambda b: {"bundle_id": "dev.warp.Warp-Stable", "name": "Warp", "executable": "stable"}
+            if "Warp.app" in b
+            else {"bundle_id": "", "name": "", "executable": ""},
+        )
+        enriched = doc.enrich_listening_ports(fake_rows, guard=guard)
     by_pid = {r["pid"]: r for r in enriched}
     assert by_pid[1001]["proxy_tag"] is None
     assert by_pid[1001]["is_protected"] is False
@@ -6187,7 +6235,7 @@ def test_v102_safety_perf_and_ui_regressions(tmp_path: Path, monkeypatch) -> Non
     # 9. Frontend Dark Mode accent override, Quick Look attr on Space Lens, and zero bloat rules
     css_src = (ROOT_DIR / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
     charts_src = (ROOT_DIR / "frontend" / "js" / "charts.js").read_text(encoding="utf-8")
-    app_js_src = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_js_src = _read_frontend_app_js()
     assert 'html[data-theme="dark"][data-accent="purple"] .btn-primary' in css_src
     assert "data-ql-path" in charts_src and 'tabindex="0"' in charts_src
     assert "appsVisibleLimit" in app_js_src
@@ -6336,7 +6384,7 @@ def test_v110_native_dnd_dev_caches_and_large_filters(sandbox):
     # 4. Frontend contracts for DnD overlay, titlebar drag, large-file filters & ⌘O
     index_src = (ROOT_DIR / "frontend" / "index.html").read_text(encoding="utf-8")
     api_src = (ROOT_DIR / "frontend" / "js" / "api.js").read_text(encoding="utf-8")
-    app_src = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    app_src = _read_frontend_app_js()
 
     assert 'id="drop-overlay"' in index_src
     assert 'class="topbar pywebview-drag-region"' in index_src
@@ -6351,6 +6399,62 @@ def test_v110_native_dnd_dev_caches_and_large_filters(sandbox):
         "__klearOpenSpaceFolder",
     ):
         assert sym in app_src
+
+
+def test_frontend_native_es_modules_architecture():
+    """Verify native browser ES Modules split keeps zero bundlers, thin entrypoint, and acyclic DAG."""
+    index_src = (ROOT_DIR / "frontend" / "index.html").read_text(encoding="utf-8")
+    assert '<script type="module" src="/static/js/app.js"></script>' in index_src
+
+    js_root = ROOT_DIR / "frontend" / "js"
+    mod_dir = js_root / "modules"
+    expected_mods = (
+        "state.js",
+        "ui.js",
+        "actions.js",
+        "overview.js",
+        "cleanup.js",
+        "space.js",
+        "duplicates.js",
+        "apps.js",
+        "network.js",
+        "overlays.js",
+    )
+    for mod in expected_mods:
+        assert (mod_dir / mod).is_file(), f"Missing ES module: {mod}"
+
+    entry_lines = (js_root / "app.js").read_text(encoding="utf-8").splitlines()
+    assert len(entry_lines) < 700, f"Expected thin entrypoint < 700 lines, got {len(entry_lines)}"
+
+    # Zero npm/bundler artifacts
+    for forbidden in ("package.json", "package-lock.json", "vite.config.js", "webpack.config.js", "node_modules"):
+        assert not (ROOT_DIR / forbidden).exists(), f"Unexpected bundler artifact: {forbidden}"
+
+    # Static acyclic import graph (DAG) check
+    files = [js_root / "app.js", *[mod_dir / m for m in expected_mods]]
+    graph: dict[str, list[str]] = {}
+    for f in files:
+        src = f.read_text(encoding="utf-8")
+        deps: list[str] = []
+        for imp in re.finditer(r'from\s+"([^"]+)"', src):
+            target = (f.parent / imp.group(1)).resolve().relative_to(js_root.resolve())
+            deps.append(str(target))
+        graph[str(f.relative_to(js_root))] = deps
+
+    state_vis: dict[str, int] = {}
+
+    def dfs(node: str, stack: list[str]) -> None:
+        if state_vis.get(node) == 1:
+            raise AssertionError(f"Circular ES module import detected: {stack + [node]}")
+        if state_vis.get(node) == 2:
+            return
+        state_vis[node] = 1
+        for nxt in graph.get(node, []):
+            dfs(nxt, stack + [node])
+        state_vis[node] = 2
+
+    for n in graph:
+        dfs(n, [])
 
 
 

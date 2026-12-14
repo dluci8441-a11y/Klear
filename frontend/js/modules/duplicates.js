@@ -1,0 +1,985 @@
+/* Exact Duplicate Finder and Similar Image Perceptual Matcher. */
+import { api, icons, state, PAGE_SIZE_DUP_GROUPS } from "./state.js";
+import {
+  escapeHtml,
+  openModal,
+  closeModal,
+  showToast,
+  formatSize,
+  formatFriendlyTime,
+  formatPathBreadcrumb,
+  beginScanToken,
+  isCurrentScan,
+  finishScanToken,
+  cancelActiveScan,
+  renderActionDock,
+  renderScanningOrb,
+  animateRemovedRows,
+  syncAllSegIndicators,
+} from "./ui.js";
+import { confirmTrashItems, quickLookByPath, revealByPath, showCombinedReceipt, openImageLightbox } from "./actions.js";
+import { bindSpaceCrumbBarEvents, formatSpaceIdleTargetLabel, renderSpaceDirMenuHtml } from "./space.js";
+
+export function scoreDuplicateKeepPriority(filePath, mtime = 0) {
+  const raw = String(filePath || "");
+  const lower = raw.toLowerCase();
+  const parts = raw.split("/").filter(Boolean);
+  const depth = parts.length;
+  const baseName = (parts[parts.length - 1] || "").toLowerCase();
+
+  const archiveTokens = [
+    "/documents/", "/pictures/", "/movies/", "/music/",
+    "/projects/", "/archive/", "/work/", "/归档/", "/素材/",
+  ];
+  const inboxTokens = ["/downloads/", "/desktop/", "/tmp/", "/temp/"];
+  const looksCopyName =
+    /副本| copy(\.[^.]*)?$| \(\d+\)(\.[^.]*)?$|_\d+(\.[^.]*)?$/.test(baseName);
+
+  let tier = 1;
+  if (inboxTokens.some((tok) => lower.includes(tok)) || looksCopyName) {
+    tier = 2;
+  } else if (archiveTokens.some((tok) => lower.includes(tok))) {
+    tier = 0;
+  }
+  return {
+    tier,
+    depth,
+    len: raw.length,
+    mtime: Number(mtime) || 0,
+    path: raw,
+  };
+}
+window.__klearScoreDupKeep = scoreDuplicateKeepPriority;
+
+export function renderDuplicateTab() {
+  const container = document.getElementById("view-container");
+  const modeBarHtml = `
+    <div class="subtab-bar">
+      <div class="seg-control">
+        <button class="seg-btn ${state.dupMode === "exact" ? "active" : ""}" id="dup-mode-exact">完全相同的文件</button>
+        <button class="seg-btn ${state.dupMode === "similar" ? "active" : ""}" id="dup-mode-similar">画面相似的图片</button>
+      </div>
+    </div>
+  `;
+  if (state.dupMode === "similar") {
+    renderSimilarImagesTab(container, modeBarHtml);
+    return;
+  }
+
+  const d = state.dupData;
+  const defaultTarget = state.dupTargetPath || (d && d.target_path) || "~/Downloads";
+
+  const filteredGroups = d
+    ? d.groups.filter((g) => {
+        if (state.dupFilter === "same_name") return !g.has_different_names;
+        if (state.dupFilter === "diff_name") return g.has_different_names;
+        return true;
+      })
+    : [];
+
+  const sameNameCount = d ? d.groups.filter((g) => !g.has_different_names).length : 0;
+  const diffNameCount = d ? d.groups.filter((g) => g.has_different_names).length : 0;
+
+  let selCount = 0;
+  let selBytes = 0;
+  if (d) {
+    d.groups.forEach((g) => {
+      g.files.forEach((f) => {
+        if (state.dupSelected.has(f.path) && f.can_trash) {
+          selCount += 1;
+          selBytes += g.size_bytes;
+        }
+      });
+    });
+  }
+
+  const visibleGroups = filteredGroups.slice(0, state.dupGroupLimit);
+  const hasMoreGroups = filteredGroups.length > visibleGroups.length;
+
+  const groupsHtml = d
+    ? visibleGroups.length
+      ? visibleGroups
+          .map((g, gidx) => {
+            const isExpanded = state.dupExpanded.has(g.group_id);
+            const uncheckedCount = g.files.filter((f) => !state.dupSelected.has(f.path)).length;
+            const selectedInGroup = g.files.filter((f) => state.dupSelected.has(f.path) && f.can_trash).length;
+            const firstThumb = g.is_image ? api.thumbnailUrl(g.files[0].path) : "";
+
+            return `
+              <div class="dup-group-card" data-dup-group-idx="${gidx}">
+                <div class="dup-group-head" data-dup-toggle="${gidx}">
+                  <div style="display:flex; align-items:center; gap:12px; min-width:0;">
+                    ${
+                      g.is_image
+                        ? `<button class="dup-thumb-btn" data-thumb-group="${gidx}" title="点击查看大图"><img src="${firstThumb}" loading="lazy" alt="缩略图" /></button>`
+                        : `<div class="dup-thumb-btn">${icons.image}</div>`
+                    }
+                    <div style="min-width:0;">
+                      <div class="scan-title-line">
+                        <span>${escapeHtml(g.files[0].name)}</span>
+                        <span class="badge badge-muted">${g.files.length} 份内容 100% 相同</span>
+                        ${
+                          g.has_different_names
+                            ? `<span class="badge badge-yellow">不同文件名</span>`
+                            : `<span class="badge badge-green">同名副本</span>`
+                        }
+                        <span class="badge badge-red dup-group-sel-badge ${selectedInGroup > 0 ? "" : "hidden"}">已选清理 ${selectedInGroup} 份</span>
+                      </div>
+                      <div class="muted tabular" style="margin-top:2px;">
+                        单文件 ${g.size_human} · 最多可省 <strong>${g.wasted_human}</strong>
+                      </div>
+                    </div>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+                    <span class="muted">${isExpanded ? "收起" : "展开核对"}</span>
+                    <span style="display:inline-flex; transform:${isExpanded ? "rotate(180deg)" : "rotate(0deg)"}; transition:transform 0.15s;">${icons.chevronDown}</span>
+                  </div>
+                </div>
+                ${
+                  g.has_different_names
+                    ? `<div class="dup-diff-banner">${icons.alertTriangle} <span>这组文件内容完全相同，但文件名不同，可能是不同编号文件夹的配套素材，删除前请确认。</span></div>`
+                    : ""
+                }
+                ${
+                  isExpanded
+                    ? `<div class="dup-group-body">
+                        ${g.files
+                          .map((f, fidx) => {
+                            const checked = state.dupSelected.has(f.path);
+                            const isLastSurvivor = !checked && uncheckedCount <= 1;
+                            const disabled = !f.can_trash || isLastSurvivor;
+                            const rowCls = checked ? "is-trash" : "is-keep";
+                            const statusBadge = !f.can_trash
+                              ? `<span class="badge badge-muted dup-row-status-badge">受保护</span>`
+                              : checked
+                              ? `<span class="badge badge-red dup-row-status-badge">待移入废纸篓</span>`
+                              : `<span class="badge badge-green dup-row-status-badge">${isLastSurvivor ? "至少保留 1 份" : "将保留"}</span>`;
+                            const thumbHtml = g.is_image
+                              ? `<button class="dup-thumb-btn" data-thumb-g="${gidx}" data-thumb-f="${fidx}" title="点击放大预览图片"><img src="${api.thumbnailUrl(f.path)}" loading="lazy" alt="${escapeHtml(f.name)}" /></button>`
+                              : "";
+
+                            return `
+                              <div class="dup-file-row ${rowCls}" tabindex="0" data-ql-path="${escapeHtml(f.path)}" data-ctx-type="dup" data-ctx-group-id="${escapeHtml(g.group_id)}" data-ctx-path="${escapeHtml(f.path)}">
+                                <div class="scan-left" style="align-items:center;">
+                                  <input type="checkbox" class="dup-cb" data-dg="${gidx}" data-df="${fidx}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} />
+                                  ${thumbHtml}
+                                  <div style="min-width:0; flex:1;">
+                                    <div class="scan-title-line">
+                                      <span>${escapeHtml(f.name)}</span>
+                                      ${statusBadge}
+                                    </div>
+                                    <div class="path-crumb" title="${escapeHtml(f.path)}">${escapeHtml(formatPathBreadcrumb(f.path))}</div>
+                                    <div class="muted tabular" style="margin-top:2px;">修改于 ${escapeHtml(formatFriendlyTime(f.mtime_iso))}</div>
+                                    <details class="tech-details">
+                                      <summary>查看完整路径</summary>
+                                      <div class="tech-details-body mono">${escapeHtml(f.path)}</div>
+                                    </details>
+                                  </div>
+                                </div>
+                                <div class="row-actions" style="opacity:1;">
+                                  <button class="icon-action-btn" data-dup-ql-g="${gidx}" data-dup-ql-f="${fidx}" title="快速预览（或选中行后按空格）">${icons.eye} <span>预览</span></button>
+                                  <button class="icon-action-btn" data-dup-reveal-g="${gidx}" data-dup-reveal-f="${fidx}" title="在访达中定位">${icons.folder} <span>定位</span></button>
+                                </div>
+                              </div>
+                            `;
+                          })
+                          .join("")}
+                      </div>`
+                    : ""
+                }
+              </div>
+            `;
+          })
+          .join("")
+      : `<div class="card empty-state">当前筛选条件下暂无重复文件</div>`
+    : "";
+
+  const bodyHtml = d
+    ? `
+      <div class="banner banner-success">
+        <div class="tabular">
+          发现 <strong>${d.total_groups}</strong> 组内容 100% 相同的文件 · 最多可节省 <strong>${d.total_wasted_human}</strong>（系统会强制每组至少保留 1 份，绝不会全部删光）
+        </div>
+        <details class="tech-details" style="margin-top:0;">
+          <summary>查看技术细节</summary>
+          <div class="tech-details-body tabular">已扫描文件 ${d.funnel.total_files_scanned} 个 → 同体积候选 ${d.funnel.stage1_size_candidates} 个 → 局部比对 ${d.funnel.stage2_partial_hash_candidates} 个 → 完全一致 ${d.funnel.stage3_exact_duplicate_files} 个</div>
+        </details>
+      </div>
+
+      <div class="category-tabs">
+        <button class="cat-pill ${state.dupFilter === "all" ? "active" : ""}" data-dfilter="all">全部重复 (${d.groups.length})</button>
+        <button class="cat-pill ${state.dupFilter === "same_name" ? "active" : ""}" data-dfilter="same_name">仅看同名重复 · 推荐优先清 (${sameNameCount})</button>
+        <button class="cat-pill ${state.dupFilter === "diff_name" ? "active" : ""}" data-dfilter="diff_name">不同名但内容相同 (${diffNameCount})</button>
+      </div>
+
+      <div class="dup-strategy-bar">
+        <button class="btn btn-sm" id="btn-keep-shallow" title="优先保留文稿/图片等浅层归档路径，自动勾选下载目录与深层副本">优先保留浅层/归档路径</button>
+        <button class="btn btn-sm" id="btn-keep-oldest">保留最早，选其余</button>
+        <button class="btn btn-sm" id="btn-keep-newest">保留最新，选其余</button>
+        <label class="toggle-pill" title="开启后，所有一键勾选策略仅作用于文件名完全相同的组，自动跳过不同名素材组">
+          <input type="checkbox" id="cb-dup-same-name-only" ${state.dupSameNameOnly ? "checked" : ""} />
+          <span>仅在同名副本中勾选</span>
+        </label>
+      </div>
+
+      <div class="item-list">${groupsHtml}</div>
+      ${
+        hasMoreGroups
+          ? `<div class="load-more-row"><button class="btn" id="btn-dup-more">展开更多重复组 (还有 ${filteredGroups.length - visibleGroups.length} 组)</button></div>`
+          : ""
+      }
+    `
+    : `<div class="card empty-state">选择一个文件夹（如「下载」或素材目录），帮您找出内容完全相同的重复图片与文件。每组都会强制至少保留 1 份，支持图片缩略图预览核对。</div>`;
+
+  container.innerHTML = `
+    <div class="card">
+      <div class="dup-header-bar">
+        ${modeBarHtml}
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="muted tabular" title="${escapeHtml(defaultTarget)}">目标：<strong style="color:var(--text-primary);">${escapeHtml(formatSpaceIdleTargetLabel(defaultTarget))}</strong></span>
+          ${renderSpaceDirMenuHtml(defaultTarget, {
+            extraPresets: [
+              { path: "~/Downloads", label: "下载 (~/Downloads)" },
+              { path: "~/Desktop", label: "桌面 (~/Desktop)" },
+              { path: "~/Documents", label: "文稿 (~/Documents)" },
+              { path: "~", label: "主目录 (~)" },
+            ],
+          })}
+          <label class="toggle-pill" title="关闭后可找出 1 KB ~ 1 MB 的零碎小文件">
+            <input type="checkbox" id="cb-dup-skip-small" ${state.dupSkipSmall ? "checked" : ""} />
+            <span>跳过 &lt;1 MB</span>
+          </label>
+          <button class="btn btn-primary btn-sm" id="btn-run-dup">${icons.search} ${d ? "重新查找" : "查找重复文件"}</button>
+        </div>
+      </div>
+    </div>
+    ${bodyHtml}
+  `;
+  syncAllSegIndicators(true);
+  bindSpaceCrumbBarEvents(container, defaultTarget, {
+    onSelectDir: (nextDir) => {
+      state.dupTargetPath = nextDir;
+      runDuplicateScan(nextDir);
+    },
+    onReRender: () => renderDuplicateTab(),
+  });
+
+  const bindDupDockEvents = () => {
+    const dupClear = document.getElementById("btn-dup-clear");
+    if (dupClear) {
+      dupClear.onclick = () => {
+        state.dupSelected.clear();
+        if (d) {
+          visibleGroups.forEach((_, gidx) => syncDupGroupUI(gidx));
+        }
+        updateDupDockOnly();
+      };
+    }
+    const dupTrash = document.getElementById("btn-dup-trash");
+    if (dupTrash && d) {
+      dupTrash.onclick = () => {
+        const metaByPath = new Map();
+        d.groups.forEach((g) => {
+          g.files.forEach((f) => {
+            metaByPath.set(f.path, { size_bytes: g.size_bytes, size_human: g.size_human });
+          });
+        });
+        const paths = [...state.dupSelected];
+        const groupLists = d.groups.map((g) => g.files.map((f) => f.path));
+        confirmTrashItems(
+          paths.map((p) => {
+            const meta = metaByPath.get(p) || {};
+            return {
+              name: p.split("/").pop(),
+              path: p,
+              size_bytes: meta.size_bytes,
+              size_human: meta.size_human || "",
+            };
+          }),
+          async () => {
+            const receipt = await api.trashPaths(paths, "manual_duplicate", groupLists);
+            return async () => {
+              closeModal();
+              showCombinedReceipt([receipt], async () => runDuplicateScan(d.target_path));
+            };
+          }
+        );
+      };
+    }
+  };
+
+  const updateDupDockOnly = () => {
+    if (!d || !d.groups.length) {
+      renderActionDock("");
+      return;
+    }
+    let nextCount = 0;
+    let nextBytes = 0;
+    d.groups.forEach((g) => {
+      g.files.forEach((f) => {
+        if (state.dupSelected.has(f.path) && f.can_trash) {
+          nextCount += 1;
+          nextBytes += g.size_bytes;
+        }
+      });
+    });
+    renderActionDock(`
+      <div class="dock-summary">
+        <span class="status-dot ${nextCount > 0 ? "dot-blue" : "dot-muted"}"></span>
+        <span>已选 <strong>${nextCount}</strong> 个副本 · 预计移入废纸篓 <strong>${formatSize(nextBytes)}</strong></span>
+      </div>
+      <div class="dock-actions">
+        <button class="btn btn-sm" id="btn-dup-clear">清空选择</button>
+        <button class="btn btn-danger" id="btn-dup-trash" ${nextCount === 0 ? "disabled" : ""}>${icons.trash} 移入废纸篓 (${nextCount})</button>
+      </div>
+    `);
+    bindDupDockEvents();
+  };
+
+  const syncDupGroupUI = (gidx) => {
+    const g = visibleGroups[gidx];
+    if (!g) return;
+    const cardEl = container.querySelector(`.dup-group-card[data-dup-group-idx="${gidx}"]`);
+    if (!cardEl) return;
+    const uncheckedCount = g.files.filter((x) => !state.dupSelected.has(x.path)).length;
+    const selectedInGroup = g.files.filter((x) => state.dupSelected.has(x.path) && x.can_trash).length;
+    const selBadge = cardEl.querySelector(".dup-group-sel-badge");
+    if (selBadge) {
+      selBadge.classList.toggle("hidden", selectedInGroup === 0);
+      if (selectedInGroup > 0) selBadge.textContent = `已选清理 ${selectedInGroup} 份`;
+    }
+    const rowEls = [...cardEl.querySelectorAll(".dup-file-row")];
+    rowEls.forEach((rowEl, fidx) => {
+      const f = g.files[fidx];
+      if (!f) return;
+      const checked = state.dupSelected.has(f.path);
+      const isLastSurvivor = !checked && uncheckedCount <= 1;
+      rowEl.classList.toggle("is-trash", checked);
+      rowEl.classList.toggle("is-keep", !checked);
+      const cb = rowEl.querySelector(".dup-cb");
+      if (cb) {
+        cb.checked = checked;
+        cb.disabled = !f.can_trash || isLastSurvivor;
+      }
+      const badge = rowEl.querySelector(".dup-row-status-badge");
+      if (badge) {
+        badge.classList.remove("badge-muted", "badge-red", "badge-green");
+        if (!f.can_trash) {
+          badge.classList.add("badge-muted");
+          badge.textContent = "受保护";
+        } else if (checked) {
+          badge.classList.add("badge-red");
+          badge.textContent = "待移入废纸篓";
+        } else {
+          badge.classList.add("badge-green");
+          badge.textContent = isLastSurvivor ? "至少保留 1 份" : "将保留";
+        }
+      }
+    });
+  };
+
+  if (d && d.groups.length) {
+    updateDupDockOnly();
+  } else {
+    renderActionDock("");
+  }
+
+  document.getElementById("dup-mode-exact").onclick = () => {
+    if (state.dupMode === "exact") return;
+    state.viewEpoch += 1;
+    if (state.activeScan) cancelActiveScan(true, state.activeScan.scanId).catch(() => {});
+    state.dupMode = "exact";
+    renderDuplicateTab();
+  };
+  document.getElementById("dup-mode-similar").onclick = () => {
+    if (state.dupMode === "similar") return;
+    state.viewEpoch += 1;
+    if (state.activeScan) cancelActiveScan(true, state.activeScan.scanId).catch(() => {});
+    state.dupMode = "similar";
+    renderDuplicateTab();
+  };
+  document.getElementById("cb-dup-skip-small").onchange = (e) => {
+    state.dupSkipSmall = Boolean(e.target.checked);
+  };
+  document.getElementById("btn-run-dup").onclick = () => {
+    runDuplicateScan(defaultTarget);
+  };
+
+  if (d) {
+    container.querySelectorAll("[data-dfilter]").forEach((btn) => {
+      btn.onclick = () => {
+        state.dupFilter = btn.dataset.dfilter;
+        state.dupGroupLimit = PAGE_SIZE_DUP_GROUPS;
+        renderDuplicateTab();
+      };
+    });
+
+    container.querySelectorAll("[data-dup-toggle]").forEach((head) => {
+      head.onclick = (e) => {
+        if (e.target.closest("[data-thumb-group]")) return;
+        const g = visibleGroups[Number(head.dataset.dupToggle)];
+        if (!g) return;
+        if (state.dupExpanded.has(g.group_id)) state.dupExpanded.delete(g.group_id);
+        else state.dupExpanded.add(g.group_id);
+        renderDuplicateTab();
+      };
+    });
+
+    container.querySelectorAll("[data-thumb-group]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const g = visibleGroups[Number(btn.dataset.thumbGroup)];
+        if (g && g.files.length) openImageLightbox(g.files[0]);
+      };
+    });
+
+    container.querySelectorAll("[data-thumb-g]").forEach((btn) => {
+      btn.onclick = () => {
+        const g = visibleGroups[Number(btn.dataset.thumbG)];
+        const f = g && g.files[Number(btn.dataset.thumbF)];
+        if (f) openImageLightbox(f);
+      };
+    });
+
+    container.querySelectorAll(".dup-cb").forEach((cb) => {
+      cb.onchange = () => {
+        const gidx = Number(cb.dataset.dg);
+        const g = visibleGroups[gidx];
+        const f = g && g.files[Number(cb.dataset.df)];
+        if (!g || !f) return;
+        if (cb.checked) {
+          const unchecked = g.files.filter((x) => !state.dupSelected.has(x.path)).length;
+          if (unchecked <= 1) {
+            cb.checked = false;
+            showToast("每组重复文件至少需保留 1 份");
+            return;
+          }
+          state.dupSelected.add(f.path);
+        } else {
+          state.dupSelected.delete(f.path);
+        }
+        syncDupGroupUI(gidx);
+        updateDupDockOnly();
+      };
+    });
+
+    container.querySelectorAll(".dup-file-row[data-ql-path]").forEach((row) => {
+      row.onclick = (e) => {
+        if (e.target && e.target.closest("button, input, a, summary, details")) return;
+        if (typeof row.focus === "function") row.focus({ preventScroll: true });
+      };
+    });
+
+    container.querySelectorAll("[data-dup-ql-g]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const g = visibleGroups[Number(btn.dataset.dupQlG)];
+        const f = g && g.files[Number(btn.dataset.dupQlF)];
+        if (f) quickLookByPath(f.path);
+      };
+    });
+
+    container.querySelectorAll("[data-dup-reveal-g]").forEach((btn) => {
+      btn.onclick = () => {
+        const g = visibleGroups[Number(btn.dataset.dupRevealG)];
+        const f = g && g.files[Number(btn.dataset.dupRevealF)];
+        if (f) revealByPath(f.path);
+      };
+    });
+
+    const moreDupBtn = document.getElementById("btn-dup-more");
+    if (moreDupBtn) {
+      moreDupBtn.onclick = () => {
+        state.dupGroupLimit += PAGE_SIZE_DUP_GROUPS;
+        renderDuplicateTab();
+      };
+    }
+
+    const selectByStrategy = (mode) => {
+      state.dupSelected.clear();
+      let touchedGroups = 0;
+      let selectedFiles = 0;
+      filteredGroups.forEach((g) => {
+        if (state.dupSameNameOnly && g.has_different_names) return;
+        const protectedFiles = g.files.filter((f) => !f.can_trash);
+        const trashable = g.files
+          .filter((f) => f.can_trash)
+          .sort((a, b) => {
+            if (mode === "shallow") {
+              const sa = scoreDuplicateKeepPriority(a.path, a.mtime);
+              const sb = scoreDuplicateKeepPriority(b.path, b.mtime);
+              if (sa.tier !== sb.tier) return sa.tier - sb.tier;
+              if (sa.depth !== sb.depth) return sa.depth - sb.depth;
+              if (sa.len !== sb.len) return sa.len - sb.len;
+              if (sa.mtime !== sb.mtime) return sa.mtime - sb.mtime;
+              return sa.path.localeCompare(sb.path);
+            }
+            const diff = mode === "newest" ? b.mtime - a.mtime : a.mtime - b.mtime;
+            if (diff !== 0) return diff;
+            return a.path.localeCompare(b.path);
+          });
+        // If a protected file already survives, all trashable files can be selected; otherwise keep index 0!
+        const toSelect = protectedFiles.length > 0 ? trashable : trashable.slice(1);
+        if (toSelect.length > 0) touchedGroups += 1;
+        toSelect.forEach((f) => {
+          state.dupSelected.add(f.path);
+          selectedFiles += 1;
+        });
+      });
+      showToast(
+        selectedFiles > 0
+          ? `已按策略选中 ${touchedGroups} 组共 ${selectedFiles} 个可清理副本（每组均保留至少 1 份）`
+          : "当前筛选范围内没有可勾选的副本"
+      );
+      renderDuplicateTab();
+    };
+
+    const keepShallow = document.getElementById("btn-keep-shallow");
+    if (keepShallow) keepShallow.onclick = () => selectByStrategy("shallow");
+    const keepOld = document.getElementById("btn-keep-oldest");
+    if (keepOld) keepOld.onclick = () => selectByStrategy("oldest");
+    const keepNew = document.getElementById("btn-keep-newest");
+    if (keepNew) keepNew.onclick = () => selectByStrategy("newest");
+    const sameNameCb = document.getElementById("cb-dup-same-name-only");
+    if (sameNameCb) {
+      sameNameCb.onchange = (e) => {
+        state.dupSameNameOnly = Boolean(e.target.checked);
+        if (state.dupSameNameOnly) {
+          filteredGroups.forEach((g) => {
+            if (g.has_different_names) {
+              g.files.forEach((f) => state.dupSelected.delete(f.path));
+            }
+          });
+        }
+        renderDuplicateTab();
+      };
+    }
+  }
+}
+
+
+export function renderSimilarImagesTab(container, modeBarHtml) {
+  const d = state.simData;
+  const defaultTarget = state.simTargetPath || (d && d.target_path) || "~/Downloads";
+
+  let selCount = 0;
+  let selBytes = 0;
+  if (d) {
+    d.groups.forEach((g) => {
+      g.files.forEach((f) => {
+        if (state.simSelected.has(f.path) && f.can_trash) {
+          selCount += 1;
+          selBytes += f.size_bytes;
+        }
+      });
+    });
+  }
+
+  const groupsHtml = d
+    ? d.groups.length
+      ? d.groups
+          .map((g, gidx) => {
+            const uncheckedCount = g.files.filter((f) => !state.simSelected.has(f.path)).length;
+            return `
+              <div class="dup-group-card" data-sim-group-idx="${gidx}">
+                <div class="dup-group-head" style="cursor:default;">
+                  <div class="scan-title-line">
+                    <span>相似图片组（共 ${g.files.length} 张）</span>
+                    <span class="badge badge-blue">预计可释放 ${escapeHtml(g.reclaimable_human)}</span>
+                  </div>
+                  <span class="muted tabular">画质最佳项已标绿推荐保留</span>
+                </div>
+                <div class="similar-grid">
+                  ${g.files
+                    .map((f, fidx) => {
+                      const checked = state.simSelected.has(f.path);
+                      const isLastSurvivor = !checked && uncheckedCount <= 1;
+                      const disabled = !f.can_trash || isLastSurvivor;
+                      const cardCls = checked ? "is-trash" : f.is_recommended_keep ? "is-keep" : "";
+                      return `
+                        <div class="similar-card ${cardCls}" tabindex="0" data-ql-path="${escapeHtml(f.path)}" data-item-path="${escapeHtml(f.path)}">
+                          <button class="similar-thumb-wrap" data-sim-thumb-g="${gidx}" data-sim-thumb-f="${fidx}" title="点击查看大图">
+                            <img class="similar-thumb-img" src="${api.thumbnailUrl(f.path)}" loading="lazy" alt="${escapeHtml(f.name)}" />
+                          </button>
+                          <div style="display:flex; flex-direction:column; gap:4px; min-width:0;">
+                            <div class="path-crumb" title="${escapeHtml(f.path)}">${escapeHtml(f.name)}</div>
+                            <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                              <span class="badge badge-muted tabular">${escapeHtml(f.resolution)}</span>
+                              <span class="badge badge-muted">${escapeHtml(f.format_label)}</span>
+                              <span class="badge badge-muted tabular">${escapeHtml(f.size_human)}</span>
+                            </div>
+                            ${
+                              f.is_recommended_keep
+                                ? `<span class="badge badge-green sim-row-status-badge">画质更高 · 建议保留</span>`
+                                : isLastSurvivor
+                                  ? `<span class="badge badge-green sim-row-status-badge">最后 1 张已锁定</span>`
+                                  : `<span class="badge badge-muted sim-row-status-badge">较低画质/副本</span>`
+                            }
+                          </div>
+                          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:auto; padding-top:4px; border-top:1px solid var(--border);">
+                            <label class="toggle-pill">
+                              <input type="checkbox" class="sim-cb" data-sg="${gidx}" data-sf="${fidx}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} />
+                              <span class="sim-cb-label">${checked ? "清理此张" : "保留此张"}</span>
+                            </label>
+                            <div style="display:flex; align-items:center; gap:4px;">
+                              <button class="icon-action-btn" data-sim-ql-g="${gidx}" data-sim-ql-f="${fidx}" title="快速预览（或选中卡片后按空格）">${icons.eye}</button>
+                              <button class="icon-action-btn" data-sim-reveal-g="${gidx}" data-sim-reveal-f="${fidx}" title="在访达中定位">${icons.folder}</button>
+                            </div>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join("")}
+                </div>
+              </div>
+            `;
+          })
+          .join("")
+      : `<div class="card empty-state">未在该目录下发现画面相似的重复图片（已扫描 ${d.total_images_scanned} 张图片）。</div>`
+    : `<div class="card empty-state">选择相册或素材目录，自动识别同一画面不同格式（JPG/PNG/WebP）或不同分辨率的相似图片，并智能推荐保留画质最高的一张。</div>`;
+
+  container.innerHTML = `
+    <div class="card">
+      <div class="dup-header-bar">
+        ${modeBarHtml}
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="muted tabular" title="${escapeHtml(defaultTarget)}">目标：<strong style="color:var(--text-primary);">${escapeHtml(formatSpaceIdleTargetLabel(defaultTarget))}</strong></span>
+          ${renderSpaceDirMenuHtml(defaultTarget, {
+            extraPresets: [
+              { path: "~/Downloads", label: "下载 (~/Downloads)" },
+              { path: "~/Pictures", label: "图片 (~/Pictures)" },
+              { path: "~/Desktop", label: "桌面 (~/Desktop)" },
+              { path: "~", label: "主目录 (~)" },
+            ],
+          })}
+          <select class="select-input" id="sim-sensitivity-select">
+            <option value="strict" ${state.simSensitivity === "strict" ? "selected" : ""}>极度相似（推荐）</option>
+            <option value="relaxed" ${state.simSensitivity === "relaxed" ? "selected" : ""}>较为相似</option>
+          </select>
+          <button class="btn btn-primary btn-sm" id="btn-run-sim">${icons.search} ${d ? "重新识别" : "识别相似图片"}</button>
+        </div>
+      </div>
+    </div>
+    ${
+      d
+        ? `<div class="banner banner-success"><span class="tabular">已扫描 <strong>${d.total_images_scanned}</strong> 张图片 · 发现 <strong>${d.total_groups}</strong> 组相似图片（建议清理预计可省 <strong>${escapeHtml(d.total_reclaimable_human)}</strong> · 每组强制保留至少 1 张）</span></div>`
+        : ""
+    }
+    <div class="item-list">${groupsHtml}</div>
+  `;
+  syncAllSegIndicators(true);
+  bindSpaceCrumbBarEvents(container, defaultTarget, {
+    onSelectDir: (nextDir) => {
+      state.simTargetPath = nextDir;
+      runSimilarImagesScan(nextDir);
+    },
+    onReRender: () => renderDuplicateTab(),
+  });
+
+  const syncSimGroupUI = (gidx) => {
+    if (!d) return;
+    const g = d.groups[gidx];
+    if (!g) return;
+    const cardWrap = container.querySelector(`.dup-group-card[data-sim-group-idx="${gidx}"]`);
+    if (!cardWrap) return;
+    const uncheckedCount = g.files.filter((x) => !state.simSelected.has(x.path)).length;
+    const simCards = [...cardWrap.querySelectorAll(".similar-card")];
+    simCards.forEach((sc, fidx) => {
+      const f = g.files[fidx];
+      if (!f) return;
+      const checked = state.simSelected.has(f.path);
+      const isLastSurvivor = !checked && uncheckedCount <= 1;
+      sc.classList.toggle("is-trash", checked);
+      sc.classList.toggle("is-keep", !checked && Boolean(f.is_recommended_keep));
+      const cb = sc.querySelector(".sim-cb");
+      if (cb) {
+        cb.checked = checked;
+        cb.disabled = !f.can_trash || isLastSurvivor;
+      }
+      const lbl = sc.querySelector(".sim-cb-label");
+      if (lbl) lbl.textContent = checked ? "清理此张" : "保留此张";
+      const badge = sc.querySelector(".sim-row-status-badge");
+      if (badge) {
+        badge.classList.remove("badge-green", "badge-muted");
+        if (f.is_recommended_keep) {
+          badge.classList.add("badge-green");
+          badge.textContent = "画质更高 · 建议保留";
+        } else if (isLastSurvivor) {
+          badge.classList.add("badge-green");
+          badge.textContent = "最后 1 张已锁定";
+        } else {
+          badge.classList.add("badge-muted");
+          badge.textContent = "较低画质/副本";
+        }
+      }
+    });
+  };
+
+  const bindSimDockEvents = () => {
+    const pickLowerBtn = document.getElementById("btn-sim-pick-lower");
+    if (pickLowerBtn && d) {
+      pickLowerBtn.onclick = () => {
+        state.simSelected.clear();
+        d.groups.forEach((g, gidx) => {
+          g.files.forEach((f, idx) => {
+            if (idx > 0 && f.can_trash && !f.is_recommended_keep) {
+              state.simSelected.add(f.path);
+            }
+          });
+          syncSimGroupUI(gidx);
+        });
+        updateSimDockOnly();
+      };
+    }
+    const simClearBtn = document.getElementById("btn-sim-clear");
+    if (simClearBtn && d) {
+      simClearBtn.onclick = () => {
+        state.simSelected.clear();
+        d.groups.forEach((_, gidx) => syncSimGroupUI(gidx));
+        updateSimDockOnly();
+      };
+    }
+    const simTrashBtn = document.getElementById("btn-sim-trash");
+    if (simTrashBtn && d) {
+      simTrashBtn.onclick = () => {
+        const metaByPath = new Map();
+        d.groups.forEach((g) => g.files.forEach((f) => metaByPath.set(f.path, f)));
+        const paths = [...state.simSelected];
+        const groupLists = d.groups.map((g) => g.files.map((f) => f.path));
+        confirmTrashItems(
+          paths.map((p) => {
+            const f = metaByPath.get(p) || {};
+            return { name: f.name || p.split("/").pop(), path: p, size_bytes: f.size_bytes, size_human: f.size_human || "" };
+          }),
+          async () => {
+            const receipt = await api.trashPaths(paths, "manual_duplicate", groupLists);
+            return async () => {
+              closeModal();
+              const trashed = (receipt.results || []).filter((x) => x.status === "trashed").map((x) => x.real_path || x.path);
+              await animateRemovedRows(trashed);
+              showCombinedReceipt([receipt], () => runSimilarImagesScan(d.target_path));
+            };
+          }
+        );
+      };
+    }
+  };
+
+  const updateSimDockOnly = () => {
+    if (!d || !d.groups.length) {
+      renderActionDock("");
+      return;
+    }
+    let nextCount = 0;
+    let nextBytes = 0;
+    d.groups.forEach((g) => {
+      g.files.forEach((f) => {
+        if (state.simSelected.has(f.path) && f.can_trash) {
+          nextCount += 1;
+          nextBytes += f.size_bytes;
+        }
+      });
+    });
+    renderActionDock(`
+      <div class="dock-summary">
+        <span class="status-dot ${nextCount > 0 ? "dot-blue" : "dot-muted"}"></span>
+        <span>已选 <strong>${nextCount}</strong> 张相似副本 · 预计释放 <strong>${formatSize(nextBytes)}</strong></span>
+      </div>
+      <div class="dock-actions">
+        <button class="btn btn-sm" id="btn-sim-pick-lower">自动勾选非最高画质副本</button>
+        <button class="btn btn-sm" id="btn-sim-clear">清空选择</button>
+        <button class="btn btn-danger" id="btn-sim-trash" ${nextCount === 0 ? "disabled" : ""}>${icons.trash} 移入废纸篓 (${nextCount})</button>
+      </div>
+    `);
+    bindSimDockEvents();
+  };
+
+  if (d && d.groups.length) {
+    updateSimDockOnly();
+  } else {
+    renderActionDock("");
+  }
+
+  document.getElementById("dup-mode-exact").onclick = () => {
+    if (state.dupMode === "exact") return;
+    state.viewEpoch += 1;
+    if (state.activeScan) cancelActiveScan(true, state.activeScan.scanId).catch(() => {});
+    state.dupMode = "exact";
+    renderDuplicateTab();
+  };
+  document.getElementById("dup-mode-similar").onclick = () => {
+    if (state.dupMode === "similar") return;
+    state.viewEpoch += 1;
+    if (state.activeScan) cancelActiveScan(true, state.activeScan.scanId).catch(() => {});
+    state.dupMode = "similar";
+    renderDuplicateTab();
+  };
+  document.getElementById("sim-sensitivity-select").onchange = (e) => {
+    state.simSensitivity = e.target.value === "relaxed" ? "relaxed" : "strict";
+  };
+  document.getElementById("btn-run-sim").onclick = () => {
+    runSimilarImagesScan(defaultTarget);
+  };
+
+  if (d) {
+    container.querySelectorAll(".similar-card[data-ql-path]").forEach((card) => {
+      card.onclick = (e) => {
+        if (e.target && e.target.closest("button, input, label, a")) return;
+        if (typeof card.focus === "function") card.focus({ preventScroll: true });
+      };
+    });
+    container.querySelectorAll("[data-sim-ql-g]").forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const g = d.groups[Number(btn.dataset.simQlG)];
+        const f = g && g.files[Number(btn.dataset.simQlF)];
+        if (f) quickLookByPath(f.path);
+      };
+    });
+    container.querySelectorAll("[data-sim-thumb-g]").forEach((btn) => {
+      btn.onclick = () => {
+        const g = d.groups[Number(btn.dataset.simThumbG)];
+        const f = g && g.files[Number(btn.dataset.simThumbF)];
+        if (f) openImageLightbox(f);
+      };
+    });
+    container.querySelectorAll("[data-sim-reveal-g]").forEach((btn) => {
+      btn.onclick = () => {
+        const g = d.groups[Number(btn.dataset.simRevealG)];
+        const f = g && g.files[Number(btn.dataset.simRevealF)];
+        if (f) revealByPath(f.path);
+      };
+    });
+    container.querySelectorAll(".sim-cb").forEach((cb) => {
+      cb.onchange = () => {
+        const gidx = Number(cb.dataset.sg);
+        const g = d.groups[gidx];
+        const f = g && g.files[Number(cb.dataset.sf)];
+        if (!g || !f) return;
+        if (cb.checked) {
+          const unchecked = g.files.filter((x) => !state.simSelected.has(x.path)).length;
+          if (unchecked <= 1) {
+            cb.checked = false;
+            showToast("每组相似图片至少需保留 1 张");
+            return;
+          }
+          state.simSelected.add(f.path);
+        } else {
+          state.simSelected.delete(f.path);
+        }
+        syncSimGroupUI(gidx);
+        updateSimDockOnly();
+      };
+    });
+  }
+}
+
+export async function runSimilarImagesScan(path) {
+  const token = beginScanToken();
+  const epoch = token.epoch;
+  renderActionDock("");
+  renderScanningOrb(
+    `正在识别画面相似图片：${path === "~" ? "主目录" : path}`,
+    "按视觉特征智能匹配不同格式、不同分辨率的同画面照片（仅本机计算）",
+    async () => {
+      await cancelActiveScan(true, token.scanId);
+      if (epoch !== state.viewEpoch || state.view !== "space" || state.spaceSubTab !== "dup") return;
+      renderDuplicateTab();
+      showToast("已停止当前扫描");
+    },
+    null,
+    {
+      emblemKey: "space",
+      stages: [
+        "正在收集可见图片路径与只读缩略特征",
+        "正在比对画面结构与色彩直方图",
+        "正在整理保留建议与可释放体积",
+      ],
+    }
+  );
+  try {
+    const res = await api.scanSimilarImages(path, state.simSensitivity, 10, token.controller.signal, token.scanId);
+    if (
+      !isCurrentScan(token) ||
+      epoch !== state.viewEpoch ||
+      state.view !== "space" ||
+      state.spaceSubTab !== "dup" ||
+      state.dupMode !== "similar"
+    ) {
+      return;
+    }
+    finishScanToken(token);
+    state.simData = res;
+    state.simSelected.clear();
+    res.groups.forEach((g) => {
+      g.files.forEach((f, idx) => {
+        if (idx > 0 && f.can_trash && !f.is_recommended_keep) {
+          state.simSelected.add(f.path);
+        }
+      });
+    });
+    renderDuplicateTab();
+  } catch (err) {
+    finishScanToken(token);
+    if (err && err.isAbort) return;
+    if (epoch !== state.viewEpoch || state.view !== "space" || state.spaceSubTab !== "dup") return;
+    renderDuplicateTab();
+    showToast(err.message);
+  }
+}
+
+export async function runDuplicateScan(path) {
+  const token = beginScanToken();
+  const epoch = token.epoch;
+  renderActionDock("");
+  const minKb = state.dupSkipSmall ? 1024 : 1;
+  renderScanningOrb(
+    `正在查找重复文件：${path === "~" ? "主目录" : path}`,
+    state.dupSkipSmall
+      ? "当前已跳过小于 1 MB 的零碎小文件，优先定位真正占空间的重复副本"
+      : "正在对比文件内容，确保 100% 完全相同才会分组展示",
+    async () => {
+      await cancelActiveScan(true, token.scanId);
+      if (epoch !== state.viewEpoch || state.view !== "space" || state.spaceSubTab !== "dup") return;
+      renderDuplicateTab();
+      showToast("已停止当前查找");
+    },
+    null,
+    {
+      emblemKey: "space",
+      scanId: token.scanId,
+      stages: [
+        "正在按文件精确字节大小分组初筛",
+        "正在分段校验局部与完整 SHA-256 指纹",
+        "正在标记同名副本与跨路径保留优先项",
+      ],
+    }
+  );
+  try {
+    const res = await api.scanDuplicates(path, minKb, token.controller.signal, token.scanId);
+    if (
+      !isCurrentScan(token) ||
+      epoch !== state.viewEpoch ||
+      state.view !== "space" ||
+      state.spaceSubTab !== "dup" ||
+      state.dupMode !== "exact"
+    ) {
+      return;
+    }
+    finishScanToken(token);
+    state.dupData = res;
+    state.dupSelected.clear();
+    state.dupGroupLimit = PAGE_SIZE_DUP_GROUPS;
+    state.dupExpanded.clear();
+    res.groups.slice(0, 6).forEach((g) => state.dupExpanded.add(g.group_id));
+    renderDuplicateTab();
+  } catch (err) {
+    finishScanToken(token);
+    if (err && err.isAbort) return;
+    if (epoch !== state.viewEpoch || state.view !== "space" || state.spaceSubTab !== "dup") return;
+    renderDuplicateTab();
+    showToast(err.message);
+  }
+}
+
+// ==================== 4. APP MANAGER & LEFTOVERS ====================
