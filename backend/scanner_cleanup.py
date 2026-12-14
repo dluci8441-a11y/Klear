@@ -32,6 +32,7 @@ from .safety_guard import (
     format_bytes,
     get_file_disk_usage,
     get_path_size_bytes,
+    safe_stat_status,
 )
 
 DEV_AI_MEDIUM_RISK_RELS: frozenset[str] = frozenset(
@@ -141,6 +142,46 @@ DEV_AI_DESCRIPTIONS: dict[str, tuple[str, str, str]] = {
         "Playwright 浏览器内核缓存",
         "存放自动化测试下载的 Chromium/WebKit 缓存副本。",
         "需要运行 Playwright 测试时可通过 playwright install 恢复。",
+    ),
+    ".cache/torch": (
+        "PyTorch 模型与权重缓存 (~/.cache/torch · 中风险)",
+        "存放 PyTorch / torchvision 下载的本地模型权重与 hub 缓存。",
+        "默认不勾选；删除后重新加载模型时需再次下载。",
+    ),
+    ".cache/whisper": (
+        "Whisper 语音模型缓存 (~/.cache/whisper · 中风险)",
+        "存放本地 Whisper 模型权重文件（通常数百 MB 至数 GB）。",
+        "默认不勾选；清理后下次转录时需重新拉取模型。",
+    ),
+    ".cache/modelscope": (
+        "ModelScope 模型缓存 (~/.cache/modelscope · 中风险)",
+        "存放魔搭社区本地下载的模型权重与数据集缓存。",
+        "默认不勾选；清理后再次加载模型时需重新下载。",
+    ),
+    ".cache/lm-studio": (
+        "LM Studio 本地缓存 (~/.cache/lm-studio · 中风险)",
+        "存放 LM Studio 本地大语言模型运行时缓存文件。",
+        "默认不勾选；清理前请确认不误删已缓存的大体积模型。",
+    ),
+    ".cache/ms-playwright": (
+        "Playwright 浏览器内核缓存 (~/.cache/ms-playwright)",
+        "存放自动化测试下载的 Chromium / WebKit 浏览器副本。",
+        "需要运行测试时可通过 playwright install 恢复。",
+    ),
+    ".cache/puppeteer": (
+        "Puppeteer 浏览器缓存 (~/.cache/puppeteer)",
+        "存放 Puppeteer 下载的无头浏览器缓存。",
+        "不影响工程代码，下次运行时按需重新下载。",
+    ),
+    ".cache/pre-commit": (
+        "pre-commit 钩子环境缓存 (~/.cache/pre-commit)",
+        "存放 Git pre-commit 拉取的孤立检查工具虚拟环境。",
+        "下次提交代码时会自动按需重建，安全可清。",
+    ),
+    ".cache/bazel": (
+        "Bazel 构建缓存 (~/.cache/bazel)",
+        "存放 Bazel 编译产生的本地构建对象缓存。",
+        "清理后下次构建时按需重新生成，不影响项目源码。",
     ),
 }
 
@@ -503,7 +544,10 @@ class CleanupScanner:
     ) -> tuple[list[dict[str, Any]], bool]:
         """Read-only scan of iOS/iPadOS local MobileSync backups (never added to trashable items)."""
         backup_root = self.home / "Library" / "Application Support" / "MobileSync" / "Backup"
-        if not backup_root.is_dir() or backup_root.is_symlink():
+        b_stat = safe_stat_status(backup_root)
+        if b_stat == "permission_denied":
+            return [], True
+        if b_stat != "dir":
             return [], False
 
         subdirs: list[tuple[str, Path]] = []
@@ -1207,7 +1251,7 @@ class CleanupScanner:
         res_targets: list[tuple[Path, Any, str, str, str, str, str, str]] = []
         for rel_path, title, cat_label, risk, what_is_it, after_del in APP_RESIDUAL_DIR_SPECS:
             target = self.home / rel_path
-            if not target.exists() or target.is_symlink():
+            if safe_stat_status(target) not in ("dir", "file"):
                 continue
             check = self.guard.validate_for_scan(str(target), scope="auto_cleanup")
             if not check.allowed:
@@ -1261,36 +1305,67 @@ class CleanupScanner:
 
     def _scan_dev_ai_caches(self, cancel_event: threading.Event | None = None) -> list[CleanupItem]:
         results: list[CleanupItem] = []
-        dev_targets: list[tuple[str, Path, Any]] = []
+        dev_targets: list[tuple[str, Path, Any, bool]] = []
+        seen_real: set[str] = set()
         for rel_path in DEV_AI_CACHE_REL_PATHS:
             target = self.home / rel_path
-            if not target.exists() or target.is_symlink():
+            if safe_stat_status(target) not in ("dir", "file"):
                 continue
             check = self.guard.validate_for_scan(str(target), scope="auto_cleanup")
             if not check.allowed:
                 continue
-            dev_targets.append((rel_path, target, check))
+            seen_real.add(os.path.realpath(check.real_path))
+            dev_targets.append((rel_path, target, check, rel_path in DEV_AI_MEDIUM_RISK_RELS))
+
+        # Scan immediate subdirectories under ~/.cache so tool caches (torch, whisper, modelscope, etc.) are visible
+        dot_cache_dir = self.home / ".cache"
+        if safe_stat_status(dot_cache_dir) == "dir":
+            low_risk_dot_cache = {"ruff", "pre-commit", "ms-playwright", "puppeteer", "bazel", "mypy", "fontconfig", "yarn", "eslint", "typescript"}
+            try:
+                with os.scandir(dot_cache_dir) as it:
+                    for entry in it:
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise ScanCancelledError("已停止当前扫描")
+                        if entry.name.startswith(".") or entry.is_symlink():
+                            continue
+                        if not entry.is_dir(follow_symlinks=False):
+                            continue
+                        sub_p = Path(entry.path)
+                        rel_sub = f".cache/{entry.name}"
+                        check = self.guard.validate_for_scan(str(sub_p), scope="auto_cleanup")
+                        if not check.allowed:
+                            continue
+                        rp = os.path.realpath(check.real_path)
+                        if rp in seen_real:
+                            continue
+                        seen_real.add(rp)
+                        is_med = entry.name.lower() not in low_risk_dot_cache
+                        dev_targets.append((rel_sub, sub_p, check, is_med))
+            except OSError:
+                pass
 
         dev_sizes = batch_du_size_bytes(
-            [t for _, t, _ in dev_targets],
+            [t for _, t, _, _ in dev_targets],
             cancel_event=cancel_event,
             timeout=6.0,
             max_workers=4,
             chunk_size=16,
         )
-        for rel_path, target, check in dev_targets:
+        for rel_path, target, check, is_med in dev_targets:
             size_b = dev_sizes.get(str(target), 0)
             if size_b < 1024:
                 continue
-            name, what_is_it, after_del = DEV_AI_DESCRIPTIONS.get(
-                rel_path,
-                (
-                    rel_path,
-                    "开发或 AI 工具本地缓存目录。",
-                    "清理后相关工具按需重建缓存。",
-                ),
-            )
-            is_med = rel_path in DEV_AI_MEDIUM_RISK_RELS
+            if rel_path in DEV_AI_DESCRIPTIONS:
+                name, what_is_it, after_del = DEV_AI_DESCRIPTIONS[rel_path]
+            elif rel_path.startswith(".cache/"):
+                sub_name = rel_path.split("/", 1)[1]
+                name = f"{sub_name} 用户缓存 (~/.cache/{sub_name})"
+                what_is_it = "存放开发工具或本地模型运行期间产生的缓存文件。"
+                after_del = "默认不勾选；建议核对后按需清理，不影响已配置环境。"
+            else:
+                name = rel_path
+                what_is_it = "开发或 AI 工具本地缓存目录。"
+                after_del = "清理后相关工具按需重建缓存。"
             risk = "medium" if is_med else "low"
             running = check.running_app
             can_quit, quit_bid = self._resolve_quit_capability(running, is_resident=False)

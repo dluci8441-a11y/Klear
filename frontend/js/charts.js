@@ -247,8 +247,9 @@ window.KlearCharts = {
         const leadControl = entry.can_trash
           ? `<input type="checkbox" class="space-cb" data-space-sel="${idx}" ${isChecked ? "checked" : ""} aria-label="选择 ${escapeHtml(entry.name)}" />`
           : `<span class="space-lock-cell" title="${escapeHtml(entry.block_reason || "受系统或隐私保护")}" aria-label="受保护">${icons.lock || ""}</span>`;
+        const qlAttr = !entry.is_dir ? ` data-ql-path="${escapeHtml(entry.path)}"` : "";
         return `
-          <div class="scan-row space-row" data-sunburst-idx="${idx < 10 ? idx : -1}" data-space-idx="${idx}" data-is-dir="${entry.is_dir ? "1" : "0"}" data-can-trash="${entry.can_trash ? "1" : "0"}" data-item-path="${escapeHtml(entry.path)}" style="align-items:center; padding:9px 14px;">
+          <div class="scan-row space-row" tabindex="0"${qlAttr} data-sunburst-idx="${idx < 10 ? idx : -1}" data-space-idx="${idx}" data-is-dir="${entry.is_dir ? "1" : "0"}" data-can-trash="${entry.can_trash ? "1" : "0"}" data-item-path="${escapeHtml(entry.path)}" style="align-items:center; padding:9px 14px;">
             <div class="scan-left" style="align-items:center;">
               ${leadControl}
               <div style="flex:1; min-width:0;">

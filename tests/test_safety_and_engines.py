@@ -5740,7 +5740,7 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
     version_file = ROOT_DIR / "VERSION"
     assert version_file.is_file()
     expected_version = version_file.read_text(encoding="utf-8").strip().lstrip("v")
-    assert expected_version == "1.0.1"
+    assert expected_version == "1.0.2"
 
     en_clean = re.sub(r"<!--.*?-->", "", en_src, flags=re.S)
     zh_clean = re.sub(r"<!--.*?-->", "", zh_src, flags=re.S)
@@ -6022,6 +6022,193 @@ def test_v101_hardening_and_regressions(tmp_path: Path, monkeypatch) -> None:
     resp = client.get("/api/overview", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
     assert resp.status_code == 200
     assert resp.json().get("app_version") == expected_ver
+
+
+def test_v102_safety_perf_and_ui_regressions(tmp_path: Path, monkeypatch) -> None:
+    """Verify v1.0.2 P0/P1 fixes: TCC PermissionError no-500 resilience, descendant exclusions,
+    _scan_protected_descendants .git/VM/exclusion checks, ~/.cache per-subdir scanning,
+    proxy_logs closed-FD cleanup, LaunchAgent restore_available=False, Quartz dHash + HEIC,
+    network_doctor NTP drift & per-service bypass merge, and frontend dark-accent/QuickLook contracts.
+    """
+    from fastapi.testclient import TestClient
+    from PIL import Image, ImageDraw
+    from backend.app import create_app
+    from backend.network_doctor import NetworkDoctor
+    from backend.scanner_chat import ChatAppScanner
+    from backend.scanner_cleanup import CleanupScanner
+    from backend.scanner_space import SIMILAR_IMAGE_EXTS, SpaceScanner, compute_dhash64
+    from backend.system_info import _check_full_disk_access, _get_trash_staging_info
+
+    home = tmp_path / "home"
+    data = tmp_path / "data"
+    apps_dir = home / "Applications"
+    home.mkdir(parents=True)
+    data.mkdir(parents=True)
+    apps_dir.mkdir(parents=True)
+
+    storage = StorageManager(data_dir=data, home_dir=home)
+    trashed: list[str] = []
+    guard = SafetyGuard(
+        home_dir=home,
+        storage=storage,
+        app_dirs=[apps_dir],
+        trash_fn=lambda p: trashed.append(p),
+        running_processes_fn=lambda: [(9001, "Clash Verge", "/Applications/Clash Verge.app/Contents/MacOS/Clash Verge")],
+        open_files_fn=lambda _p: [],
+    )
+
+    # 1. Descendant exclusion blocks files and folders strictly inside excluded dir
+    excl_dir = home / "Projects" / "secret_repo"
+    excl_child = excl_dir / "big.bin"
+    excl_child.parent.mkdir(parents=True)
+    excl_child.write_bytes(b"a" * 2048)
+    storage.add_exclusion("~/Projects/secret_repo")
+    assert guard.validate_for_scan(str(excl_dir), scope="manual_space").allowed is False
+    assert guard.validate_for_scan(str(excl_child), scope="manual_space").allowed is False
+
+    # 2. _scan_protected_descendants catches .git, VM disk images, and exclusions past depth 3
+    proj = home / "Workspace" / "bundle_dir"
+    deep_git = proj / "a" / "b" / "c" / "d" / ".git" / "config"
+    deep_git.parent.mkdir(parents=True)
+    deep_git.write_text("[core]", encoding="utf-8")
+    vm_dir = home / "Workspace" / "vm_holder"
+    (vm_dir / "nested").mkdir(parents=True)
+    (vm_dir / "nested" / "disk.vmdk").write_bytes(b"vmdk")
+    assert guard.validate_for_trash(str(proj), scope="manual_space").allowed is False
+    assert guard.validate_for_trash(str(vm_dir), scope="manual_space").allowed is False
+
+    # 3. ~/.cache per-subdir scan: having .cache/uv MUST NOT hide .cache/torch (medium, unchecked)
+    uv_dir = home / ".cache" / "uv"
+    torch_dir = home / ".cache" / "torch"
+    uv_dir.mkdir(parents=True)
+    torch_dir.mkdir(parents=True)
+    (uv_dir / "wheel.whl").write_bytes(b"w" * 4096)
+    (torch_dir / "weights.pt").write_bytes(b"m" * 4096)
+    cs = CleanupScanner(guard=guard)
+    c_items = cs._scan_dev_ai_caches()
+    by_rel = {Path(i.path).name: i for i in c_items}
+    assert "uv" in by_rel and "torch" in by_rel
+    assert by_rel["torch"].risk_level == "medium" and by_rel["torch"].default_checked is False
+
+    # 4. proxy_logs regular file is trashable when closed FD even if proxy client process is running
+    plog = home / "Library" / "Logs" / "Clash Verge" / "service.log"
+    plog.parent.mkdir(parents=True, exist_ok=True)
+    plog.write_bytes(b"log" * 512)
+    old_log_ts = time.time() - (10 * 86400)
+    os.utime(plog, (old_log_ts, old_log_ts))
+    assert guard.validate_for_trash(str(plog), scope="proxy_log_cleanup").allowed is True
+
+    # 5. TCC PermissionError resilience: no crash in _get_trash_staging_info, _check_full_disk_access, inspect_trash, chat scanner
+    (home / ".Trash").mkdir(exist_ok=True)
+    (home / "Library" / "Safari").mkdir(parents=True, exist_ok=True)
+    (home / "Library" / "Containers" / "com.tencent.xinWeChat" / "Data").mkdir(parents=True, exist_ok=True)
+
+    orig_lstat = os.lstat
+
+    def _tcc_lstat(p_arg, *args, **kwargs):
+        s = str(p_arg)
+        if s.endswith("/.Trash") or s.endswith("/Safari") or "com.tencent.xinWeChat" in s:
+            raise PermissionError(1, "Operation not permitted")
+        return orig_lstat(p_arg, *args, **kwargs)
+
+    monkeypatch.setattr("backend.safety_guard.os.lstat", _tcc_lstat)
+    trash_stage = _get_trash_staging_info(home)
+    assert trash_stage["needs_fda"] is True
+    fda_res = _check_full_disk_access(home)
+    assert fda_res["full_disk_access"] is False
+    insp = guard.inspect_trash_top_items()
+    assert insp["needs_fda"] is True and insp["items"] == []
+    chat_res = ChatAppScanner(guard=guard).scan_chat_apps()
+    assert any(a.app_id == "wechat" and a.needs_fda is True for a in chat_res.apps)
+    monkeypatch.undo()
+
+    # 6. LaunchAgent trashed receipt marks restore_available=False consistently
+    la_dir = home / "Library" / "LaunchAgents"
+    la_dir.mkdir(parents=True)
+    la_plist = la_dir / "com.orphaned.helper.plist"
+    la_plist.write_text("<plist></plist>", encoding="utf-8")
+    fake_trash_root = home / ".Trash"
+    fake_trash_root.mkdir(exist_ok=True)
+    la_guard = SafetyGuard(
+        home_dir=home,
+        storage=storage,
+        app_dirs=[apps_dir],
+        trash_fn=lambda p: shutil.move(p, str(fake_trash_root / Path(p).name)),
+        bootout_fn=lambda _p: None,
+        open_files_fn=lambda _p: [],
+    )
+    la_res = la_guard.safe_trash([str(la_plist)], scope="launch_agent_cleanup")
+    assert la_res.trashed_count == 1
+    assert la_res.results[0].restore_available is False
+    assert la_guard.inspect_trash_top_items()["items"][0]["can_restore"] is False
+
+    # 7. Native Quartz compute_dhash64 & HEIC extension support
+    assert ".heic" in SIMILAR_IMAGE_EXTS and ".heif" in SIMILAR_IMAGE_EXTS
+    img_p = home / "Downloads" / "sample_quartz.jpg"
+    img_p.parent.mkdir(parents=True, exist_ok=True)
+    im = Image.new("RGB", (128, 96), (20, 40, 120))
+    ImageDraw.Draw(im).rectangle((10, 10, 60, 80), fill=(250, 210, 40))
+    im.save(img_p, "JPEG", quality=92)
+    q_info = compute_dhash64(img_p)
+    assert q_info is not None and q_info[1] == 128 and q_info[2] == 96
+
+    # 8. NetworkDoctor: NTP delay does NOT cause false drift + per-service fix_bypass_list preserves custom entries
+    doc = NetworkDoctor(home_dir=home)
+    def _slow_https(host: str, timeout: float = 2.5):
+        time.sleep(0.05)
+        return time.time(), 12.0
+
+    monkeypatch.setattr("backend.network_doctor.query_ntp_utc", lambda *_a, **_kw: None)
+    monkeypatch.setattr("backend.network_doctor.query_https_utc", _slow_https)
+    clk = doc.check_system_time()
+    assert clk["checked"] is True and clk["abs_drift_seconds"] < 1.0
+
+    set_calls: list[list[str]] = []
+    def _fake_net_cmd(cmd, timeout=2.5):
+        if cmd[:2] == ["networksetup", "-listallnetworkservices"]:
+            return 0, "An asterisk (*)...\nWi-Fi\nUSB LAN\n", ""
+        if cmd[:2] == ["networksetup", "-getproxybypassdomains"]:
+            if cmd[2] == "Wi-Fi":
+                return 0, "localhost\n", ""
+            return 0, "corp.internal\n", ""
+        if cmd[:2] == ["networksetup", "-setproxybypassdomains"]:
+            set_calls.append(list(cmd))
+            return 0, "", ""
+        if cmd[:2] == ["scutil", "--proxy"]:
+            return 0, "HTTPEnable : 0\n", ""
+        return 0, "", ""
+
+    monkeypatch.setattr(doc, "_run_cmd", _fake_net_cmd)
+    bp_res = doc.fix_bypass_list()
+    assert bp_res["success"] is True
+    usb_call = next(c for c in set_calls if c[2] == "USB LAN")
+    assert "corp.internal" in usb_call and "127.0.0.1" in usb_call
+
+    # 9. Frontend Dark Mode accent override, Quick Look attr on Space Lens, and zero bloat rules
+    css_src = (ROOT_DIR / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
+    charts_src = (ROOT_DIR / "frontend" / "js" / "charts.js").read_text(encoding="utf-8")
+    app_js_src = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    assert 'html[data-theme="dark"][data-accent="purple"] .btn-primary' in css_src
+    assert "data-ql-path" in charts_src and 'tabindex="0"' in charts_src
+    assert "appsVisibleLimit" in app_js_src
+    assert 'amber", label: "琥珀金"' in app_js_src and '切换强调色：经典蓝 (Blue)' in app_js_src
+    assert '切换强调色：琥珀金 (Amber)' in app_js_src and "海湾蓝" not in app_js_src
+    assert "pillow" not in (ROOT_DIR / "requirements.txt").read_text(encoding="utf-8").lower()
+    assert "pillow" in (ROOT_DIR / "requirements-dev.txt").read_text(encoding="utf-8").lower()
+
+    # Verify /api/overview & /api/history contract works with 1.0.2
+    tok = "v102-test-token"
+    app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
+    client = TestClient(app)
+    r_ov = client.get("/api/overview", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
+    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.0.2"
+    r_hist = client.get("/api/history", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
+    assert r_hist.status_code == 200
+    for rec in r_hist.json()["items"]:
+        for it in rec["items"]:
+            if "LaunchAgents" in str(it.get("original_path") or ""):
+                assert it["can_restore"] is False
+
 
 
 

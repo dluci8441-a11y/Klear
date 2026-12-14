@@ -22,6 +22,11 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-desktop.txt
+            requirements-dev.txt
 
       - name: Set up Node.js 24
         uses: actions/setup-node@v6
@@ -32,7 +37,7 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/pip install -r requirements-desktop.txt pytest httpx
+          .venv/bin/pip install -r requirements-desktop.txt -r requirements-dev.txt
 
       - name: Check shell scripts
         run: bash -n build_app.sh scripts/build_dmg.sh start.command

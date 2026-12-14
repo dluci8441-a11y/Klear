@@ -2047,8 +2047,6 @@ html[data-theme="dark"] .space-idle-chip {
   border-radius: var(--radius-sm);
   border: 1px solid var(--glass-border);
   background: var(--glass-row);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   color: var(--text-primary);
   font-size: 12.8px;
   font-weight: 560;
@@ -2116,6 +2114,20 @@ html[data-theme="dark"] .cat-pill.active {
   border-color: var(--view-pill-border, rgba(196, 181, 253, 0.42));
   color: #ffffff;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 4px 14px var(--view-pill-glow, rgba(139, 92, 246, 0.22));
+}
+
+html[data-theme="dark"][data-accent="graphite"] .btn-primary,
+html[data-theme="dark"][data-accent="green"] .btn-primary,
+html[data-theme="dark"][data-accent="amber"] .btn-primary,
+html[data-theme="dark"][data-accent="purple"] .btn-primary,
+html[data-theme="dark"][data-accent="graphite"] .cat-pill.active,
+html[data-theme="dark"][data-accent="green"] .cat-pill.active,
+html[data-theme="dark"][data-accent="amber"] .cat-pill.active,
+html[data-theme="dark"][data-accent="purple"] .cat-pill.active {
+  background: var(--accent-fill);
+  border-color: var(--accent);
+  color: var(--accent-on-fill);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 16px var(--accent-soft);
 }
 
 .disk-sub-meta {
@@ -2336,8 +2348,6 @@ html[data-theme="dark"] .btn-danger {
   border-radius: var(--radius-md);
   border: 1px solid var(--glass-border);
   background: var(--glass-row);
-  backdrop-filter: blur(18px) saturate(135%);
-  -webkit-backdrop-filter: blur(18px) saturate(135%);
   box-shadow: var(--glass-highlight), var(--shadow-xs);
   transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
 }
@@ -2579,8 +2589,6 @@ html[data-theme="dark"] .toggle-pill input[type="checkbox"] {
 .dup-group-card {
   background: var(--glass-card);
   border: 1px solid var(--glass-border);
-  backdrop-filter: blur(18px) saturate(135%);
-  -webkit-backdrop-filter: blur(18px) saturate(135%);
   border-radius: var(--radius-lg);
   box-shadow: var(--glass-highlight), var(--shadow-sm);
   overflow: hidden;
@@ -3333,8 +3341,6 @@ html[data-theme="dark"] .sunburst-slice {
 
 .app-item-card {
   background: var(--glass-row);
-  backdrop-filter: blur(18px) saturate(135%);
-  -webkit-backdrop-filter: blur(18px) saturate(135%);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--glass-highlight), var(--shadow-xs);

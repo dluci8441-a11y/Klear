@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release version tag (e.g. v1.0.1)"
+        description: "Release version tag (e.g. v1.0.2)"
         required: true
-        default: "v1.0.1"
+        default: "v1.0.2"
 
 permissions:
   contents: write
@@ -36,6 +36,11 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-desktop.txt
+            requirements-dev.txt
 
       - name: Set up Node.js 24
         uses: actions/setup-node@v6
@@ -55,12 +60,17 @@ jobs:
             *) TAG="v$RAW_TAG" ;;
           esac
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          VER_FILE="$(tr -d '[:space:]' < VERSION)"
+          if [ "${TAG#v}" != "${VER_FILE#v}" ]; then
+            echo "ERROR: Tag ${TAG} does not match VERSION (${VER_FILE})" >&2
+            exit 1
+          fi
 
       - name: Create virtual environment & install dependencies
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/pip install -r requirements-desktop.txt pytest httpx
+          .venv/bin/pip install -r requirements-desktop.txt -r requirements-dev.txt
 
       - name: Run pre-build verification
         run: |
@@ -76,6 +86,13 @@ jobs:
       - name: Build Klear.app and package DMG
         run: |
           ./build_app.sh --dmg --version "${{ steps.meta.outputs.tag }}" --arch "${{ matrix.arch }}"
+
+      - name: Smoke-test packaged Klear.app bundle
+        run: |
+          codesign --verify --deep --strict dist/Klear.app
+          BLOAT=$(find dist/Klear.app -iname "*.dll" -o -iname "*.jar" -o -name "PIL")
+          test -z "$BLOAT"
+          du -sh dist/Klear.app
 
       - name: Upload DMG and SHA-256 artifact
         uses: actions/upload-artifact@v6

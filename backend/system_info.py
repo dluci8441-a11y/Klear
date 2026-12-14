@@ -18,7 +18,7 @@ from typing import Any
 import psutil
 
 from .network_doctor import NetworkDoctor
-from .safety_guard import SafetyGuard, format_bytes, get_file_disk_usage
+from .safety_guard import SafetyGuard, format_bytes, get_file_disk_usage, safe_stat_status
 
 _HW_CACHE_LOCK = threading.Lock()
 _HW_CACHE_TS = 0.0
@@ -70,7 +70,10 @@ def _get_trash_staging_info(home_dir: Path, max_entries: int = 20000) -> dict[st
     trash_dir = home_dir / ".Trash"
     total = 0
     needs_fda = False
-    if trash_dir.is_dir() and not trash_dir.is_symlink():
+    t_status = safe_stat_status(trash_dir)
+    if t_status == "permission_denied":
+        needs_fda = True
+    elif t_status == "dir":
         count = 0
         stack: list[Path] = [trash_dir]
         while stack and count < max_entries:
@@ -620,17 +623,22 @@ def _get_real_apfs_disk_usage(home_path: str) -> dict[str, Any]:
 
 
 def _check_full_disk_access(home_dir: Path) -> dict[str, Any]:
-    """Detect whether the current process appears to have macOS Full Disk Access."""
+    """Detect whether the current process appears to have macOS Full Disk Access without bare .exists() crashes."""
     probes = [
+        home_dir / ".Trash",
         home_dir / "Library" / "Safari",
         home_dir / "Library" / "Mail",
         home_dir / "Library" / "Messages",
-        Path("/Library/Application Support/com.apple.TCC"),
     ]
     denied = False
     checked = 0
     for probe in probes:
-        if not probe.exists():
+        st = safe_stat_status(probe)
+        if st == "permission_denied":
+            denied = True
+            checked += 1
+            break
+        if st != "dir":
             continue
         checked += 1
         try:
@@ -658,7 +666,9 @@ def get_overview_snapshot(guard: SafetyGuard, net_doctor: NetworkDoctor) -> dict
     with ThreadPoolExecutor(max_workers=5) as pool:
         f_cpu = pool.submit(psutil.cpu_percent, 0.15)
         f_mem = pool.submit(_get_macos_memory_pressure_detail)
-        f_net = pool.submit(net_doctor.get_network_snapshot)
+        f_net = pool.submit(
+            getattr(net_doctor, "get_network_summary", net_doctor.get_network_snapshot)
+        )
         f_trash = pool.submit(_get_trash_staging_info_cached, guard.home_dir)
         f_fda = pool.submit(_check_full_disk_access, guard.home_dir)
 

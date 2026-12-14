@@ -87,6 +87,7 @@
     appsData: null,
     appsSearch: "",
     appsFilter: "all", // all | unused_90d | large_500m
+    appsVisibleLimit: PAGE_SIZE_ITEMS,
     appUninstallSelected: new Map(), // appId -> Set<path>
     launchAgentsData: null,
     launchAgentsSelected: new Set(),
@@ -133,6 +134,7 @@
   let activeModalOnClose = null;
   let modalParentRestorer = null;
   let lastFocusedBeforeModal = null;
+  let lastFocusedBeforeCmdk = null;
   let modalCloseTimer = null;
   let pendingModalClose = null;
   let historyModalGen = 0;
@@ -307,6 +309,11 @@
     };
     window.__klearOpenPreferences = () => {
       if (isTrashInProgress()) return;
+      if (state.cmdkOpen) closeCommandPalette();
+      const card = document.querySelector("#modal-backdrop .modal-card");
+      if (isModalOpen() && (!card || !card.classList.contains("modal-prefs"))) {
+        return;
+      }
       return openPreferencesModal();
     };
     window.__klearOpenCommandPalette = () => {
@@ -316,10 +323,13 @@
     window.__klearApplyPrefs = applyPreferencesToDOM;
     window.__klearRefreshView = () => {
       if (isTrashInProgress()) return;
+      if (state.cmdkOpen) closeCommandPalette();
       refreshCurrentView();
     };
     window.__klearSwitchView = (targetView) => {
       if (isTrashInProgress()) return;
+      if (state.cmdkOpen) closeCommandPalette();
+      if (isModalOpen()) closeModal({ skipRestoreParent: true });
       return switchView(targetView);
     };
     window.__klearSwitchSpaceSubTab = (subTab) => {
@@ -479,6 +489,24 @@
       if (e.key === "Escape") {
         e.preventDefault();
         closeCommandPalette();
+      } else if (e.key === "Tab") {
+        const bd = document.getElementById("cmdk-backdrop");
+        const focusables = bd
+          ? [...bd.querySelectorAll("input, button, [href], [tabindex]:not([tabindex='-1'])")].filter(
+              (el) => !el.disabled && el.offsetParent !== null
+            )
+          : [];
+        if (focusables.length) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && (document.activeElement === first || !bd.contains(document.activeElement))) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && (document.activeElement === last || !bd.contains(document.activeElement))) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         moveCommandPaletteSelection(1);
@@ -6976,7 +7004,10 @@
         return;
       }
 
-      slot.innerHTML = filtered
+      const visibleApps = filtered.slice(0, state.appsVisibleLimit);
+      const hasMoreApps = filtered.length > visibleApps.length;
+
+      slot.innerHTML = visibleApps
         .map((app) => {
           const iconHtml = app.has_icon
             ? `<img class="app-icon-img" src="${api.appIconUrl(app.app_path)}" alt="${escapeHtml(app.display_name)}" loading="lazy" data-app-icon-fallback="1" />`
@@ -7039,7 +7070,20 @@
             </div>
           `;
         })
-        .join("");
+        .join("") +
+        (hasMoreApps
+          ? `<div style="display:flex; justify-content:center; padding-top:6px;">
+               <button type="button" class="btn btn-sm" id="btn-apps-load-more">显示更多应用程序（剩余 ${filtered.length - visibleApps.length} 款）</button>
+             </div>`
+          : "");
+
+      const moreAppsBtn = document.getElementById("btn-apps-load-more");
+      if (moreAppsBtn) {
+        moreAppsBtn.onclick = () => {
+          state.appsVisibleLimit += PAGE_SIZE_ITEMS;
+          renderAppCards();
+        };
+      }
 
       slot.querySelectorAll("img[data-app-icon-fallback]").forEach((img) => {
         img.onerror = () => {
@@ -7077,6 +7121,7 @@
     if (searchInput) {
       bindDebouncedSearch(searchInput, (val) => {
         state.appsSearch = val;
+        state.appsVisibleLimit = PAGE_SIZE_ITEMS;
         renderAppCards();
       });
     }
@@ -7084,6 +7129,7 @@
       stickyToolbar.querySelectorAll("[data-app-filter]").forEach((btn) => {
         btn.onclick = () => {
           state.appsFilter = btn.dataset.appFilter || "all";
+          state.appsVisibleLimit = PAGE_SIZE_ITEMS;
           stickyToolbar.querySelectorAll("[data-app-filter]").forEach((b) => {
             b.classList.toggle("active", b === btn);
           });
@@ -8748,8 +8794,8 @@
       { id: "blue", label: "经典蓝", color: "#0071e3" },
       { id: "graphite", label: "石墨灰", color: "#586374" },
       { id: "green", label: "森屿绿", color: "#1e8e4e" },
-      { id: "amber", label: "琥珀橙", color: "#c87000" },
-      { id: "purple", label: "丁香紫", color: "#7b4dff" },
+      { id: "amber", label: "琥珀金", color: "#c87000" },
+      { id: "purple", label: "星云紫", color: "#7b4dff" },
     ];
     const p = state.prefs;
 
@@ -9173,11 +9219,11 @@
       { id: "mod-chat-cleaner", group: "工具", title: "打开聊天工具专清（微信/企业微信/飞书/钉钉/QQ/Telegram/Slack/Discord）", aliases: "微信 企业微信 飞书 钉钉 QQ Telegram Slack Discord 聊天 专清", hint: "专清", icon: icons.sparkles, action: () => { switchView("cleanup"); setTimeout(() => { if (state.view === "cleanup") openChatCleanerModal(); }, 40); } },
 
       { id: "theme-toggle", group: "外观与强调色", title: "切换浅色 / 暗色外观", hint: "外观", icon: icons.moon, action: () => window.__klearToggleTheme && window.__klearToggleTheme() },
-      { id: "acc-blue", group: "外观与强调色", title: "切换强调色：海湾蓝 (Blue)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "blue" }) },
-      { id: "acc-green", group: "外观与强调色", title: "切换强调色：青松绿 (Green)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "green" }) },
+      { id: "acc-blue", group: "外观与强调色", title: "切换强调色：经典蓝 (Blue)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "blue" }) },
+      { id: "acc-green", group: "外观与强调色", title: "切换强调色：森屿绿 (Green)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "green" }) },
       { id: "acc-amber", group: "外观与强调色", title: "切换强调色：琥珀金 (Amber)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "amber" }) },
       { id: "acc-purple", group: "外观与强调色", title: "切换强调色：星云紫 (Purple)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "purple" }) },
-      { id: "acc-graphite", group: "外观与强调色", title: "切换强调色：深空灰 (Graphite)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "graphite" }) },
+      { id: "acc-graphite", group: "外观与强调色", title: "切换强调色：石墨灰 (Graphite)", hint: "主题", icon: icons.sparkles, action: () => saveAndApplyPreferences({ ...state.prefs, accent: "graphite" }) },
     ];
 
     const pins = Array.isArray(state.prefs.pinned_space_dirs) ? state.prefs.pinned_space_dirs : [];
@@ -9321,6 +9367,7 @@
     const input = document.getElementById("cmdk-input");
     if (!bd || !input) return;
     closeContextMenu();
+    lastFocusedBeforeCmdk = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     state.cmdkOpen = true;
     state.cmdkQuery = "";
     state.cmdkActiveIdx = 0;
@@ -9337,6 +9384,12 @@
     if (!bd) return;
     state.cmdkOpen = false;
     bd.classList.add("hidden");
+    if (lastFocusedBeforeCmdk && typeof lastFocusedBeforeCmdk.focus === "function") {
+      try {
+        lastFocusedBeforeCmdk.focus();
+      } catch {}
+    }
+    lastFocusedBeforeCmdk = null;
   }
 
   function toggleCommandPalette() {

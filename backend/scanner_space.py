@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 def _get_pil():
-    """Lazy-import Pillow only when image hashing or similarity scanning runs."""
+    """Lazy-import Pillow only as fallback when macOS Quartz is unavailable."""
     try:
         from PIL import Image, ImageOps
 
@@ -24,6 +24,94 @@ def _get_pil():
         return Image, ImageOps
     except ImportError:  # pragma: no cover
         return None, None
+
+
+def _has_quartz() -> bool:
+    try:
+        import Foundation  # noqa: F401
+        import Quartz  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+def _compute_dhash64_quartz(image_path: Path) -> tuple[int, int, int, str] | None:
+    """Compute 64-bit dHash via native macOS Quartz CGImageSource (supports HEIC/JPEG/PNG/WebP)."""
+    try:
+        import Foundation
+        import Quartz
+    except ImportError:
+        return None
+
+    try:
+        url = Foundation.NSURL.fileURLWithPath_(str(image_path))
+        src = Quartz.CGImageSourceCreateWithURL(url, None)
+        if src is None:
+            return None
+        props = Quartz.CGImageSourceCopyPropertiesAtIndex(src, 0, None) or {}
+        orient = int(props.get(Quartz.kCGImagePropertyOrientation, 1) or 1)
+        uti = str(Quartz.CGImageSourceGetType(src) or "")
+        fmt = uti.split(".")[-1].upper() if uti else image_path.suffix.lstrip(".").upper()
+        if fmt == "HEIF":
+            fmt = "HEIC"
+        elif fmt == "TIFF":
+            fmt = "TIFF"
+        cg = Quartz.CGImageSourceCreateImageAtIndex(src, 0, None)
+        if cg is None:
+            return None
+        raw_w = int(Quartz.CGImageGetWidth(cg))
+        raw_h = int(Quartz.CGImageGetHeight(cg))
+        if raw_w <= 0 or raw_h <= 0:
+            return None
+        if raw_w * raw_h > 50_000_000:
+            return None
+        width, height = (raw_h, raw_w) if orient in (5, 6, 7, 8) else (raw_w, raw_h)
+
+        cs = Quartz.CGColorSpaceCreateDeviceGray()
+        if cs is None:
+            return None
+        buf = bytearray(9 * 8)
+        ctx = Quartz.CGBitmapContextCreate(buf, 9, 8, 8, 9, cs, Quartz.kCGImageAlphaNone)
+        if ctx is None:
+            return None
+        Quartz.CGContextSetInterpolationQuality(ctx, Quartz.kCGInterpolationHigh)
+
+        half_pi = 1.5707963267948966
+        if orient == 2:
+            Quartz.CGContextTranslateCTM(ctx, 9, 0)
+            Quartz.CGContextScaleCTM(ctx, -1, 1)
+        elif orient == 3:
+            Quartz.CGContextTranslateCTM(ctx, 9, 8)
+            Quartz.CGContextScaleCTM(ctx, -1, -1)
+        elif orient == 4:
+            Quartz.CGContextTranslateCTM(ctx, 0, 8)
+            Quartz.CGContextScaleCTM(ctx, 1, -1)
+        elif orient == 5:
+            Quartz.CGContextTranslateCTM(ctx, 9, 8)
+            Quartz.CGContextRotateCTM(ctx, -half_pi)
+            Quartz.CGContextScaleCTM(ctx, -1, 1)
+        elif orient == 6:
+            Quartz.CGContextTranslateCTM(ctx, 0, 8)
+            Quartz.CGContextRotateCTM(ctx, -half_pi)
+        elif orient == 7:
+            Quartz.CGContextRotateCTM(ctx, half_pi)
+            Quartz.CGContextScaleCTM(ctx, -1, 1)
+        elif orient == 8:
+            Quartz.CGContextTranslateCTM(ctx, 9, 0)
+            Quartz.CGContextRotateCTM(ctx, half_pi)
+
+        draw_w, draw_h = (8, 9) if orient in (5, 6, 7, 8) else (9, 8)
+        Quartz.CGContextDrawImage(ctx, Quartz.CGRectMake(0, 0, draw_w, draw_h), cg)
+
+        diff = 0
+        for row in range(8):
+            row_start = row * 9
+            for col in range(8):
+                diff = (diff << 1) | (1 if buf[row_start + col] > buf[row_start + col + 1] else 0)
+        return diff, width, height, fmt
+    except Exception:
+        return None
 
 from .models import (
     DuplicateFileEntry,
@@ -40,7 +128,7 @@ from .models import (
 )
 
 SIMILAR_IMAGE_EXTS: frozenset[str] = frozenset(
-    {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif", ".gif"}
+    {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif", ".gif", ".heic", ".heif"}
 )
 from .safety_guard import (
     THUMBNAIL_ALLOWED_EXTS,
@@ -609,8 +697,10 @@ class SpaceScanner:
                             if entry.is_symlink():
                                 continue
                             ep = Path(entry.path)
-                            if self.guard.storage._norm_key(str(ep)) in exclusions:
-                                continue
+                            if exclusions:
+                                ep_norm = self.guard.storage._norm_key(str(ep))
+                                if any(ep_norm == ex or ep_norm.startswith(ex.rstrip("/") + "/") for ex in exclusions):
+                                    continue
                             if entry.is_dir(follow_symlinks=False):
                                 st_dir = entry.stat(follow_symlinks=False)
                                 if int(st_dir.st_dev) != root_dev:
@@ -772,12 +862,14 @@ class SpaceScanner:
         min_size_kb: int = 10,
         cancel_event: threading.Event | None = None,
     ) -> SimilarImageScanResponse:
-        """Find visually similar images using 64-bit dHash + Hamming clustering."""
-        img_cls, _ = _get_pil()
-        if img_cls is None:
-            raise ValueError("图片相似分析引擎尚未就绪，请检查 Pillow 依赖")
+        """Find visually similar images using 64-bit dHash + Hamming clustering (Quartz native with PIL fallback)."""
+        if not _has_quartz():
+            img_cls, _ = _get_pil()
+            if img_cls is None:
+                raise ValueError("图片相似分析引擎尚未就绪，请检查系统 Quartz/图形环境")
 
         real_target, target_path = self._resolve_target_dir(target_dir, "相似图片分析")
+        exclusions = self.guard.storage.get_exclusion_norm_paths()
 
         max_distance = 6 if sensitivity == "strict" else 12
         min_bytes = max(0, min_size_kb) * 1024
@@ -804,14 +896,20 @@ class SpaceScanner:
 
         for root, dirs, files in os.walk(real_target, followlinks=False):
             _check_cancel()
-            dirs[:] = [
-                d
-                for d in dirs
-                if not os.path.islink(os.path.join(root, d))
-                and d not in {".git", ".Trash"}
-                and os.path.realpath(os.path.join(root, d)) not in skipped_roots
-                and _same_dev_dir(os.path.join(root, d))
-            ]
+            next_dirs: list[str] = []
+            for d in dirs:
+                d_full = os.path.join(root, d)
+                if os.path.islink(d_full) or d in {".git", ".Trash"}:
+                    continue
+                d_real = os.path.realpath(d_full)
+                if d_real in skipped_roots or not _same_dev_dir(d_full):
+                    continue
+                if exclusions:
+                    d_norm = self.guard.storage._norm_key(d_real)
+                    if any(d_norm == ex or d_norm.startswith(ex.rstrip("/") + "/") for ex in exclusions):
+                        continue
+                next_dirs.append(d)
+            dirs[:] = next_dirs
             for fname in files:
                 _check_cancel()
                 if Path(fname).suffix.lower() not in SIMILAR_IMAGE_EXTS:
@@ -999,7 +1097,11 @@ class SpaceScanner:
 
 
 def compute_dhash64(image_path: Path) -> tuple[int, int, int, str] | None:
-    """Compute 64-bit difference hash (dHash) using Pillow, returning (hash_int, width, height, format)."""
+    """Compute 64-bit difference hash (dHash) using native macOS Quartz (or Pillow fallback)."""
+    q_res = _compute_dhash64_quartz(image_path)
+    if q_res is not None:
+        return q_res
+
     Image, ImageOps = _get_pil()
     if Image is None or ImageOps is None:
         return None

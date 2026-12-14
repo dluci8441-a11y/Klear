@@ -376,26 +376,37 @@ def detect_dead_proxy(
         ("HTTPS", proxy_cfg.get("https_enabled"), proxy_cfg.get("https_host"), proxy_cfg.get("https_port")),
         ("SOCKS", proxy_cfg.get("socks_enabled"), proxy_cfg.get("socks_host"), proxy_cfg.get("socks_port")),
     ]
+    if proxy_cfg.get("pac_enabled") and proxy_cfg.get("pac_url"):
+        try:
+            pac_parsed = urllib.parse.urlparse(str(proxy_cfg.get("pac_url") or ""))
+            pac_host = (pac_parsed.hostname or "").strip()
+            pac_port = pac_parsed.port
+            if pac_host and pac_port:
+                checks.append(("PAC", True, pac_host, pac_port))
+        except Exception:
+            pass
+
     for proto, enabled, host, port in checks:
         if not enabled or not port:
             continue
-        host_str = str(host or "").strip().lower()
+        host_str = str(host or "").strip().strip("[]").lower()
         if host_str not in local_hosts:
             continue
         if int(port) in listening_ports:
             continue
-        reachable = False
+        probe_host = "::1" if host_str == "::1" else "127.0.0.1"
         if tcp_probe_fn is not None:
-            reachable = bool(tcp_probe_fn("127.0.0.1", int(port)))
+            reachable = bool(tcp_probe_fn(probe_host, int(port)))
         else:
-            reachable = _tcp_port_open("127.0.0.1", int(port), timeout=0.35)
+            reachable = _tcp_port_open(probe_host, int(port), timeout=0.35)
         if not reachable:
+            disp_host = f"[{host_str}]" if ":" in host_str else (host_str or "127.0.0.1")
             dead_endpoints.append(
                 {
                     "protocol": proto,
                     "host": host_str or "127.0.0.1",
                     "port": int(port),
-                    "reason": f"{proto} 系统代理指向 {host_str}:{port}，但该端口当前无进程监听",
+                    "reason": f"{proto} 系统代理指向 {disp_host}:{port}，但该端口当前无进程监听",
                 }
             )
 
@@ -411,10 +422,12 @@ def detect_dead_proxy(
 
 
 def _tcp_port_open(host: str, port: int, timeout: float = 0.5) -> bool:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    clean_host = (host or "").strip().strip("[]") or "127.0.0.1"
+    family = socket.AF_INET6 if ":" in clean_host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
     sock.settimeout(timeout)
     try:
-        return sock.connect_ex((host, port)) == 0
+        return sock.connect_ex((clean_host, port)) == 0
     except OSError:
         return False
     finally:
@@ -939,6 +952,30 @@ class NetworkDoctor:
             "time_sync_command": "sntp -sS time.apple.com",
         }
 
+    def get_network_summary(self) -> dict[str, Any]:
+        """Lightweight network & proxy summary for /api/overview (avoids expensive LAN/networksetup calls)."""
+        rc, scutil_out, _ = self._run_cmd(["scutil", "--proxy"], timeout=2.0)
+        proxy_cfg = parse_scutil_proxy(scutil_out) if rc == 0 else parse_scutil_proxy("")
+        iface_info = self.get_active_interfaces()
+        dead_proxy = detect_dead_proxy(proxy_cfg, {})
+        clients = self.detect_proxy_clients(listening_ports={})
+
+        if proxy_cfg["http_enabled"] or proxy_cfg["https_enabled"] or proxy_cfg["socks_enabled"]:
+            mode_summary = "系统代理模式"
+            if iface_info["tun_active"]:
+                mode_summary = "系统代理 + 虚拟网卡"
+        elif iface_info["tun_active"]:
+            mode_summary = "虚拟网卡接管"
+        else:
+            mode_summary = "直连模式"
+
+        return {
+            "mode_summary": mode_summary,
+            "interfaces": iface_info,
+            "dead_proxy": dead_proxy,
+            "detected_proxy_clients": clients,
+        }
+
     def fix_dead_proxy(self) -> dict[str, Any]:
         """Safely disable stale system proxy toggles via networksetup without deleting any config."""
         services = self.get_network_services()
@@ -953,7 +990,7 @@ class NetworkDoctor:
         errors: list[str] = []
         for svc in services:
             svc_ok = True
-            for flag in ("-setwebproxystate", "-setsecurewebproxystate", "-setsocksfirewallproxystate"):
+            for flag in ("-setwebproxystate", "-setsecurewebproxystate", "-setsocksfirewallproxystate", "-setautoproxystate"):
                 rc, _, err = self._run_cmd(["networksetup", flag, svc, "off"], timeout=3.0)
                 if rc != 0:
                     svc_ok = False
@@ -989,17 +1026,31 @@ class NetworkDoctor:
             }
 
         _, scutil_out, _ = self._run_cmd(["scutil", "--proxy"], timeout=2.5)
-        current = parse_scutil_proxy(scutil_out).get("exceptions_list", [])
-        merged = list(current)
-        existing_low = {x.lower() for x in merged}
-        for rule in STANDARD_BYPASS_RULES:
-            if rule.lower() not in existing_low:
-                merged.append(rule)
-                existing_low.add(rule.lower())
+        scutil_fallback = parse_scutil_proxy(scutil_out).get("exceptions_list", [])
 
         updated: list[str] = []
         errors: list[str] = []
+        last_merged: list[str] = list(scutil_fallback)
         for svc in services:
+            rc_get, bp_out, _ = self._run_cmd(["networksetup", "-getproxybypassdomains", svc], timeout=2.5)
+            svc_current: list[str] = []
+            if rc_get == 0 and bp_out:
+                for raw_l in bp_out.splitlines():
+                    val = raw_l.strip()
+                    if not val or "aren't any bypass" in val.lower() or "there aren't" in val.lower():
+                        continue
+                    svc_current.append(val)
+            else:
+                svc_current = list(scutil_fallback)
+
+            merged = list(svc_current)
+            existing_low = {x.lower() for x in merged}
+            for rule in STANDARD_BYPASS_RULES:
+                if rule.lower() not in existing_low:
+                    merged.append(rule)
+                    existing_low.add(rule.lower())
+            last_merged = merged
+
             rc, _, err = self._run_cmd(
                 ["networksetup", "-setproxybypassdomains", svc, *merged],
                 timeout=3.0,
@@ -1012,7 +1063,7 @@ class NetworkDoctor:
         return {
             "success": len(updated) > 0,
             "updated_services": updated,
-            "bypass_domains": merged,
+            "bypass_domains": last_merged,
             "errors": errors,
             "message": "已补充标准内网绕过规则（保留原有规则不变）。"
             if updated
@@ -1040,7 +1091,7 @@ class NetworkDoctor:
 
     def check_system_time(self) -> dict[str, Any]:
         """Check local clock against NTP (UDP 123) or HTTPS Date header fallback."""
-        local_now = time.time()
+        local_now: float | None = None
         ref_ts: float | None = None
         source = ""
         rtt_ms: float | None = None
@@ -1053,6 +1104,7 @@ class NetworkDoctor:
                 res = fut.result()
                 if res is not None:
                     ref_ts, rtt_ms = res
+                    local_now = time.time()
                     source = f"NTP ({ntp_futures[fut]})"
                     for rem in ntp_futures:
                         rem.cancel()
@@ -1070,6 +1122,7 @@ class NetworkDoctor:
                     res = fut.result()
                     if res is not None:
                         ref_ts, rtt_ms = res
+                        local_now = time.time()
                         source = f"HTTPS Date ({https_futures[fut]})"
                         for rem in https_futures:
                             rem.cancel()
@@ -1079,6 +1132,8 @@ class NetworkDoctor:
             finally:
                 https_pool.shutdown(wait=False, cancel_futures=True)
 
+        if local_now is None:
+            local_now = time.time()
         local_dt = datetime.fromtimestamp(local_now, tz=timezone.utc).astimezone()
         if ref_ts is None:
             return {
@@ -1272,7 +1327,11 @@ class NetworkDoctor:
                     )
                     ok_egress, ms, _hit = _probe_egress_endpoints(
                         egress_urls,
-                        proxy_url=f"http://{http_p['endpoint']}",
+                        proxy_url=(
+                            f"http://[{http_p['host']}]:{http_p['port']}"
+                            if ":" in str(http_p.get("host") or "")
+                            else f"http://{http_p['endpoint']}"
+                        ),
                         timeout=3.5,
                     )
                     return {
@@ -1389,8 +1448,9 @@ class NetworkDoctor:
             rc_hw, hw_out, _ = self._run_cmd(["networksetup", "-listallhardwareports"], timeout=1.5)
             if rc_hw == 0 and hw_out:
                 blocks = hw_out.split("Hardware Port:")
+                dev_pat = re.compile(rf"(?m)^Device:\s*{re.escape(default_iface)}\s*$")
                 for blk in blocks:
-                    if f"Device: {default_iface}" in blk:
+                    if dev_pat.search(blk):
                         port_line = blk.splitlines()[0].strip() if blk.splitlines() else ""
                         if "wi-fi" in port_line.lower() or "airport" in port_line.lower():
                             iface_label = "Wi-Fi 无线"
@@ -1517,9 +1577,11 @@ class NetworkDoctor:
             proxy_port = int(proxy_cfg["http_port"])
 
         if proxy_host and proxy_port > 0:
-            proxy_url = f"http://{proxy_host}:{proxy_port}"
+            clean_ph = proxy_host.strip("[]")
+            fmt_ph = f"[{clean_ph}]" if ":" in clean_ph else clean_ph
+            proxy_url = f"http://{fmt_ph}:{proxy_port}"
             proxy_res["enabled"] = True
-            proxy_res["endpoint"] = f"{proxy_host}:{proxy_port}"
+            proxy_res["endpoint"] = f"{fmt_ph}:{proxy_port}"
             if direct_res["blocked"]:
                 proxy_res["blocked"] = True
                 proxy_res["error"] = "域名解析包含内网或保留地址，已同步拒绝通过系统代理探测以防止 SSRF"

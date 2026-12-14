@@ -60,8 +60,11 @@ def _default_data_dir() -> Path:
 class StorageManager:
     """Manages exclusions.json and cleanup_history.json using atomic os.replace writes."""
 
-    def __init__(self, data_dir: Path | str | None = None) -> None:
+    def __init__(self, data_dir: Path | str | None = None, home_dir: Path | str | None = None) -> None:
         self._lock = threading.RLock()
+        self._home_dir: Path | None = (
+            Path(os.path.realpath(Path(home_dir).expanduser())) if home_dir is not None else None
+        )
         self._excl_cache_mtime_ns: int | None = None
         self._excl_cache_norm_paths: frozenset[str] | None = None
         self.data_dir = Path(data_dir) if data_dir is not None else _default_data_dir()
@@ -74,6 +77,15 @@ class StorageManager:
         self._ensure_file(self.history_file, [])
         self._ensure_file(self.trends_file, [])
         self._ensure_file(self.preferences_file, dict(DEFAULT_PREFERENCES))
+
+    def _expand_user_path(self, raw: str) -> str:
+        s = str(raw or "")
+        if self._home_dir is not None:
+            if s == "~":
+                return str(self._home_dir)
+            if s.startswith("~/") or s.startswith("~\\"):
+                return str(self._home_dir / s[2:])
+        return os.path.expanduser(s)
 
     @staticmethod
     def _norm_key(p: str) -> str:
@@ -105,11 +117,23 @@ class StorageManager:
     def _write_json_atomic(self, path: Path, payload: Any) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
-        tmp_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-        os.replace(tmp_path, path)
+        try:
+            tmp_path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            try:
+                os.chmod(tmp_path, 0o600)
+            except OSError:
+                pass
+            os.replace(tmp_path, path)
+        except Exception:
+            try:
+                if tmp_path.exists():
+                    tmp_path.unlink()
+            except OSError:
+                pass
+            raise
 
     def get_exclusions(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -149,7 +173,7 @@ class StorageManager:
             return result
 
     def add_exclusion(self, path: str, note: str | None = None) -> dict[str, Any]:
-        expanded = os.path.expanduser(path)
+        expanded = self._expand_user_path(path)
         real_path = os.path.realpath(expanded)
         norm_new = self._norm_key(real_path)
         with self._lock:
@@ -172,7 +196,7 @@ class StorageManager:
             return record
 
     def remove_exclusion(self, path: str) -> bool:
-        expanded = os.path.expanduser(path)
+        expanded = self._expand_user_path(path)
         real_path = os.path.realpath(expanded)
         norm_target = self._norm_key(real_path)
         with self._lock:
@@ -384,6 +408,16 @@ class StorageManager:
             items = self._read_json_list(self.trends_file)
             items.sort(key=lambda x: str(x.get("date") or ""))
             existing = next((x for x in items if x.get("date") == today), None)
+            if existing is not None and not top_dirs:
+                prev_used = self._safe_int(existing.get("used_bytes"), -1)
+                if prev_used >= 0 and abs(int(used_bytes) - prev_used) < 50 * 1024 * 1024:
+                    try:
+                        prev_ts = datetime.fromisoformat(str(existing.get("recorded_at") or ""))
+                        age_sec = (datetime.now(timezone.utc) - prev_ts.astimezone(timezone.utc)).total_seconds()
+                        if 0 <= age_sec < 900:
+                            return dict(existing)
+                    except Exception:
+                        pass
             merged_dirs = dict(existing.get("top_dirs") or {}) if existing else {}
             if top_dirs:
                 for k, v in top_dirs.items():

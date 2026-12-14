@@ -8,6 +8,7 @@ import plistlib
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -19,7 +20,13 @@ from .chat_registry import (
     ChatToolSpec,
 )
 from .models import ChatAppSummary, ChatAppsScanResponse, ChatCleanupItem
-from .safety_guard import THUMBNAIL_ALLOWED_EXTS, SafetyGuard, format_bytes, get_file_disk_usage
+from .safety_guard import (
+    THUMBNAIL_ALLOWED_EXTS,
+    SafetyGuard,
+    format_bytes,
+    get_file_disk_usage,
+    safe_stat_status,
+)
 from .scanner_space import ScanCancelledError
 
 WECHAT_STORAGE_TIP = UNIVERSAL_CHAT_STORAGE_TIP
@@ -95,9 +102,12 @@ def _fast_dir_size_bytes(
 ) -> tuple[int, bool, bool]:
     """Fast, cancellable physical disk size via native `du -sk` returning (bytes, needs_fda, is_estimated)."""
     _check_cancelled(cancel_event)
-    if not path.exists() or path.is_symlink():
+    st_kind = safe_stat_status(path)
+    if st_kind == "permission_denied":
+        return 0, True, False
+    if st_kind in ("missing", "symlink", "other"):
         return 0, False, False
-    if path.is_file():
+    if st_kind == "file":
         try:
             return get_file_disk_usage(path.stat(follow_symlinks=False))[0], False, False
         except PermissionError:
@@ -315,11 +325,13 @@ class ChatAppScanner:
         app_name = "微信"
         root = self.home / "Library" / "Containers" / "com.tencent.xinWeChat" / "Data"
         legacy_root = self.home / "Library" / "Application Support" / "com.tencent.xinWeChat"
+        root_status = safe_stat_status(root)
+        leg_status = safe_stat_status(legacy_root)
         installed = (
-            root.exists()
-            or legacy_root.exists()
+            root_status != "missing"
+            or leg_status != "missing"
             or any(
-                (base / app_b).exists()
+                safe_stat_status(base / app_b) != "missing"
                 for base in self.app_dirs
                 for app_b in ("WeChat.app", "微信.app")
             )
@@ -355,14 +367,14 @@ class ChatAppScanner:
             )
 
         total_bytes = 0
-        needs_fda = False
+        needs_fda = root_status == "permission_denied" or leg_status == "permission_denied"
         is_estimated = False
-        if root.exists():
+        if root_status == "dir":
             sz, fda_hit, est_hit = _fast_dir_size_bytes(root, cancel_event=cancel_event, timeout=4.0)
             total_bytes += sz
             needs_fda = needs_fda or fda_hit
             is_estimated = is_estimated or est_hit
-        if legacy_root.exists():
+        if leg_status == "dir":
             sz_leg, fda_leg, est_leg = _fast_dir_size_bytes(legacy_root, cancel_event=cancel_event, timeout=2.5)
             total_bytes += sz_leg
             needs_fda = needs_fda or fda_leg
@@ -370,7 +382,7 @@ class ChatAppScanner:
 
         items: list[ChatCleanupItem] = []
 
-        if root.exists() and not needs_fda:
+        if root_status == "dir" and not needs_fda:
             # 1. Container-level caches, logs & tmp
             container_cache_specs = [
                 (root / "tmp", "微信临时文件", "微信运行时产生的临时解压与媒体转码文件。"),
@@ -553,12 +565,12 @@ class ChatAppScanner:
             is_running
             and self.guard.is_protected_from_quit(bundle_id=feishu_bid, app_name="Lark") is None
         )
-        if not installed or not root.is_dir():
+        if not installed or safe_stat_status(root) != "dir":
             return ChatAppSummary(
                 app_id="feishu",
                 app_name=app_name,
                 installed=installed,
-                needs_fda=False,
+                needs_fda=safe_stat_status(root) == "permission_denied",
                 is_running=is_running,
                 running_app=app_name if is_running else None,
                 bundle_id=feishu_bid,
@@ -987,9 +999,10 @@ class ChatAppScanner:
         """Registry-driven read-only breakdown & safe item discovery for non-WeChat/Feishu chat apps."""
         _check_cancelled(cancel_event)
         roots_map: dict[str, Path] = {key: self.home / rel for key, rel in spec.data_roots}
-        existing_roots = [p for p in roots_map.values() if p.exists()]
+        root_statuses: dict[str, str] = {key: safe_stat_status(p) for key, p in roots_map.items()}
+        existing_roots = [p for key, p in roots_map.items() if root_statuses.get(key) != "missing"]
         app_installed = any(
-            (base / app_b).exists()
+            safe_stat_status(base / app_b) != "missing"
             for base in self.app_dirs
             for app_b in spec.app_bundles
         )
@@ -1027,10 +1040,12 @@ class ChatAppScanner:
             )
 
         total_bytes = 0
-        fda_blocked_root_keys: set[str] = set()
+        fda_blocked_root_keys: set[str] = {
+            key for key, st in root_statuses.items() if st == "permission_denied"
+        }
         is_estimated = False
         for root_key, r_path in roots_map.items():
-            if not r_path.exists():
+            if root_statuses.get(root_key) != "dir":
                 continue
             sz, fda_hit, est_hit = _fast_dir_size_bytes(r_path, cancel_event=cancel_event, timeout=3.0)
             total_bytes += sz
@@ -1045,10 +1060,14 @@ class ChatAppScanner:
                 continue
             _check_cancelled(cancel_event)
             base_root = roots_map.get(root_key)
-            if base_root is None or not base_root.exists():
+            if base_root is None or root_statuses.get(root_key) != "dir":
                 continue
             target = base_root.joinpath(*rel_parts) if rel_parts else base_root
-            if not target.exists() or target.is_symlink():
+            t_status = safe_stat_status(target)
+            if t_status == "permission_denied":
+                needs_fda = True
+                continue
+            if t_status in ("missing", "symlink", "other"):
                 continue
             sz, fda_sub, est = _fast_dir_size_bytes(target, cancel_event=cancel_event, timeout=1.8)
             if fda_sub:
@@ -1119,17 +1138,33 @@ class ChatAppScanner:
         cancel_event: threading.Event | None = None,
     ) -> ChatAppsScanResponse:
         _check_cancelled(cancel_event)
-        installed_apps: list[ChatAppSummary] = []
-        for spec in CHAT_TOOL_SPECS:
+
+        def _scan_one(spec: ChatToolSpec) -> ChatAppSummary:
             _check_cancelled(cancel_event)
             if spec.app_id == "wechat":
-                summary = self._scan_wechat(cancel_event=cancel_event)
-            elif spec.app_id == "feishu":
-                summary = self._scan_feishu(cancel_event=cancel_event)
-            else:
-                summary = self._scan_spec_generic(spec, cancel_event=cancel_event)
-            if summary.installed:
-                installed_apps.append(summary)
+                return self._scan_wechat(cancel_event=cancel_event)
+            if spec.app_id == "feishu":
+                return self._scan_feishu(cancel_event=cancel_event)
+            return self._scan_spec_generic(spec, cancel_event=cancel_event)
+
+        installed_apps: list[ChatAppSummary] = []
+        pool = ThreadPoolExecutor(max_workers=4)
+        futures = [pool.submit(_scan_one, spec) for spec in CHAT_TOOL_SPECS]
+        try:
+            for fut in futures:
+                _check_cancelled(cancel_event)
+                summary = fut.result()
+                if summary.installed:
+                    installed_apps.append(summary)
+        except BaseException:
+            if cancel_event is not None:
+                cancel_event.set()
+            for rem in futures:
+                rem.cancel()
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+        else:
+            pool.shutdown(wait=True)
 
         total_reclaimable = sum(a.reclaimable_bytes for a in installed_apps)
         return ChatAppsScanResponse(

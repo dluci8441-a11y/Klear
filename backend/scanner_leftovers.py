@@ -20,6 +20,7 @@ from .safety_guard import (
     PROXY_CONFIG_KEYWORDS,
     SafetyGuard,
     ScanCancelledError,
+    batch_du_size_bytes,
     format_bytes,
     get_path_size_bytes,
 )
@@ -624,7 +625,7 @@ class LeftoverScanner:
         _check_cancel()
         home = self.guard.home_dir
         index = build_installed_app_index(self.app_dirs)
-        items: list[LeftoverItem] = []
+        candidates: list[dict[str, Any]] = []
         now = time.time()
 
         for rel_dir, loc_label in LEFTOVER_SCAN_DIRS:
@@ -673,54 +674,78 @@ class LeftoverScanner:
                 if check.running_app:
                     continue
 
-                try:
-                    size_bytes = get_path_size_bytes(epath)
-                except OSError:
-                    size_bytes = 0
-
-                if size_bytes <= 0:
-                    continue
-
-                # Never show raw UUID in primary name if resolved to a real bundle ID
-                visible_name = resolved_bundle_id or ename
-                display_name = _humanize_app_name(ename, resolved_bundle_id)
-                is_high = size_bytes >= HIGH_CONFIDENCE_MIN_BYTES and _is_clear_readable_name(
-                    ename, resolved_bundle_id
+                candidates.append(
+                    {
+                        "epath": epath,
+                        "ename": ename,
+                        "loc_label": loc_label,
+                        "resolved_bundle_id": resolved_bundle_id,
+                        "days_inactive": days_inactive,
+                        "check": check,
+                    }
                 )
-                confidence = "high" if is_high else "low"
 
-                if resolved_bundle_id:
-                    what_is_it = (
-                        f"位于「{loc_label}」（已解析应用标识 {resolved_bundle_id}），"
-                        f"未在当前已安装软件中找到对应程序，且已超过 {days_inactive} 天未更新。"
-                    )
-                    matched_hint = "沙盒容器未匹配到已安装软件"
-                else:
-                    what_is_it = (
-                        f"位于「{loc_label}」，未在当前已安装软件中找到对应程序，"
-                        f"且已超过 {days_inactive} 天未更新。"
-                    )
-                    matched_hint = "未匹配到已安装软件"
+        size_map = batch_du_size_bytes(
+            [c["epath"] for c in candidates],
+            cancel_event=cancel_event,
+            timeout=6.0,
+            max_workers=4,
+            chunk_size=16,
+        )
+        items: list[LeftoverItem] = []
+        for cand in candidates:
+            _check_cancel()
+            epath = cand["epath"]
+            ename = cand["ename"]
+            loc_label = cand["loc_label"]
+            resolved_bundle_id = cand["resolved_bundle_id"]
+            days_inactive = cand["days_inactive"]
+            check = cand["check"]
 
-                items.append(
-                    LeftoverItem(
-                        id=f"leftover_{hashlib.sha1(check.real_path.encode('utf-8')).hexdigest()[:12]}",
-                        name=visible_name,
-                        display_name=display_name,
-                        location_type=loc_label,
-                        path=check.real_path,
-                        size_bytes=size_bytes,
-                        size_human=format_bytes(size_bytes),
-                        what_is_it=what_is_it,
-                        risk_level="medium",
-                        after_delete="移入废纸篓后不影响当前已安装软件；如后续重装该软件，重新初始化即可。",
-                        default_checked=False,  # Mandatory: never default-check leftovers
-                        matched_hint=matched_hint,
-                        confidence=confidence,
-                        days_inactive=days_inactive,
-                        resolved_bundle_id=resolved_bundle_id,
-                    )
+            size_bytes = max(0, int(size_map.get(str(epath), 0)))
+            if size_bytes <= 0:
+                continue
+
+            # Never show raw UUID in primary name if resolved to a real bundle ID
+            visible_name = resolved_bundle_id or ename
+            display_name = _humanize_app_name(ename, resolved_bundle_id)
+            is_high = size_bytes >= HIGH_CONFIDENCE_MIN_BYTES and _is_clear_readable_name(
+                ename, resolved_bundle_id
+            )
+            confidence = "high" if is_high else "low"
+
+            if resolved_bundle_id:
+                what_is_it = (
+                    f"位于「{loc_label}」（已解析应用标识 {resolved_bundle_id}），"
+                    f"未在当前已安装软件中找到对应程序，且已超过 {days_inactive} 天未更新。"
                 )
+                matched_hint = "沙盒容器未匹配到已安装软件"
+            else:
+                what_is_it = (
+                    f"位于「{loc_label}」，未在当前已安装软件中找到对应程序，"
+                    f"且已超过 {days_inactive} 天未更新。"
+                )
+                matched_hint = "未匹配到已安装软件"
+
+            items.append(
+                LeftoverItem(
+                    id=f"leftover_{hashlib.sha1(check.real_path.encode('utf-8')).hexdigest()[:12]}",
+                    name=visible_name,
+                    display_name=display_name,
+                    location_type=loc_label,
+                    path=check.real_path,
+                    size_bytes=size_bytes,
+                    size_human=format_bytes(size_bytes),
+                    what_is_it=what_is_it,
+                    risk_level="medium",
+                    after_delete="移入废纸篓后不影响当前已安装软件；如后续重装该软件，重新初始化即可。",
+                    default_checked=False,  # Mandatory: never default-check leftovers
+                    matched_hint=matched_hint,
+                    confidence=confidence,
+                    days_inactive=days_inactive,
+                    resolved_bundle_id=resolved_bundle_id,
+                )
+            )
 
         # Primary high-confidence items first (largest first), followed by low-confidence items
         items.sort(key=lambda x: (0 if x.confidence == "high" else 1, -x.size_bytes))

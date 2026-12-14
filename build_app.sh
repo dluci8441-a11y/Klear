@@ -5,8 +5,9 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
 MAKE_DMG=0
-DEFAULT_VER="$(tr -d '[:space:]' < "$SCRIPT_DIR/VERSION" 2>/dev/null || echo 1.0.1)"
+DEFAULT_VER="$(tr -d '[:space:]' < "$SCRIPT_DIR/VERSION" 2>/dev/null || echo 1.0.2)"
 RAW_VERSION="${KLEAR_VERSION:-$DEFAULT_VER}"
+VERSION_EXPLICIT=0
 TARGET_ARCH="${KLEAR_ARCH:-$(uname -m)}"
 
 while [ "$#" -gt 0 ]; do
@@ -21,6 +22,7 @@ while [ "$#" -gt 0 ]; do
         exit 1
       fi
       RAW_VERSION="$2"
+      VERSION_EXPLICIT=1
       shift 2
       ;;
     --arch)
@@ -44,6 +46,10 @@ done
 
 APP_VERSION="${RAW_VERSION#v}"
 DMG_VERSION="v${APP_VERSION}"
+if [ "$VERSION_EXPLICIT" -eq 1 ] && [ "$APP_VERSION" != "${DEFAULT_VER#v}" ]; then
+  echo "[Klear] 版本不一致：--version ($APP_VERSION) 与 VERSION 文件 (${DEFAULT_VER#v}) 不匹配，请先同步 VERSION 文件。"
+  exit 1
+fi
 HOST_ARCH="$(uname -m)"
 if [ "$TARGET_ARCH" != "$HOST_ARCH" ]; then
   echo "[Klear] 架构不匹配：当前宿主机为 ${HOST_ARCH}，无法直接打包原生 ${TARGET_ARCH} 二进制（请使用 --arch ${HOST_ARCH} 或在对应架构 Mac 构建）。"
@@ -129,7 +135,7 @@ fi
 PYINSTALLER_BIN="$(dirname "$ACTIVE_PYTHON")/pyinstaller"
 
 echo "[1/5] 检查 PyWebView 与 PyInstaller 打包依赖..."
-if ! "$ACTIVE_PYTHON" -c "import fastapi, uvicorn, send2trash, psutil, PIL, webview, PyInstaller, objc, Cocoa, WebKit, Quartz" >/dev/null 2>&1; then
+if ! "$ACTIVE_PYTHON" -c "import fastapi, uvicorn, send2trash, psutil, webview, PyInstaller, objc, Cocoa, WebKit, Quartz" >/dev/null 2>&1; then
   "$ACTIVE_PYTHON" -m pip install --upgrade pip >/dev/null 2>&1 || true
   "$ACTIVE_PYTHON" -m pip install -r "$SCRIPT_DIR/requirements-desktop.txt"
 fi
@@ -151,6 +157,7 @@ fi
   --windowed \
   --noconfirm \
   --clean \
+  --optimize 1 \
   --name "Klear" \
   --icon "$SCRIPT_DIR/assets/Klear.icns" \
   --osx-bundle-identifier "com.klear.app" \
@@ -160,6 +167,7 @@ fi
   --hidden-import "uvicorn.logging" \
   --hidden-import "uvicorn.loops" \
   --hidden-import "uvicorn.loops.auto" \
+  --hidden-import "uvicorn.loops.asyncio" \
   --hidden-import "uvicorn.protocols" \
   --hidden-import "uvicorn.protocols.http" \
   --hidden-import "uvicorn.protocols.http.auto" \
@@ -168,12 +176,19 @@ fi
   --hidden-import "uvicorn.protocols.websockets.auto" \
   --hidden-import "uvicorn.lifespan" \
   --hidden-import "uvicorn.lifespan.on" \
+  --hidden-import "uvicorn.lifespan.off" \
   --hidden-import "fastapi" \
+  --hidden-import "fastapi.responses" \
+  --hidden-import "fastapi.staticfiles" \
   --hidden-import "starlette" \
+  --hidden-import "starlette.responses" \
+  --hidden-import "starlette.staticfiles" \
+  --hidden-import "starlette.middleware" \
   --hidden-import "pydantic" \
   --hidden-import "pydantic_core" \
   --hidden-import "anyio" \
   --hidden-import "anyio._backends._asyncio" \
+  --hidden-import "h11" \
   --hidden-import "webview" \
   --hidden-import "webview.platforms.cocoa" \
   --hidden-import "objc" \
@@ -186,23 +201,34 @@ fi
   --hidden-import "PyObjCTools.AppHelper" \
   --hidden-import "send2trash" \
   --hidden-import "psutil" \
-  --hidden-import "PIL" \
-  --hidden-import "PIL.Image" \
-  --hidden-import "PIL.ImageOps" \
-  --collect-submodules "PIL" \
-  --collect-submodules "uvicorn" \
-  --collect-submodules "fastapi" \
-  --collect-submodules "starlette" \
-  --collect-submodules "pydantic" \
-  --collect-submodules "anyio" \
-  --collect-submodules "webview" \
-  --collect-data "webview" \
+  --exclude-module "PIL" \
+  --exclude-module "pygments" \
+  --exclude-module "setuptools" \
+  --exclude-module "pkg_resources" \
+  --exclude-module "distutils" \
+  --exclude-module "PyInstaller" \
+  --exclude-module "httpx" \
+  --exclude-module "httpcore" \
+  --exclude-module "starlette.testclient" \
+  --exclude-module "fastapi.testclient" \
+  --exclude-module "unittest" \
+  --exclude-module "pydoc_data" \
+  --exclude-module "pydantic.v1" \
   --exclude-module "pytest" \
   --exclude-module "_pytest" \
   --exclude-module "tkinter" \
   --exclude-module "pip" \
+  --exclude-module "webview.platforms.winforms" \
+  --exclude-module "webview.platforms.edgechromium" \
+  --exclude-module "webview.platforms.gtk" \
+  --exclude-module "webview.platforms.qt" \
+  --exclude-module "webview.platforms.android" \
+  --exclude-module "webview.platforms.mshtml" \
+  --exclude-module "clr" \
+  --exclude-module "pythonnet" \
   "$SCRIPT_DIR/desktop_app.py"
 
+rm -rf "$SCRIPT_DIR/dist/Klear"
 APP_BUNDLE="$SCRIPT_DIR/dist/Klear.app"
 PLIST_PATH="$APP_BUNDLE/Contents/Info.plist"
 

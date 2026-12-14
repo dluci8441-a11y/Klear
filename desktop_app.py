@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import fcntl
 import http.client
 import json
 import os
@@ -1040,8 +1041,49 @@ def _persist_window_bounds(window: Any, storage: StorageManager | None = None) -
         return False
 
 
+def _acquire_single_instance_lock(lock_path: Path) -> Any | None:
+    """Prevent dual interactive Klear servers/windows racing on data/*.json; return open locked file or None."""
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(lock_path, "a+", encoding="utf-8")
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fh.seek(0)
+        fh.truncate()
+        fh.write(str(os.getpid()))
+        fh.flush()
+        return fh
+    except OSError:
+        return None
+
+
+def _focus_existing_klear_instance() -> None:
+    try:
+        import AppKit
+
+        apps = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.klear.app")
+        cur_pid = os.getpid()
+        for app_inst in apps or []:
+            try:
+                if int(app_inst.processIdentifier()) != cur_pid:
+                    app_inst.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
+                    return
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+
 def main() -> int:
     import webview
+
+    lock_fh = None
+    if not os.environ.get("KLEAR_UI_PROBE_FILE"):
+        lock_storage = StorageManager()
+        lock_fh = _acquire_single_instance_lock(lock_storage.data_dir / ".klear.lock")
+        if lock_fh is None:
+            _focus_existing_klear_instance()
+            return 0
+        atexit.register(lambda: lock_fh.close() if lock_fh else None)
 
     webview.settings["DRAG_REGION_DIRECT_TARGET_ONLY"] = True
 

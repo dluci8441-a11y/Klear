@@ -7,10 +7,12 @@ All deletion paths are routed through `SafetyGuard.safe_trash`.
 from __future__ import annotations
 
 import atexit
+import errno
 import os
 import plistlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -18,6 +20,7 @@ import time
 import unicodedata
 import uuid
 import weakref
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -517,7 +520,6 @@ DEV_AI_CACHE_REL_PATHS: tuple[str, ...] = (
     "Library/Caches/Yarn",
     "Library/Caches/go-build",
     "Library/Caches/ms-playwright",
-    ".cache",
     ".gradle/caches",
     ".m2/repository",
     "Library/pnpm/store",
@@ -553,9 +555,33 @@ THUMBNAIL_ALLOWED_EXTS: frozenset[str] = frozenset(
         ".jpeg",
         ".png",
         ".gif",
+        ".heic",
+        ".heif",
     }
 )
 MAX_THUMBNAIL_BYTES: int = 30 * 1024 * 1024
+
+
+def safe_stat_status(path: Path | str) -> str:
+    """Safely classify path without raising PermissionError on macOS TCC-protected directories."""
+    try:
+        st = os.lstat(os.fspath(path))
+    except PermissionError:
+        return "permission_denied"
+    except (FileNotFoundError, NotADirectoryError):
+        return "missing"
+    except OSError as exc:
+        if exc.errno in (errno.EPERM, errno.EACCES):
+            return "permission_denied"
+        return "missing"
+    mode = st.st_mode
+    if stat.S_ISLNK(mode):
+        return "symlink"
+    if stat.S_ISDIR(mode):
+        return "dir"
+    if stat.S_ISREG(mode):
+        return "file"
+    return "other"
 # Chat DB / credential constants are single-sourced in backend/chat_registry.py and re-exported above.
 
 
@@ -593,7 +619,12 @@ def get_file_disk_usage(st: os.stat_result) -> tuple[int, int, bool]:
     return physical_size, logical_size, is_sparse
 
 
-def get_path_size_bytes(path: Path, cancel_event: threading.Event | None = None) -> int:
+def get_path_size_bytes(
+    path: Path,
+    cancel_event: threading.Event | None = None,
+    max_entries: int | None = None,
+    deadline: float | None = None,
+) -> int:
     """Calculate physical disk size of file or directory without following symlinks or crossing mounts."""
     if cancel_event is not None and cancel_event.is_set():
         raise ScanCancelledError("已停止当前扫描")
@@ -615,13 +646,20 @@ def get_path_size_bytes(path: Path, cancel_event: threading.Event | None = None)
     while stack:
         if cancel_event is not None and cancel_event.is_set():
             raise ScanCancelledError("已停止当前扫描")
+        if deadline is not None and time.monotonic() >= deadline:
+            break
         current = stack.pop()
         try:
             with os.scandir(current) as it:
                 for entry in it:
                     visited += 1
-                    if visited % 200 == 0 and cancel_event is not None and cancel_event.is_set():
-                        raise ScanCancelledError("已停止当前扫描")
+                    if max_entries is not None and visited >= max_entries:
+                        return total
+                    if visited % 200 == 0:
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise ScanCancelledError("已停止当前扫描")
+                        if deadline is not None and time.monotonic() >= deadline:
+                            return total
                     try:
                         if entry.is_symlink():
                             continue
@@ -665,18 +703,15 @@ def batch_du_size_bytes(
         key = str(p)
         if key in results or key in seen_dirs:
             continue
-        try:
-            if p.is_symlink() or not p.exists():
-                results[key] = 0
-                continue
-            if p.is_file():
-                results[key] = get_file_disk_usage(p.stat(follow_symlinks=False))[0]
-                continue
-            if not p.is_dir():
-                results[key] = 0
-                continue
-        except OSError:
+        status = safe_stat_status(p)
+        if status in ("symlink", "missing", "permission_denied", "other"):
             results[key] = 0
+            continue
+        if status == "file":
+            try:
+                results[key] = get_file_disk_usage(p.stat(follow_symlinks=False))[0]
+            except OSError:
+                results[key] = 0
             continue
         seen_dirs.add(key)
         unique_dirs.append(p)
@@ -752,7 +787,59 @@ def batch_du_size_bytes(
             if d_str not in chunk_res:
                 if cancel_event is not None and cancel_event.is_set():
                     raise ScanCancelledError("已停止当前扫描")
-                chunk_res[d_str] = get_path_size_bytes(d, cancel_event=cancel_event)
+                # Retry missing dir individually with a bounded du before capped scandir fallback
+                single_ok = False
+                try:
+                    sproc = subprocess.Popen(
+                        ["du", "-skx", "--", d_str],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL,
+                        text=True,
+                    )
+                    s_deadline = time.monotonic() + min(2.5, max(1.0, timeout * 0.45))
+                    while True:
+                        if cancel_event is not None and cancel_event.is_set():
+                            try:
+                                sproc.terminate()
+                                sproc.wait(timeout=0.3)
+                            except Exception:
+                                try:
+                                    sproc.kill()
+                                except Exception:
+                                    pass
+                            raise ScanCancelledError("已停止当前扫描")
+                        s_rem = s_deadline - time.monotonic()
+                        if s_rem <= 0:
+                            try:
+                                sproc.terminate()
+                                sproc.wait(timeout=0.3)
+                            except Exception:
+                                try:
+                                    sproc.kill()
+                                except Exception:
+                                    pass
+                            break
+                        try:
+                            s_out, _ = sproc.communicate(timeout=min(0.05, s_rem))
+                            for line in (s_out or "").splitlines():
+                                if "\t" in line:
+                                    kib_s, _ = line.split("\t", 1)
+                                    if kib_s.strip().isdigit():
+                                        chunk_res[d_str] = int(kib_s.strip()) * 1024
+                                        single_ok = True
+                                        break
+                            break
+                        except subprocess.TimeoutExpired:
+                            continue
+                except OSError:
+                    pass
+                if not single_ok:
+                    chunk_res[d_str] = get_path_size_bytes(
+                        d,
+                        cancel_event=cancel_event,
+                        max_entries=8000,
+                        deadline=time.monotonic() + 0.8,
+                    )
         return chunk_res
 
     if len(chunks) == 1 or workers == 1:
@@ -885,7 +972,9 @@ class SafetyGuard:
     ) -> None:
         raw_home = Path(home_dir).expanduser() if home_dir is not None else Path.home()
         self.home_dir = Path(os.path.realpath(raw_home))
-        self.storage = storage if storage is not None else StorageManager()
+        self.storage = storage if storage is not None else StorageManager(home_dir=self.home_dir)
+        if getattr(self.storage, "_home_dir", None) is None:
+            self.storage._home_dir = self.home_dir
         self._trash_fn = trash_fn if trash_fn is not None else send2trash
         self._running_processes_fn = running_processes_fn
         self._open_files_fn = open_files_fn
@@ -898,6 +987,7 @@ class SafetyGuard:
         self._duplicate_norm_to_real_by_mode: dict[str, dict[str, str]] = {}
         self._proc_cache_lock = threading.Lock()
         self._proc_cache: list[tuple[int, str, str]] = []
+        self._proc_tokens_cache: list[tuple[int, str, str, str, frozenset[str], frozenset[str]]] = []
         self._proc_cache_ts: float = 0.0
         self._dynamic_proxy_lock = threading.Lock()
         self._dynamic_proxy_refresh_lock = threading.Lock()
@@ -951,6 +1041,19 @@ class SafetyGuard:
             for rel in USER_CORE_ROOT_REL_PATHS
         }
         self.core_root_norms: set[str] = {_norm_str(p) for p in self.core_root_reals}
+        self._safe_residual_roots: tuple[str, ...] = tuple(
+            os.path.realpath(self.home_dir / r) for r in SAFE_APP_RESIDUAL_DIR_REL_PATHS
+        )
+        self._jy_download_dir: str = os.path.realpath(
+            self.home_dir / "Movies" / "JianyingPro" / "User Data" / "Download"
+        )
+        self._caches_root: str = os.path.realpath(self.home_dir / "Library" / "Caches")
+        self._logs_root: str = os.path.realpath(self.home_dir / "Library" / "Logs")
+        self._downloads_root: str = os.path.realpath(self.home_dir / "Downloads")
+        self._dot_cache_root: str = os.path.realpath(self.home_dir / ".cache")
+        self._dev_roots: tuple[str, ...] = tuple(
+            os.path.realpath(self.home_dir / d) for d in DEV_AI_CACHE_REL_PATHS
+        )
 
     @staticmethod
     def _is_under(candidate: str, root: str) -> bool:
@@ -1532,6 +1635,35 @@ class SafetyGuard:
                     return True
         return False
 
+    def _tokenize_proc_entry(self, pid: int, name: str, cmd: str) -> tuple[int, str, str, str, frozenset[str], frozenset[str]]:
+        pname_low = name.strip().lower()
+        bundle_stems = frozenset(self._extract_app_bundle_stems(cmd))
+        toks: set[str] = set()
+        for tok in self._split_identifier_tokens(name):
+            if len(tok) >= 4 and tok not in GENERIC_PROCESS_TOKENS:
+                toks.add(tok)
+        for stem in bundle_stems:
+            if len(stem) >= 4 and stem not in GENERIC_PROCESS_TOKENS:
+                toks.add(stem)
+            for tok in self._split_identifier_tokens(stem):
+                if len(tok) >= 4 and tok not in GENERIC_PROCESS_TOKENS:
+                    toks.add(tok)
+        pname_compact = re.sub(r"[^a-z0-9]", "", pname_low)
+        if len(pname_compact) >= 4 and pname_compact not in GENERIC_PROCESS_TOKENS:
+            toks.add(pname_compact)
+        return (pid, name, cmd, pname_low, bundle_stems, frozenset(toks))
+
+    def _get_running_processes_tokenized(self) -> list[tuple[int, str, str, str, frozenset[str], frozenset[str]]]:
+        if self._running_processes_fn is not None:
+            return [self._tokenize_proc_entry(pid, name, cmd) for pid, name, cmd in self._running_processes_fn()]
+        now = time.monotonic()
+        with self._proc_cache_lock:
+            if self._proc_tokens_cache and (now - self._proc_cache_ts) < 1.5:
+                return list(self._proc_tokens_cache)
+        self._get_running_processes()
+        with self._proc_cache_lock:
+            return list(self._proc_tokens_cache)
+
     def _get_running_processes(self) -> list[tuple[int, str, str]]:
         if self._running_processes_fn is not None:
             return self._running_processes_fn()
@@ -1540,6 +1672,7 @@ class SafetyGuard:
             if self._proc_cache and (now - self._proc_cache_ts) < 1.5:
                 return list(self._proc_cache)
         procs: list[tuple[int, str, str]] = []
+        toks: list[tuple[int, str, str, str, frozenset[str], frozenset[str]]] = []
         for proc in psutil.process_iter(["pid", "name", "cmdline"]):
             try:
                 info = proc.info
@@ -1547,16 +1680,19 @@ class SafetyGuard:
                 name = str(info.get("name") or "")
                 cmd = " ".join(info.get("cmdline") or [])
                 procs.append((pid, name, cmd))
+                toks.append(self._tokenize_proc_entry(pid, name, cmd))
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                 continue
         with self._proc_cache_lock:
             self._proc_cache = list(procs)
+            self._proc_tokens_cache = list(toks)
             self._proc_cache_ts = time.monotonic()
         return procs
 
     def invalidate_process_cache(self) -> None:
         with self._proc_cache_lock:
             self._proc_cache = []
+            self._proc_tokens_cache = []
             self._proc_cache_ts = 0.0
 
     @staticmethod
@@ -1790,12 +1926,12 @@ class SafetyGuard:
         rel = self._rel_to_home(real_path)
         parts = Path(rel or real_path).parts
         parts_lower = [p.lower() for p in parts]
-        procs = self._get_running_processes()
+        procs = self._get_running_processes_tokenized()
 
         # Check browser processes first via exact segment / segment-pair matchers
         for matchers, proc_hints, display_name in BROWSER_PROCESS_HINTS:
             if self._matches_browser_path(parts_lower, matchers):
-                for _pid, pname, pcmd in procs:
+                for _pid, pname, pcmd, _pname_low, _bstems, _ptoks in procs:
                     if any(self._matches_process_hint(h, pname, pcmd) for h in proc_hints):
                         return display_name
 
@@ -1805,7 +1941,7 @@ class SafetyGuard:
                 seg == app_key or seg.startswith(app_key + ".") or seg == f"{app_key}.plist"
                 for seg in parts_lower
             ):
-                for _pid, pname, pcmd in procs:
+                for _pid, pname, pcmd, _pname_low, _bstems, _ptoks in procs:
                     if any(self._matches_process_hint(h, pname, pcmd) for h in proc_hints):
                         return pname or app_key
 
@@ -1828,27 +1964,9 @@ class SafetyGuard:
                 t for t in raw_tokens if len(t) >= 4 and t not in GENERIC_PROCESS_TOKENS
             }
             if item_tokens:
-                for _pid, pname, pcmd in procs:
-                    pname_low = pname.strip().lower()
-                    bundle_stems = self._extract_app_bundle_stems(pcmd)
+                for _pid, pname, _pcmd, pname_low, bundle_stems, proc_tokens in procs:
                     if item_low == pname_low or item_low in bundle_stems:
                         return pname
-
-                    proc_tokens: set[str] = set()
-                    for tok in self._split_identifier_tokens(pname):
-                        if len(tok) >= 4 and tok not in GENERIC_PROCESS_TOKENS:
-                            proc_tokens.add(tok)
-                    for stem in bundle_stems:
-                        if len(stem) >= 4 and stem not in GENERIC_PROCESS_TOKENS:
-                            proc_tokens.add(stem)
-                        for tok in self._split_identifier_tokens(stem):
-                            if len(tok) >= 4 and tok not in GENERIC_PROCESS_TOKENS:
-                                proc_tokens.add(tok)
-
-                    pname_compact = re.sub(r"[^a-z0-9]", "", pname_low)
-                    if len(pname_compact) >= 4 and pname_compact not in GENERIC_PROCESS_TOKENS:
-                        proc_tokens.add(pname_compact)
-
                     if item_tokens & proc_tokens:
                         return pname
         return None
@@ -1861,6 +1979,7 @@ class SafetyGuard:
         seen_pids: set[int] = set()
 
         # 1. Try lsof (fast and accurate for both files and directory subtrees; -F pcn includes process name)
+        lsof_succeeded = False
         try:
             proc = subprocess.run(
                 ["lsof", "-nP", "-F", "pcn", "--", real_path],
@@ -1869,6 +1988,8 @@ class SafetyGuard:
                 timeout=2.0,
                 check=False,
             )
+            if proc.returncode in (0, 1):
+                lsof_succeeded = True
             if proc.stdout:
                 cur_pid: int | None = None
                 cur_cmd = ""
@@ -1892,9 +2013,12 @@ class SafetyGuard:
                                     resolved_name = ""
                             holders.append((cur_pid, resolved_name))
         except (OSError, subprocess.TimeoutExpired):
-            pass
+            lsof_succeeded = False
 
-        # 2. psutil fallback for current user processes
+        if lsof_succeeded:
+            return holders
+
+        # 2. psutil fallback only when lsof failed or timed out
         for proc in psutil.process_iter(["pid", "name"]):
             try:
                 pid = int(proc.info["pid"])
@@ -1976,11 +2100,12 @@ class SafetyGuard:
             return f"PID {pid}"
         return f"{clean_name} (PID {pid})"
 
-    def check_occupancy(self, real_path: str) -> str | None:
+    def check_occupancy(self, real_path: str, scope: ScanScope = "auto_cleanup") -> str | None:
         """Block deletion if associated app is running or any process holds open handles."""
-        running_app = self.detect_running_app_for_path(real_path)
-        if running_app:
-            return f"关联应用「{running_app}」正在运行中，请先退出后再清理（防损坏正在写入的缓存）"
+        if not (scope == "proxy_log_cleanup" and safe_stat_status(real_path) == "file"):
+            running_app = self.detect_running_app_for_path(real_path)
+            if running_app:
+                return f"关联应用「{running_app}」正在运行中，请先退出后再清理（防损坏正在写入的缓存）"
 
         holders = self._get_open_file_holders(real_path)
         if holders:
@@ -2115,19 +2240,13 @@ class SafetyGuard:
 
         if scope == "auto_cleanup":
             # Explicitly allowed safe residual subtrees (e.g., JianyingPro update/agencycache, LarkShell, GoogleUpdater, etc.)
-            safe_residual_roots = [
-                os.path.realpath(self.home_dir / r) for r in SAFE_APP_RESIDUAL_DIR_REL_PATHS
-            ]
-            if any(self._is_under(real_path, sr) for sr in safe_residual_roots):
+            if any(self._is_under(real_path, sr) for sr in self._safe_residual_roots):
                 return None
 
-            jy_download_dir = os.path.realpath(
-                self.home_dir / "Movies" / "JianyingPro" / "User Data" / "Download"
-            )
             p_obj = Path(real_path)
             if (
-                p_obj.is_file()
-                and os.path.realpath(p_obj.parent) == jy_download_dir
+                safe_stat_status(p_obj) == "file"
+                and os.path.realpath(p_obj.parent) == self._jy_download_dir
                 and p_obj.name.lower().startswith("update.dmg")
             ):
                 return None
@@ -2137,23 +2256,22 @@ class SafetyGuard:
                 if rel_lower == doc_dir or rel_lower.startswith(doc_dir + "/"):
                     return "个人文档/媒体目录绝不纳入自动垃圾扫描"
 
-            caches_root = os.path.realpath(self.home_dir / "Library" / "Caches")
-            logs_root = os.path.realpath(self.home_dir / "Library" / "Logs")
-            downloads_root = os.path.realpath(self.home_dir / "Downloads")
-            dev_roots = [os.path.realpath(self.home_dir / d) for d in DEV_AI_CACHE_REL_PATHS]
-
-            if self._is_strictly_under(real_path, caches_root) or self._is_strictly_under(
-                real_path, logs_root
+            if self._is_strictly_under(real_path, self._caches_root) or self._is_strictly_under(
+                real_path, self._logs_root
             ):
                 return None
 
-            if any(self._is_under(real_path, dr) for dr in dev_roots):
+            if any(self._is_under(real_path, dr) for dr in self._dev_roots):
                 return None
 
-            if self._is_strictly_under(real_path, downloads_root):
-                if p_obj.is_file() and p_obj.suffix.lower() in (".dmg", ".pkg", ".crdownload", ".download", ".part"):
+            if self._is_strictly_under(real_path, self._dot_cache_root):
+                return None
+
+            if self._is_strictly_under(real_path, self._downloads_root):
+                st_dl = safe_stat_status(p_obj)
+                if st_dl == "file" and p_obj.suffix.lower() in (".dmg", ".pkg", ".crdownload", ".download", ".part"):
                     return None
-                if p_obj.is_dir() and p_obj.suffix.lower() == ".download":
+                if st_dl == "dir" and p_obj.suffix.lower() == ".download":
                     return None
                 return "Downloads 目录仅允许自动清理超期安装包（.dmg/.pkg）或未完成下载残留"
 
@@ -2593,8 +2711,14 @@ class SafetyGuard:
         if klear_err:
             return ValidationResult(False, raw_path, real_path, klear_err)
 
-        if _norm_str(real_path) in self.storage.get_exclusion_norm_paths():
-            return ValidationResult(False, raw_path, real_path, "已在永久排除列表中")
+        excl_norms = self.storage.get_exclusion_norm_paths()
+        if excl_norms:
+            real_norm = _norm_str(real_path)
+            if any(
+                real_norm == ex or real_norm.startswith(ex.rstrip("/") + "/")
+                for ex in excl_norms
+            ):
+                return ValidationResult(False, raw_path, real_path, "已在永久排除列表中")
 
         browser_err = self.is_browser_state_protected(real_path)
         if browser_err:
@@ -2655,7 +2779,7 @@ class SafetyGuard:
         # For manual_space / manual_duplicate on a directory, also make sure it doesn't contain proxy/browser protected subitems
         p_real = Path(real_path)
         is_top_app_uninstall = scope == "app_uninstall" and self.is_allowed_top_level_app_bundle(real_path)
-        if p_real.is_dir() and not is_top_app_uninstall:
+        if safe_stat_status(p_real) == "dir" and not is_top_app_uninstall:
             for child_prot in self._scan_protected_descendants(p_real, scope=scope):
                 return ValidationResult(
                     False,
@@ -2664,7 +2788,7 @@ class SafetyGuard:
                     f"目录内包含受保护子项（{child_prot}），已整项拦截",
                 )
 
-        occ_err = self.check_occupancy(real_path)
+        occ_err = self.check_occupancy(real_path, scope=scope)
         if occ_err:
             return ValidationResult(
                 False,
@@ -2733,17 +2857,26 @@ class SafetyGuard:
         return ValidationResult(True, raw_path, real_path)
 
     def _scan_protected_descendants(
-        self, root_dir: Path, max_depth: int = 3, scope: ScanScope = "manual_space"
+        self,
+        root_dir: Path,
+        max_depth: int = 8,
+        scope: ScanScope = "manual_space",
+        max_entries: int = 12000,
     ) -> Iterable[str]:
-        """Quickly check top levels of a directory before trashing to avoid collateral proxy/browser/chat loss."""
-        queue: list[tuple[Path, int]] = [(root_dir, 0)]
+        """Check nested descendants before trashing to protect .git, VMs, proxies, browsers, chats, and exclusions."""
+        excl_norms = self.storage.get_exclusion_norm_paths()
+        queue: deque[tuple[Path, int]] = deque([(root_dir, 0)])
+        visited = 0
         while queue:
-            cur, depth = queue.pop(0)
-            if depth > max_depth:
+            cur, depth = queue.popleft()
+            if depth > max_depth or visited >= max_entries:
                 continue
             try:
                 with os.scandir(cur) as it:
                     for entry in it:
+                        visited += 1
+                        if visited > max_entries:
+                            return
                         try:
                             if entry.is_symlink():
                                 target = os.path.realpath(entry.path)
@@ -2751,7 +2884,13 @@ class SafetyGuard:
                                     yield entry.name
                                 continue
                             e_real = os.path.realpath(entry.path)
+                            if excl_norms:
+                                e_norm = _norm_str(e_real)
+                                if any(e_norm == ex or e_norm.startswith(ex.rstrip("/") + "/") for ex in excl_norms):
+                                    yield entry.name
                             if self.is_klear_self_path(e_real):
+                                yield entry.name
+                            if self.is_high_risk_protected(e_real, scope=scope):
                                 yield entry.name
                             if self.is_proxy_protected(e_real, scope="manual_space"):
                                 yield entry.name
@@ -2765,6 +2904,58 @@ class SafetyGuard:
                             continue
             except OSError:
                 continue
+
+    def can_restore_original_path(self, original_path: str | None) -> bool:
+        """Return True iff original_path passes safe_restore destination policy (excludes LaunchAgents, shell rc)."""
+        if not original_path:
+            return False
+        expanded_dest = os.path.abspath(os.path.expanduser(str(original_path)))
+        dest_path = Path(expanded_dest)
+        if dest_path.name.lower() in SHELL_STARTUP_FILENAMES:
+            return False
+        parent_dir = dest_path.parent
+        probe_cur = parent_dir
+        try:
+            while safe_stat_status(probe_cur) == "missing" and probe_cur != probe_cur.parent:
+                probe_cur = probe_cur.parent
+            real_existing_parent = os.path.realpath(probe_cur)
+            rel_parts = (
+                dest_path.relative_to(probe_cur).parts
+                if self._is_under(str(dest_path), str(probe_cur))
+                else ()
+            )
+            resolved_dest = (
+                os.path.normpath(os.path.join(real_existing_parent, *rel_parts))
+                if rel_parts
+                else os.path.normpath(expanded_dest)
+            )
+        except OSError:
+            resolved_dest = os.path.normpath(expanded_dest)
+        dest_norm = _norm_str(resolved_dest)
+        for forb_norm in self.restore_forbidden_norms:
+            if self._is_under(dest_norm, forb_norm):
+                return False
+        return True
+
+    @staticmethod
+    def _cocoa_trash_item(real_path: Path) -> tuple[bool, str | None]:
+        """Atomically move item to macOS Trash via NSFileManager and return exact resulting trash POSIX path."""
+        try:
+            import Foundation
+        except Exception:
+            return False, None
+        try:
+            url = Foundation.NSURL.fileURLWithPath_(str(real_path))
+            fm = Foundation.NSFileManager.defaultManager()
+            ok, resulting_url, _err = fm.trashItemAtURL_resultingItemURL_error_(url, None, None)
+            if ok:
+                res_p = resulting_url.path() if resulting_url is not None else None
+                if res_p:
+                    return True, os.path.realpath(str(res_p))
+                return True, None
+        except Exception:
+            return False, None
+        return False, None
 
     def safe_trash(
         self,
@@ -2847,17 +3038,25 @@ class SafetyGuard:
                         continue
 
                 real_p = Path(check.real_path)
-                item_size = get_path_size_bytes(real_p)
                 try:
                     orig_st = os.lstat(real_p)
-                    orig_dev_ino = (orig_st.st_dev, orig_st.st_ino)
+                    orig_dev_ino: tuple[int, int] | None = (orig_st.st_dev, orig_st.st_ino)
+                    if stat.S_ISREG(orig_st.st_mode):
+                        item_size = get_file_disk_usage(orig_st)[0]
+                    elif stat.S_ISDIR(orig_st.st_mode):
+                        item_size = batch_du_size_bytes([real_p], timeout=3.0).get(str(real_p), 0)
+                    else:
+                        item_size = 0
                 except OSError:
                     orig_dev_ino = None
+                    item_size = get_path_size_bytes(real_p)
 
                 trash_dir = self.home_dir / ".Trash"
+                trash_status = safe_stat_status(trash_dir)
                 before_trash_names: set[str] = set()
-                trash_perm_error = False
-                if trash_dir.is_dir():
+                trash_perm_error = trash_status == "permission_denied"
+                cocoa_enabled = self._trash_fn is send2trash and sys.platform == "darwin"
+                if not cocoa_enabled and trash_status == "dir":
                     try:
                         before_trash_names = set(os.listdir(trash_dir))
                     except PermissionError:
@@ -2868,10 +3067,33 @@ class SafetyGuard:
                 try:
                     if scope == "launch_agent_cleanup":
                         self._bootout_launch_agent(str(real_p))
-                    self._trash_fn(str(real_p))
 
                     recorded_trash_path: str | None = None
-                    if trash_dir.is_dir() and orig_dev_ino is not None and not trash_perm_error:
+                    trashed_via_cocoa = False
+                    if cocoa_enabled:
+                        cocoa_ok, cocoa_res_path = self._cocoa_trash_item(real_p)
+                        if cocoa_ok:
+                            trashed_via_cocoa = True
+                            if cocoa_res_path and safe_stat_status(cocoa_res_path) not in ("missing", "permission_denied"):
+                                recorded_trash_path = cocoa_res_path
+                                trash_perm_error = False
+
+                    if not trashed_via_cocoa:
+                        if trash_status == "dir" and not trash_perm_error and not before_trash_names:
+                            try:
+                                before_trash_names = set(os.listdir(trash_dir))
+                            except PermissionError:
+                                trash_perm_error = True
+                            except OSError:
+                                pass
+                        self._trash_fn(str(real_p))
+
+                    if (
+                        recorded_trash_path is None
+                        and safe_stat_status(trash_dir) == "dir"
+                        and orig_dev_ino is not None
+                        and not trash_perm_error
+                    ):
                         try:
                             after_trash_names = set(os.listdir(trash_dir))
                             added_names = sorted(after_trash_names - before_trash_names)
@@ -2893,18 +3115,24 @@ class SafetyGuard:
                         except OSError:
                             recorded_trash_path = None
 
-                    if trash_perm_error and recorded_trash_path is None and self._trash_fn is send2trash and sys.platform == "darwin":
+                    if (
+                        trash_perm_error
+                        and recorded_trash_path is None
+                        and cocoa_enabled
+                    ):
                         probed = self._probe_finder_trash_path(real_p.name)
                         if probed and orig_dev_ino is not None:
                             try:
                                 probed_st = os.lstat(probed)
                                 if (probed_st.st_dev, probed_st.st_ino) == orig_dev_ino:
                                     recorded_trash_path = os.path.realpath(probed)
+                                    trash_perm_error = False
                             except OSError:
                                 recorded_trash_path = None
 
-                    restore_avail = bool(recorded_trash_path) and not trash_perm_error
-                    item_needs_fda = bool(trash_perm_error and not restore_avail)
+                    policy_can_restore = self.can_restore_original_path(str(real_p))
+                    restore_avail = bool(recorded_trash_path) and not trash_perm_error and policy_can_restore
+                    item_needs_fda = bool(trash_perm_error and not recorded_trash_path and policy_can_restore)
 
                     trashed_count += 1
                     reclaimed_bytes += item_size
@@ -3130,7 +3358,8 @@ class SafetyGuard:
     def open_trash_in_finder(self) -> tuple[bool, str]:
         """Open user's macOS Trash folder in Finder."""
         trash_dir = self.home_dir / ".Trash"
-        target = str(trash_dir) if trash_dir.exists() else str(self.home_dir)
+        status = safe_stat_status(trash_dir)
+        target = str(trash_dir) if status == "dir" else str(self.home_dir)
         try:
             subprocess.run(["open", target], check=False, timeout=5)
             return True, "已在访达中打开废纸篓"
@@ -3256,7 +3485,16 @@ class SafetyGuard:
     def inspect_trash_top_items(self, limit: int = 30) -> dict[str, Any]:
         """Inspect ~/.Trash Top N entries with server-receipt matching (P0-3 compliant, strictly read-only)."""
         trash_dir = self.home_dir / ".Trash"
-        if not trash_dir.is_dir() or trash_dir.is_symlink():
+        t_status = safe_stat_status(trash_dir)
+        if t_status == "permission_denied":
+            return {
+                "total_bytes": 0,
+                "total_human": "0 B",
+                "total_count": 0,
+                "items": [],
+                "needs_fda": True,
+            }
+        if t_status != "dir":
             return {
                 "total_bytes": 0,
                 "total_human": "0 B",
@@ -3341,8 +3579,13 @@ class SafetyGuard:
             if matched is not None and self.is_valid_trash_entry(real_p)[0]:
                 rec_id, stored_it, idx_val, _rec_ts = matched
                 orig_cand = stored_it.get("original_path") or stored_it.get("path")
-                if orig_cand:
+                if orig_cand and self.can_restore_original_path(str(orig_cand)):
                     can_restore = True
+                    source = "klear"
+                    item_id = stored_it.get("item_id")
+                    item_idx = idx_val
+                    orig_path = str(orig_cand)
+                elif orig_cand:
                     source = "klear"
                     item_id = stored_it.get("item_id")
                     item_idx = idx_val

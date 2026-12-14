@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import secrets
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .models import (
@@ -46,7 +47,64 @@ THUMBNAIL_MIME_MAP: dict[str, str] = {
     ".jpeg": "image/jpeg",
     ".png": "image/png",
     ".gif": "image/gif",
+    ".heic": "image/heic",
+    ".heif": "image/heif",
 }
+
+
+def _configure_klear_logger() -> logging.Logger:
+    logger = logging.getLogger("klear")
+    if logger.handlers:
+        return logger
+    logger.setLevel(logging.INFO)
+    try:
+        log_dir = Path.home() / "Library" / "Logs" / "Klear"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        fh = logging.FileHandler(log_dir / "klear.log", encoding="utf-8")
+        fh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+        logger.addHandler(fh)
+    except OSError:
+        sh = logging.StreamHandler()
+        sh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+        logger.addHandler(sh)
+    return logger
+
+
+_KLEAR_LOGGER = _configure_klear_logger()
+
+
+def _transcode_heic_thumbnail_jpeg(real_path: str, max_px: int = 384) -> bytes | None:
+    """Decode HEIC/HEIF via macOS Quartz into a small JPEG thumbnail for universal browser display."""
+    try:
+        import Foundation
+        import Quartz
+    except ImportError:
+        return None
+    try:
+        url = Foundation.NSURL.fileURLWithPath_(real_path)
+        src = Quartz.CGImageSourceCreateWithURL(url, None)
+        if src is None:
+            return None
+        thumb_opts = {
+            Quartz.kCGImageSourceCreateThumbnailFromImageAlways: True,
+            Quartz.kCGImageSourceCreateThumbnailWithTransform: True,
+            Quartz.kCGImageSourceThumbnailMaxPixelSize: int(max_px),
+        }
+        cg_img = Quartz.CGImageSourceCreateThumbnailAtIndex(src, 0, thumb_opts)
+        if cg_img is None:
+            return None
+        data = Foundation.NSMutableData.data()
+        dest = Quartz.CGImageDestinationCreateWithData(data, "public.jpeg", 1, None)
+        if dest is None:
+            return None
+        Quartz.CGImageDestinationAddImage(
+            dest, cg_img, {Quartz.kCGImageDestinationLossyCompressionQuality: 0.82}
+        )
+        if not Quartz.CGImageDestinationFinalize(dest):
+            return None
+        return bytes(data)
+    except Exception:
+        return None
 
 def _resolve_frontend_dir() -> Path:
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
@@ -329,7 +387,8 @@ def create_app(
         return _apply_security_headers(response, desktop_webview=desktop_webview)
 
     @app.exception_handler(Exception)
-    def unhandled_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
+    def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        _KLEAR_LOGGER.exception("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
         return JSONResponse(
             status_code=500,
             content={"detail": "本机操作暂时未能完成，请检查目录权限或稍后重试"},
@@ -670,11 +729,19 @@ def create_app(
         return res
 
     @app.get("/api/preview/thumbnail")
-    def preview_thumbnail(path: str = Query(...)) -> FileResponse:
+    def preview_thumbnail(path: str = Query(...)) -> Response:
         chk = guard.validate_for_thumbnail(path)
         if not chk.allowed:
             raise HTTPException(status_code=403, detail=chk.reason or "不支持预览该文件")
         ext = Path(chk.real_path).suffix.lower()
+        if ext in (".heic", ".heif"):
+            jpg_bytes = _transcode_heic_thumbnail_jpeg(chk.real_path)
+            if jpg_bytes:
+                return Response(
+                    content=jpg_bytes,
+                    media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=300"},
+                )
         mime = THUMBNAIL_MIME_MAP.get(ext, "application/octet-stream")
         return FileResponse(
             chk.real_path,
@@ -718,7 +785,9 @@ def create_app(
                 trash_p = it_copy.get("trash_path")
                 if not is_restored and trash_p:
                     can_res, reason = guard.is_valid_trash_entry(trash_p)
-                    if not can_res and str(reason).startswith("NEED_FDA:"):
+                    if can_res and not guard.can_restore_original_path(it_copy.get("original_path") or it_copy.get("path")):
+                        can_res = False
+                    elif not can_res and str(reason).startswith("NEED_FDA:"):
                         it_copy["needs_fda"] = True
                 else:
                     can_res = False
