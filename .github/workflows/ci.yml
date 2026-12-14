@@ -14,8 +14,8 @@ concurrency:
 
 jobs:
   test-macos:
-    name: Verify & Pytest (macOS Apple Silicon)
-    runs-on: macos-15
+    name: Verify & Pytest (macOS)
+    runs-on: macos-15-intel
     timeout-minutes: 25
 
     steps:
