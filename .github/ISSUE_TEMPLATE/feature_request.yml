@@ -1,0 +1,34 @@
+name: Feature Request
+description: Suggest an improvement, new cleanup rule, chat/proxy client support, or UX enhancement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Before proposing a feature, please keep Klear's four non-negotiable guardrails in mind:**
+        - **Zero permanent deletes** (`send2trash` to macOS Trash only)
+        - **Zero `sudo`** (runs strictly as unprivileged user)
+        - **Zero background daemons** (exits cleanly when closed)
+        - **Zero telemetry** (no background phone-home requests)
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What workflow or pain point on macOS would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: How should it work from a user's perspective? If requesting a new chat app or network client lock, please share its macOS container / bundle ID if known.
+    validations:
+      required: true
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety & Reversibility Considerations
+      description: Any folders, SQLite/LevelDB databases, or credentials that must remain locked?
+    validations:
+      required: false

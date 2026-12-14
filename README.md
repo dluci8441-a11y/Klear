@@ -161,6 +161,7 @@ Optional environment variables & flags:
 
 ## Security, Contributing & License
 
+- Release History: [CHANGELOG.md](CHANGELOG.md)
 - Security Architecture & Vulnerability Disclosure: [SECURITY.md](SECURITY.md)
 - Developer Guide & Adding New Chat/Proxy Rules: [CONTRIBUTING.md](CONTRIBUTING.md)
 - License: [GNU General Public License v3.0 (GPLv3)](LICENSE)

@@ -1,0 +1,94 @@
+name: Bug Report
+description: Report a bug, crash, UI glitch, or unexpected behavior in Klear.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue! Please fill out the environment details below so we can reproduce and fix it safely.
+  - type: input
+    id: klear_version
+    attributes:
+      label: Klear Version
+      description: Found in Preferences → About, or in the DMG filename.
+      placeholder: "e.g. v1.3.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: macos_version
+    attributes:
+      label: macOS Version
+      options:
+        - macOS 15 (Sequoia)
+        - macOS 14 (Sonoma)
+        - macOS 13 (Ventura)
+        - macOS 12 (Monterey)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: arch
+    attributes:
+      label: Chip Architecture
+      options:
+        - Apple Silicon (arm64)
+        - Intel (x86_64)
+    validations:
+      required: true
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: Installation Method
+      options:
+        - Homebrew Cask (brew install --cask klear)
+        - GitHub Release DMG
+        - Running from source (start.command / desktop_app.py)
+    validations:
+      required: true
+  - type: dropdown
+    id: fda
+    attributes:
+      label: Full Disk Access (FDA) Granted?
+      options:
+        - "Yes"
+        - "No"
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: Affected Module
+      options:
+        - Smart Scan
+        - Junk Cleanup / Chat Cleaner / Dev Artifacts
+        - Space Lens / Large Files / Duplicates / Similar Photos
+        - Applications / Uninstaller / Leftovers / LaunchAgents
+        - Network Doctor
+        - UI / Theme / Preferences / Packaging
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Please describe the bug clearly. Avoid pasting sensitive personal usernames or private file names.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open Klear and navigate to ...
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+    validations:
+      required: false

@@ -163,6 +163,7 @@ python desktop_app.py
 
 ## 安全白皮书、参与贡献与开源协议
 
+- 版本更新日志：[CHANGELOG.md](CHANGELOG.md)
 - 安全架构与漏洞披露流程：[SECURITY.md](SECURITY.md)
 - 本地开发调试与新增聊天/代理规则 PR 指南：[CONTRIBUTING.md](CONTRIBUTING.md)
 - 开源协议：[GNU General Public License v3.0 (GPLv3)](LICENSE)
