@@ -22,20 +22,20 @@ import {
 export async function quickLookByPath(path) {
   if (!path) return;
   if (typeof api.quickLook !== "function") {
-    showToast("当前运行环境不支持快速预览");
+    showToast(tr("当前运行环境不支持快速预览", "Quick Look is not supported here"));
     return;
   }
   try {
     await api.quickLook(path);
   } catch (err) {
-    showToast((err && err.message) || "无法预览该文件");
+    showToast((err && err.message) || tr("无法预览该文件", "Unable to preview this file"));
   }
 }
 
 export async function revealByPath(path) {
   try {
     await api.revealPath(path);
-    showToast("已在访达中定位");
+    showToast(tr("已在访达中定位", "Revealed in Finder"));
   } catch (err) {
     showToast(err.message);
   }
@@ -43,8 +43,8 @@ export async function revealByPath(path) {
 
 export async function excludeByPath(path, reloadFn) {
   try {
-    await api.addExclusion(path, "用户手动加入永久排除");
-    showToast("已加入永久排除列表");
+    await api.addExclusion(path, tr("用户手动加入永久排除", "Added manually to exclusions"));
+    showToast(tr("已加入永久排除列表", "Added to permanent exclusions"));
     if (reloadFn) await reloadFn();
   } catch (err) {
     showToast(err.message);
@@ -57,23 +57,23 @@ export function confirmTrashItems(items, onConfirm, modalOpts = {}) {
   );
   const totalBytes = items.reduce((sum, i) => sum + (Number(i.size_bytes) || 0), 0);
   const modalTitle = hasSize
-    ? `确认移入废纸篓（共 ${items.length} 项 · 预计 ${formatSize(totalBytes)}）`
-    : `确认移入废纸篓（共 ${items.length} 项）`;
+    ? tr(`确认移入废纸篓（共 ${items.length} 项 · 预计 ${formatSize(totalBytes)}）`, `Move ${items.length} Items to Trash (${formatSize(totalBytes)})`)
+    : tr(`确认移入废纸篓（共 ${items.length} 项）`, `Move ${items.length} Items to Trash`);
   const listHtml = items
     .slice(0, 20)
     .map((i) => `<div class="cmd-box">${escapeHtml(i.name)} — ${escapeHtml(formatPathBreadcrumb(i.path))}</div>`)
     .join("");
-  const extra = items.length > 20 ? `<div class="muted">... 另有 ${items.length - 20} 项</div>` : "";
+  const extra = items.length > 20 ? `<div class="muted">${tr(`... 另有 ${items.length - 20} 项`, `... and ${items.length - 20} more`)}</div>` : "";
   openModal(
     modalTitle,
     `
-      <p>所有选定项目都将安全移入 <strong>macOS 废纸篓</strong>（100% 可在访达中还原，绝不永久销毁）。移入前将自动复核文件是否被占用。</p>
+      <p>${tr("所有选定项目都将安全移入 <strong>macOS 废纸篓</strong>（100% 可在访达中还原，绝不永久销毁）。移入前将自动复核文件是否被占用。", "Selected items will move safely to <strong>macOS Trash</strong> (100% restorable in Finder, never permanently deleted). File occupancy is verified first.")}</p>
       ${listHtml}
       ${extra}
     `,
     `
-      <button class="btn" id="modal-cancel-btn">取消</button>
-      <button class="btn btn-danger" id="modal-confirm-trash">确认移入废纸篓</button>
+      <button class="btn" id="modal-cancel-btn">${tr("取消", "Cancel")}</button>
+      <button class="btn btn-danger" id="modal-confirm-trash">${tr("确认移入废纸篓", "Move to Trash")}</button>
     `,
     "",
     modalOpts
@@ -89,7 +89,7 @@ export function confirmTrashItems(items, onConfirm, modalOpts = {}) {
     isBusy = true;
     cancelBtn.disabled = true;
     confirmBtn.disabled = true;
-    confirmBtn.innerHTML = `<span class="btn-spinner"></span> 正在安全移入废纸篓...`;
+    confirmBtn.innerHTML = `<span class="btn-spinner"></span> ${tr("正在安全移入废纸篓...", "Moving to Trash...")}`;
     const body = document.getElementById("modal-body");
     if (body && !document.getElementById("trash-progress-box")) {
       const box = document.createElement("div");
@@ -138,15 +138,15 @@ export function showCombinedReceipt(receipts, afterReloadFn = null) {
       <div class="banner ${totalBlocked > 0 ? "banner-warn" : "banner-success"}">
         <div style="display:flex; align-items:center; gap:10px;">
           <span style="color:var(--green); display:inline-flex;">${icons.checkAnimated}</span>
-          <div class="tabular">已安全移入废纸篓 <strong>${totalTrashed}</strong> 项 (<strong id="receipt-reclaimed-count">0 B</strong>) · 安全保护拦截 <strong>${totalBlocked}</strong> 项</div>
+          <div class="tabular">${tr(`已安全移入废纸篓 <strong>${totalTrashed}</strong> 项 (<strong id="receipt-reclaimed-count">0 B</strong>) · 安全保护拦截 <strong>${totalBlocked}</strong> 项`, `Moved <strong>${totalTrashed}</strong> items to Trash (<strong id="receipt-reclaimed-count">0 B</strong>) · Blocked <strong>${totalBlocked}</strong> protected items`)}</div>
         </div>
       </div>
       ${
         anyNeedsFda
           ? `
             <div class="banner banner-warn" style="margin-top:8px; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-              <span class="muted">未授予「完全磁盘访问权限」，上述项目已安全移入系统废纸篓但暂无法自动记录还原路径；授权后需重启 Klear 生效。</span>
-              <button class="btn btn-sm" id="btn-receipt-open-fda">前往系统设置授权</button>
+              <span class="muted">${tr("未授予「完全磁盘访问权限」，上述项目已安全移入系统废纸篓但暂无法自动记录还原路径；授权后需重启 Klear 生效。", "Full Disk Access was not granted — items are in Trash, but automatic restore paths couldn't be recorded.")}</span>
+              <button class="btn btn-sm" id="btn-receipt-open-fda">${tr("前往系统设置授权", "Open System Settings")}</button>
             </div>
           `
           : ""
@@ -160,7 +160,7 @@ export function showCombinedReceipt(receipts, afterReloadFn = null) {
               <div class="muted">${escapeHtml(x.reason || "")}</div>
             </div>
             <span class="badge ${x.status === "trashed" ? "badge-green" : "badge-red"}">${
-            x.status === "trashed" ? "已入废纸篓" : "已拦截"
+            x.status === "trashed" ? tr("已入废纸篓", "Trashed") : tr("已拦截", "Blocked")
           }</span>
           </div>
         `
@@ -168,8 +168,8 @@ export function showCombinedReceipt(receipts, afterReloadFn = null) {
         .join("")}
     `,
     `
-      <button class="btn" id="modal-open-trash">${icons.trashOpen} 打开废纸篓</button>
-      <button class="btn btn-primary" id="modal-ok-receipt">完成</button>
+      <button class="btn" id="modal-open-trash">${icons.trashOpen} ${tr("打开废纸篓", "Open Trash")}</button>
+      <button class="btn btn-primary" id="modal-ok-receipt">${tr("完成", "Done")}</button>
     `,
     "",
     {
@@ -208,7 +208,7 @@ export async function openExclusionsModal() {
   runtime.exclusionsModalGen += 1;
   const myGen = runtime.exclusionsModalGen;
   const isExclStillOpen = () => myGen === runtime.exclusionsModalGen && isModalOpen();
-  openModal("永久排除列表", `<div class="muted">加载中...</div>`);
+  openModal(tr("永久排除列表", "Permanent Exclusions"), `<div class="muted">${tr("加载中...", "Loading...")}</div>`);
   try {
     const data = await api.getExclusions();
     if (!isExclStillOpen()) return;
@@ -220,14 +220,14 @@ export async function openExclusionsModal() {
             <div class="scan-row" style="padding:8px 12px;">
               <div style="min-width:0;">
                 <div class="path-crumb" title="${escapeHtml(item.real_path || item.path)}">${escapeHtml(formatPathBreadcrumb(item.real_path || item.path))}</div>
-                <div class="muted tabular">添加于 ${escapeHtml(formatFriendlyTime(item.added_at))}</div>
+                <div class="muted tabular">${tr("添加于", "Added")} ${escapeHtml(formatFriendlyTime(item.added_at))}</div>
               </div>
-              <button class="btn btn-sm" data-del-excl="${idx}">移除</button>
+              <button class="btn btn-sm" data-del-excl="${idx}">${tr("移除", "Remove")}</button>
             </div>
           `
           )
           .join("")
-      : `<div class="empty-state">暂无永久排除路径</div>`;
+      : `<div class="empty-state">${tr("暂无永久排除路径", "No permanent exclusions yet")}</div>`;
     body.querySelectorAll("[data-del-excl]").forEach((btn) => {
       btn.onclick = async () => {
         const item = data.items[Number(btn.dataset.delExcl)];
@@ -256,9 +256,9 @@ export async function openHistoryModal() {
   };
 
   openModal(
-    "清理回执记录",
-    `<div class="muted">加载中...</div>`,
-    `<button class="btn btn-sm" id="btn-history-close">关闭</button>`,
+    tr("清理回执记录", "Cleanup Receipts & Restore"),
+    `<div class="muted">${tr("加载中...", "Loading...")}</div>`,
+    `<button class="btn btn-sm" id="btn-history-close">${tr("关闭", "Close")}</button>`,
     "modal-trash"
   );
   const initCloseBtn = document.getElementById("btn-history-close");
@@ -271,14 +271,15 @@ export async function openHistoryModal() {
     const footerEl = document.getElementById("modal-footer");
     const records = Array.isArray(data && data.items) ? data.items : [];
     const scopeMap = {
-      auto_cleanup: "安全缓存清理",
-      proxy_log_cleanup: "代理日志清理",
-      chat_cleanup: "聊天工具专清",
-      leftover_cleanup: "已删软件残余",
-      app_uninstall: "软件完整卸载",
-      launch_agent_cleanup: "开机自启项清理",
-      manual_space: "大文件整理",
-      manual_duplicate: "重复文件清理",
+      auto_cleanup: tr("安全缓存清理", "Junk & Caches"),
+      proxy_log_cleanup: tr("代理日志清理", "Proxy Logs"),
+      chat_cleanup: tr("聊天工具专清", "Chat Cleaner"),
+      dev_artifact_cleanup: tr("项目构建专清", "Dev Artifacts"),
+      leftover_cleanup: tr("已删软件残余", "App Leftovers"),
+      app_uninstall: tr("软件完整卸载", "App Uninstaller"),
+      launch_agent_cleanup: tr("开机自启项清理", "Launch Agents"),
+      manual_space: tr("大文件整理", "Space Organizer"),
+      manual_duplicate: tr("重复文件清理", "Duplicates"),
     };
 
     const buildScopeInvalidation = (scope) => ({
@@ -307,14 +308,14 @@ export async function openHistoryModal() {
     body.innerHTML = `
       <div class="trash-modal-top">
         <div class="history-milestone-bar">
-          <span>累计执行 <strong class="tabular">${records.length}</strong> 批清理 · 共 <strong class="tabular">${totalTrashedItems}</strong> 项 · 累计安全释放 <strong class="tabular">${escapeHtml(formatSize(totalReclaimedBytes))}</strong></span>
-          <span class="tabular">可还原 <strong>${totalRestorable}</strong> 项 · 已还原 <strong>${totalRestored}</strong> 项</span>
+          <span>${tr(`累计执行 <strong class="tabular">${records.length}</strong> 批清理 · 共 <strong class="tabular">${totalTrashedItems}</strong> 项 · 累计安全释放 <strong class="tabular">${escapeHtml(formatSize(totalReclaimedBytes))}</strong>`, `<strong>${records.length}</strong> batches · <strong>${totalTrashedItems}</strong> items · Reclaimed <strong class="tabular">${escapeHtml(formatSize(totalReclaimedBytes))}</strong>`)}</span>
+          <span class="tabular">${tr(`可还原 <strong>${totalRestorable}</strong> 项 · 已还原 <strong>${totalRestored}</strong> 项`, `Restorable <strong>${totalRestorable}</strong> · Restored <strong>${totalRestored}</strong>`)}</span>
         </div>
         <div class="history-filter-bar">
-          <input class="text-input" id="history-search-input" value="${escapeHtml(state.historyQuery || "")}" placeholder="搜索文件名、原路径、回执号或清理类型…" />
-          <label class="toggle-pill" title="仅显示仍在废纸篓中且可一键还原的记录">
+          <input class="text-input" id="history-search-input" value="${escapeHtml(state.historyQuery || "")}" placeholder="${tr("搜索文件名、原路径、回执号或清理类型…", "Filter by file name, path, receipt ID or type…")}" />
+          <label class="toggle-pill" title="${tr("仅显示仍在废纸篓中且可一键还原的记录", "Show only restorable items still in Trash")}">
             <input type="checkbox" id="cb-history-restorable-only" ${state.historyRestorableOnly ? "checked" : ""} />
-            <span>仅看可还原</span>
+            <span>${tr("仅看可还原", "Restorable only")}</span>
           </label>
         </div>
       </div>
@@ -322,8 +323,8 @@ export async function openHistoryModal() {
     `;
 
     footerEl.innerHTML = `
-      <button class="btn btn-sm" id="btn-history-refresh">${icons.refresh} 刷新</button>
-      <button class="btn btn-primary btn-sm" id="btn-history-close">关闭</button>
+      <button class="btn btn-sm" id="btn-history-refresh">${icons.refresh} ${tr("刷新", "Refresh")}</button>
+      <button class="btn btn-primary btn-sm" id="btn-history-close">${tr("关闭", "Close")}</button>
     `;
 
     const renderHistoryList = () => {
@@ -553,9 +554,9 @@ export async function openTrashInspectorModal() {
   const myGen = runtime.trashModalGen;
   const isTrashStillOpen = () => myGen === runtime.trashModalGen && isModalOpen();
   openModal(
-    "废纸篓大户透视（Top 30）",
-    `<div class="muted">正在扫描废纸篓大体积项目…</div>`,
-    `<button class="btn btn-sm" id="btn-trash-modal-close">关闭</button>`,
+    tr("废纸篓大户透视（Top 30）", "Trash Inspector (Top 30)"),
+    `<div class="muted">${tr("正在扫描废纸篓大体积项目…", "Scanning largest items in Trash…")}</div>`,
+    `<button class="btn btn-sm" id="btn-trash-modal-close">${tr("关闭", "Close")}</button>`,
     "modal-trash"
   );
   const closeInitBtn = document.getElementById("btn-trash-modal-close");
@@ -644,9 +645,9 @@ export async function openTrashInspectorModal() {
     `;
 
     footerEl.innerHTML = `
-      <button class="btn btn-sm" id="btn-trash-modal-refresh">${icons.refresh} 刷新</button>
-      <button class="btn btn-primary btn-sm" id="btn-trash-modal-finder">${icons.folderOpen} 打开访达废纸篓确认清空</button>
-      <button class="btn btn-sm" id="btn-trash-modal-close">关闭</button>
+      <button class="btn btn-sm" id="btn-trash-modal-refresh">${icons.refresh} ${tr("刷新", "Refresh")}</button>
+      <button class="btn btn-primary btn-sm" id="btn-trash-modal-finder">${icons.folderOpen} ${tr("打开访达废纸篓确认清空", "Open Trash in Finder")}</button>
+      <button class="btn btn-sm" id="btn-trash-modal-close">${tr("关闭", "Close")}</button>
     `;
 
     const fdaTrashBtn = document.getElementById("btn-trash-open-fda");
@@ -729,7 +730,7 @@ export function openPreferencesModal() {
     { id: "purple", label: tr("星云紫", "Purple"), color: "#7b4dff" },
   ];
   const p = state.prefs;
-  const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.2.0");
+  const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.3.0");
 
   const renderPinnedChipsHtml = (dirs) => {
     if (!dirs || !dirs.length) {

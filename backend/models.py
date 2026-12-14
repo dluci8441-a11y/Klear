@@ -16,6 +16,7 @@ ScanScope = Literal[
     "launch_agent_cleanup",
     "manual_space",
     "manual_duplicate",
+    "dev_artifact_cleanup",
 ]
 
 
@@ -104,6 +105,35 @@ class CleanupScanResponse(BaseModel):
     items: list[CleanupItem]
     read_only_notices: list[dict[str, Any]] = Field(default_factory=list)
     needs_fda: bool = False
+
+
+class DevArtifactItem(BaseModel):
+    id: str
+    artifact_type: str
+    artifact_label: str
+    project_name: str
+    project_path: str
+    path: str
+    manifest_file: str
+    size_bytes: int
+    size_human: str
+    modified_days_ago: float
+    mtime_iso: str
+    rebuild_hint: str
+    is_blocked: bool = False
+    block_reason: str | None = None
+    scope: Literal["dev_artifact_cleanup"] = "dev_artifact_cleanup"
+
+
+class DevArtifactsScanResponse(BaseModel):
+    scanned_at: str
+    root_path: str
+    min_age_days: int
+    total_reclaimable_bytes: int
+    total_reclaimable_human: str
+    items: list[DevArtifactItem]
+    type_counts: dict[str, int] = Field(default_factory=dict)
+    skipped_count: int = 0
 
 
 class SpaceChildEntry(BaseModel):

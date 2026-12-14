@@ -48,6 +48,7 @@ import {
   renderCleanupView,
   runCleanupScan,
 } from "./modules/cleanup.js";
+import { openDevArtifactsModal } from "./modules/dev_artifacts.js";
 import {
   renderSpaceView,
   mutateSpaceDataAfterTrash,
@@ -100,6 +101,7 @@ Object.assign(appHooks, {
   renderCleanupView,
   runCleanupScan,
   openChatCleanerModal,
+  openDevArtifactsModal,
   renderSpaceView,
   runSpaceScan,
   navigateSpaceHistory,

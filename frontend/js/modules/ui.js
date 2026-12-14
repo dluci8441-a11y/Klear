@@ -353,10 +353,10 @@ export function applyRestoredRowHighlight(rootEl) {
 
 export function getTimeGreeting() {
   const h = new Date().getHours();
-  if (h < 11) return "早上好";
-  if (h < 14) return "中午好";
-  if (h < 18) return "下午好";
-  return "晚上好";
+  if (h < 11) return tr("早上好", "Good morning");
+  if (h < 14) return tr("中午好", "Good afternoon");
+  if (h < 18) return tr("下午好", "Good afternoon");
+  return tr("晚上好", "Good evening");
 }
 
 export function animateCountUp(el, targetBytes, durationMs = 640) {
@@ -516,6 +516,7 @@ export function openModal(title, bodyHtml, footerHtml = "", cardClass = "", opts
 export function closeModal(opts = {}) {
   if (isTrashInProgress() && !opts.force) return;
   state.chatModalOpen = false;
+  state.devModalOpen = false;
   const backdrop = document.getElementById("modal-backdrop");
   if (!runtime.pendingModalClose) {
     runtime.pendingModalClose = {
@@ -610,24 +611,40 @@ export function formatPathBreadcrumb(fullPath) {
     const m = raw.match(/^\/Users\/[^/]+\/(.+)$/);
     if (m) rel = m[1];
   }
-  if (!rel) return "主目录";
+  if (!rel) return tr("主目录", "Home");
 
   const parts = rel.split("/").filter(Boolean);
-  const folderMap = {
-    Downloads: "下载",
-    Desktop: "桌面",
-    Documents: "文稿",
-    Movies: "影片",
-    Pictures: "图片",
-    Music: "音乐",
-    Library: "资源库",
-    Caches: "应用缓存",
-    Logs: "运行日志",
-    "Application Support": "应用数据",
-    Containers: "应用沙盒",
-    "Group Containers": "共享数据",
-    Preferences: "偏好配置",
-  };
+  const folderMap = getCurrentLang() === "en"
+    ? {
+        Downloads: "Downloads",
+        Desktop: "Desktop",
+        Documents: "Documents",
+        Movies: "Movies",
+        Pictures: "Pictures",
+        Music: "Music",
+        Library: "Library",
+        Caches: "Caches",
+        Logs: "Logs",
+        "Application Support": "Application Support",
+        Containers: "Containers",
+        "Group Containers": "Group Containers",
+        Preferences: "Preferences",
+      }
+    : {
+        Downloads: "下载",
+        Desktop: "桌面",
+        Documents: "文稿",
+        Movies: "影片",
+        Pictures: "图片",
+        Music: "音乐",
+        Library: "资源库",
+        Caches: "应用缓存",
+        Logs: "运行日志",
+        "Application Support": "应用数据",
+        Containers: "应用沙盒",
+        "Group Containers": "共享数据",
+        Preferences: "偏好配置",
+      };
 
   const mapped = [];
   for (let i = 0; i < parts.length; i++) {
@@ -770,13 +787,13 @@ export function renderFdaBanner(show, reasonText = "") {
       <div style="display:flex; align-items:center; gap:10px; min-width:0;">
         <span class="status-dot dot-blue"></span>
         <div style="min-width:0;">
-          <strong>建议开启「完全磁盘访问权限」</strong>
-          <span class="muted"> — ${escapeHtml(reasonText || "开启后可完整扫描应用数据与受保护文件夹的真实占用。")}</span>
+          <strong>${tr("建议开启「完全磁盘访问权限」", "Full Disk Access Recommended")}</strong>
+          <span class="muted"> — ${escapeHtml(reasonText || tr("开启后可完整扫描应用数据与受保护文件夹的真实占用。", "Granting access lets Klear read Trash and sandboxed container sizes accurately."))}</span>
         </div>
       </div>
       <div style="display:flex; gap:8px; flex-shrink:0;">
-        <button class="btn btn-primary btn-sm" id="btn-open-fda">${icons.settings} 前往系统设置授权</button>
-        <button class="btn btn-ghost btn-sm" id="btn-dismiss-fda">不再提示</button>
+        <button class="btn btn-primary btn-sm" id="btn-open-fda">${icons.settings} ${tr("前往系统设置授权", "Open System Settings")}</button>
+        <button class="btn btn-ghost btn-sm" id="btn-dismiss-fda">${tr("不再提示", "Dismiss")}</button>
       </div>
     </div>
   `;
@@ -784,7 +801,7 @@ export function renderFdaBanner(show, reasonText = "") {
   document.getElementById("btn-open-fda").onclick = async () => {
     try {
       await api.openFdaSettings();
-      showToast("已打开系统设置「完全磁盘访问权限」，请勾选 Klear 并重启 Klear 使权限生效");
+      showToast(tr("已打开系统设置「完全磁盘访问权限」，请勾选 Klear 并重启 Klear 使权限生效", "Opened Full Disk Access settings — enable Klear and restart the app."));
     } catch (err) {
       showToast(err.message);
     }
@@ -944,7 +961,7 @@ export function renderScanningOrb(title, subtitle, onCancel, targetEl = null, op
   const emblemHtml = renderEmblemHtml(emblemKey);
   const stages = Array.isArray(opts.stages) && opts.stages.length
     ? opts.stages
-    : ["正在安全读取目录元数据", "正在校验只读保护边界", "正在整理视图数据"];
+    : [tr("正在安全读取目录元数据", "Reading folder metadata safely"), tr("正在校验只读保护边界", "Verifying safety protection rules"), tr("正在整理视图数据", "Organizing scan results")];
   let stageIdx = 0;
   const startedAt = Date.now();
   container.innerHTML = `
@@ -961,14 +978,14 @@ export function renderScanningOrb(title, subtitle, onCancel, targetEl = null, op
         <div class="scan-live-meta" id="scan-live-meta">
           <span id="scan-stage-text">${escapeHtml(stages[0])}</span>
           <span class="scan-meta-sep" aria-hidden="true">·</span>
-          <span class="tabular" id="scan-elapsed-text">已耗时 0s</span>
+          <span class="tabular" id="scan-elapsed-text">${tr("已耗时 0s", "Elapsed 0s")}</span>
         </div>
       </div>
       ${
         onCancel
           ? `<div class="stage-cta-row">
-               <button type="button" class="orb-cta-btn is-stop" id="btn-stop-scan" aria-label="停止扫描">
-                 <span>停止</span>
+               <button type="button" class="orb-cta-btn is-stop" id="btn-stop-scan" aria-label="${tr("停止扫描", "Stop Scan")}">
+                 <span>${tr("停止", "Stop")}</span>
                </button>
              </div>`
           : ""
@@ -994,7 +1011,7 @@ export function renderScanningOrb(title, subtitle, onCancel, targetEl = null, op
       return;
     }
     const sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-    elapsedEl.textContent = `已耗时 ${sec}s`;
+    elapsedEl.textContent = tr(`已耗时 ${sec}s`, `Elapsed ${sec}s`);
     if (!hasLiveServerProgress) {
       const nextIdx = Math.min(stages.length - 1, Math.floor(sec / 2)) % stages.length;
       if (nextIdx !== stageIdx) {
@@ -1146,21 +1163,21 @@ export function renderCompletionSummary({ reclaimedBytes, count, onBackHome }) {
   const o = state.overview;
   const protectedClients =
     o && o.network_summary && o.network_summary.detected_clients_names.length
-      ? o.network_summary.detected_clients_names.join("、")
-      : "全部代理与浏览器登录数据";
+      ? o.network_summary.detected_clients_names.join(", ")
+      : tr("全部代理与浏览器登录数据", "all proxy configs & browser logins");
   const container = document.getElementById("view-container");
   container.innerHTML = `
     <div class="smart-hero">
       <div class="hero-orb is-green">${icons.checkAnimated}</div>
-      <div class="hero-title">安全清理完成！</div>
+      <div class="hero-title">${tr("安全清理完成！", "Cleanup Complete!")}</div>
       <div class="complete-amount" id="complete-amount-num">0 B</div>
       <p class="hero-desc">
-        已将 <strong>${count}</strong> 项安全移入 macOS 废纸篓（随时可在访达中还原）。<br/>
-        已全程保护 <strong>${escapeHtml(protectedClients)}</strong>、个人文稿及系统核心文件。
+        ${tr(`已将 <strong>${count}</strong> 项安全移入 macOS 废纸篓（随时可在访达中还原）。`, `Moved <strong>${count}</strong> items safely to macOS Trash (restorable anytime in Finder).`)}<br/>
+        ${tr(`已全程保护 <strong>${escapeHtml(protectedClients)}</strong>、个人文稿及系统核心文件。`, `Protected <strong>${escapeHtml(protectedClients)}</strong>, personal documents, and system files.`)}
       </p>
       <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:6px;">
-        <button class="btn btn-primary" id="btn-open-trash-finder">${icons.trashOpen} 在访达中打开废纸篓</button>
-        <button class="btn" id="btn-complete-home">${icons.home} 返回智能体检</button>
+        <button class="btn btn-primary" id="btn-open-trash-finder">${icons.trashOpen} ${tr("在访达中打开废纸篓", "Open Trash in Finder")}</button>
+        <button class="btn" id="btn-complete-home">${icons.home} ${tr("返回智能体检", "Back to Smart Scan")}</button>
       </div>
     </div>
   `;
@@ -1168,7 +1185,7 @@ export function renderCompletionSummary({ reclaimedBytes, count, onBackHome }) {
   document.getElementById("btn-open-trash-finder").onclick = async () => {
     try {
       const res = await api.openTrash();
-      showToast(res.message || "已在访达中打开废纸篓");
+      showToast(res.message || tr("已在访达中打开废纸篓", "Trash opened in Finder"));
     } catch (err) {
       showToast(err.message);
     }

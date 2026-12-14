@@ -36,6 +36,7 @@ from .safety_guard import SafetyGuard, format_bytes
 from .scanner_apps import AppScanner, extract_app_icon_png
 from .scanner_chat import ChatAppScanner
 from .scanner_cleanup import CleanupScanner
+from .scanner_dev_artifacts import DevArtifactsScanner
 from .scanner_launch_agents import LaunchAgentScanner
 from .scanner_leftovers import LeftoverScanner
 from .scanner_space import ScanCancelledError, SpaceScanner
@@ -153,6 +154,7 @@ def create_app(
     guard = SafetyGuard(home_dir=home_dir, storage=storage, app_dirs=app_dirs)
     cleanup_scanner = CleanupScanner(guard=guard)
     chat_scanner = ChatAppScanner(guard=guard)
+    dev_artifacts_scanner = DevArtifactsScanner(guard=guard)
     space_scanner = SpaceScanner(guard=guard)
     leftover_scanner = LeftoverScanner(guard=guard, app_dirs=app_dirs)
     app_scanner = AppScanner(guard=guard, app_dirs=app_dirs)
@@ -187,6 +189,7 @@ def create_app(
     app.state.storage = storage
     app.state.cleanup_scanner = cleanup_scanner
     app.state.chat_scanner = chat_scanner
+    app.state.dev_artifacts_scanner = dev_artifacts_scanner
     app.state.space_scanner = space_scanner
     app.state.leftover_scanner = leftover_scanner
     app.state.app_scanner = app_scanner
@@ -458,6 +461,31 @@ def create_app(
         except ScanCancelledError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         finally:
+            _unregister_cancel(sid, cancel_ev)
+
+    @app.get("/api/scan/dev-artifacts")
+    def scan_dev_artifacts(
+        path: str = Query(default="~"),
+        min_age_days: int = Query(default=0, ge=0, le=3650),
+        min_size_kb: int = Query(default=1024, ge=0, le=1048576),
+        scan_id: str | None = Query(default=None),
+    ) -> Any:
+        sid, cancel_ev = _register_cancel(scan_id)
+        progress_cb, finish_progress = _init_progress(sid, phase="正在扫描开发者工程构建产物")
+        try:
+            return dev_artifacts_scanner.scan(
+                root_path=path,
+                min_age_days=min_age_days,
+                min_size_bytes=int(min_size_kb) * 1024,
+                cancel_event=cancel_ev,
+                progress_cb=progress_cb,
+            )
+        except ScanCancelledError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            finish_progress()
             _unregister_cancel(sid, cancel_ev)
 
     @app.get("/api/scan/progress")

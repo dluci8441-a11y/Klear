@@ -33,6 +33,7 @@ def _read_frontend_app_js() -> str:
         "ui.js",
         "overview.js",
         "cleanup.js",
+        "dev_artifacts.js",
         "space.js",
         "duplicates.js",
         "apps.js",
@@ -5788,7 +5789,7 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
     version_file = ROOT_DIR / "VERSION"
     assert version_file.is_file()
     expected_version = version_file.read_text(encoding="utf-8").strip().lstrip("v")
-    assert expected_version == "1.2.0"
+    assert expected_version == "1.3.0"
 
     en_clean = re.sub(r"<!--.*?-->", "", en_src, flags=re.S)
     zh_clean = re.sub(r"<!--.*?-->", "", zh_src, flags=re.S)
@@ -6250,7 +6251,7 @@ def test_v102_safety_perf_and_ui_regressions(tmp_path: Path, monkeypatch) -> Non
     app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
     client = TestClient(app)
     r_ov = client.get("/api/overview", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
-    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.2.0"
+    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.3.0"
     r_hist = client.get("/api/history", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
     assert r_hist.status_code == 200
     for rec in r_hist.json()["items"]:
@@ -6416,6 +6417,7 @@ def test_frontend_native_es_modules_architecture():
         "actions.js",
         "overview.js",
         "cleanup.js",
+        "dev_artifacts.js",
         "space.js",
         "duplicates.js",
         "apps.js",
@@ -6557,8 +6559,7 @@ def test_v120_i18n_manual_update_cask_and_ux_polish(sandbox, monkeypatch):
     cask_src = cask_file.read_text(encoding="utf-8")
     assert 'cask "klear" do' in cask_src
     assert 'app "Klear.app"' in cask_src
-    assert "180d2ed29e46060e3d17ac634e95edf1c42df1e5cf4aa4b9f07bcda13d5b7397" in cask_src
-    assert "5a118058cafb33107eebbfa175d5e174a82b983c3061df8661356c5258cad800" in cask_src
+    assert re.search(r'sha256 arm:\s+"[0-9a-f]{64}",\s+intel:\s+"[0-9a-f]{64}"', cask_src)
 
     # 4. Frontend i18n, desktop bilingual menu, and 4 UX polish features
     i18n_src = (ROOT_DIR / "frontend" / "js" / "modules" / "i18n.js").read_text(encoding="utf-8")
@@ -6578,6 +6579,161 @@ def test_v120_i18n_manual_update_cask_and_ux_polish(sandbox, monkeypatch):
     assert 'e.key === "ArrowDown" || e.key === "ArrowUp"' in app_src
     assert 'id="btn-check-update"' in app_src and "openReleasePage" in app_src
     assert "def set_window_language" in desktop_src and '"Smart Scan"' in desktop_src
+
+
+def test_v130_dev_artifacts_trend_sparkline_and_full_i18n(sandbox):
+    """Verify v1.3.0 dev artifact cleaner safety & API, 14-day trend sparkline, Cask auto-sync, and dynamic EN i18n."""
+    import shutil
+    import subprocess
+    from backend.scanner_dev_artifacts import DevArtifactsScanner
+    from backend.storage import StorageManager
+
+    home, data, apps_dir = sandbox["home"], sandbox["data"], sandbox["apps"]
+    guard = sandbox["guard"]
+    storage = sandbox["storage"]
+
+    # 1. Valid vs invalid project build artifacts under home
+    proj_web = home / "Projects" / "web_app"
+    proj_web.mkdir(parents=True)
+    (proj_web / "package.json").write_text('{"name":"web_app"}', encoding="utf-8")
+    nm_valid = proj_web / "node_modules"
+    (nm_valid / "pkg").mkdir(parents=True)
+    (nm_valid / "pkg" / "index.js").write_bytes(b"x" * 4096)
+    # Nested node_modules inside valid node_modules must NOT be separately reported
+    (nm_valid / "pkg" / "node_modules" / "sub").mkdir(parents=True)
+    (nm_valid / "pkg" / "node_modules" / "sub" / "a.js").write_bytes(b"y" * 2048)
+
+    next_valid = proj_web / ".next"
+    next_valid.mkdir()
+    (next_valid / "trace").write_bytes(b"z" * 2048)
+
+    proj_py = home / "Projects" / "py_tool"
+    proj_py.mkdir(parents=True)
+    (proj_py / "pyproject.toml").write_text("[project]\nname='py_tool'\n", encoding="utf-8")
+    venv_valid = proj_py / ".venv"
+    venv_valid.mkdir()
+    (venv_valid / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    (venv_valid / "lib.bin").write_bytes(b"p" * 4096)
+
+    proj_rust = home / "Projects" / "rust_cli"
+    proj_rust.mkdir(parents=True)
+    (proj_rust / "Cargo.toml").write_text("[package]\nname='rust_cli'\n", encoding="utf-8")
+    target_valid = proj_rust / "target"
+    target_valid.mkdir()
+    (target_valid / "debug.bin").write_bytes(b"r" * 4096)
+
+    proj_ios = home / "Projects" / "ios_app"
+    proj_ios.mkdir(parents=True)
+    (proj_ios / "Podfile").write_text("platform :ios, '15.0'\n", encoding="utf-8")
+    pods_valid = proj_ios / "Pods"
+    pods_valid.mkdir()
+    (pods_valid / "Manifest.lock").write_bytes(b"i" * 2048)
+
+    # Decoy / dangerous artifacts MUST be rejected
+    fake_nm = home / "Projects" / "fake_no_manifest" / "node_modules"
+    fake_nm.mkdir(parents=True)
+    fake_venv = home / "Projects" / "fake_venv_no_cfg"
+    fake_venv.mkdir(parents=True)
+    (fake_venv / "requirements.txt").write_text("fastapi\n", encoding="utf-8")
+    (fake_venv / ".venv").mkdir()
+    fake_target = home / "Projects" / "fake_target_no_manifest" / "target"
+    fake_target.mkdir(parents=True)
+    lib_nm = home / "Library" / "Caches" / "pkg" / "node_modules"
+    lib_nm.mkdir(parents=True)
+    (home / "Library" / "Caches" / "pkg" / "package.json").write_text("{}", encoding="utf-8")
+
+    sym_nm = home / "Projects" / "sym_app" / "node_modules"
+    sym_nm.parent.mkdir(parents=True)
+    (sym_nm.parent / "package.json").write_text("{}", encoding="utf-8")
+    sym_nm.symlink_to(nm_valid)
+
+    git_poison = home / "Projects" / "git_poison_app"
+    git_poison.mkdir(parents=True)
+    (git_poison / "package.json").write_text("{}", encoding="utf-8")
+    (git_poison / "node_modules" / ".git").mkdir(parents=True)
+    (git_poison / "node_modules" / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+
+    for vp in (nm_valid, next_valid, venv_valid, target_valid, pods_valid):
+        ok, mf = guard.is_valid_dev_artifact_dir(str(vp))
+        assert ok is True and mf
+
+    for fp in (fake_nm, fake_venv / ".venv", fake_target, lib_nm, sym_nm):
+        ok, _ = guard.is_valid_dev_artifact_dir(str(fp))
+        assert ok is False, f"Decoy artifact must be rejected: {fp}"
+
+    assert guard.validate_for_trash(str(git_poison / "node_modules"), scope="dev_artifact_cleanup").allowed is False
+
+    # Backdate nm_valid + package.json so min_age_days=30 filter works deterministically
+    old_ts = time.time() - (45 * 86400)
+    os.utime(nm_valid, (old_ts, old_ts))
+    os.utime(proj_web / "package.json", (old_ts, old_ts))
+
+    scanner = DevArtifactsScanner(guard=guard)
+    scan_all = scanner.scan(root_path="~", min_age_days=0, min_size_bytes=1)
+    found_paths = {os.path.realpath(it.path) for it in scan_all.items}
+    for vp in (nm_valid, next_valid, venv_valid, target_valid, pods_valid):
+        assert os.path.realpath(vp) in found_paths
+    assert os.path.realpath(nm_valid / "pkg" / "node_modules") not in found_paths
+    assert os.path.realpath(lib_nm) not in found_paths
+
+    scan_old = scanner.scan(root_path="~", min_age_days=30, min_size_bytes=1)
+    assert os.path.realpath(nm_valid) in {os.path.realpath(it.path) for it in scan_old.items}
+    assert os.path.realpath(target_valid) not in {os.path.realpath(it.path) for it in scan_old.items}
+
+    # Trash via safe_trash scope='dev_artifact_cleanup' & verify receipt restore
+    trash_res = guard.safe_trash([str(next_valid)], scope="dev_artifact_cleanup")
+    assert trash_res.trashed_count == 1
+    assert not next_valid.exists()
+    assert len(storage.get_history(limit=5)) >= 1
+
+    # Endpoint contract check
+    tok = "v130-test-token"
+    app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
+    client = TestClient(app)
+    r_dev = client.get(
+        "/api/scan/dev-artifacts?path=~&min_age_days=0&min_size_kb=0",
+        headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"},
+    )
+    assert r_dev.status_code == 200
+    assert isinstance(r_dev.json()["items"], list)
+
+    # 2. StorageManager 14-day trend history & charts.js sparkline
+    st2 = StorageManager(data_dir=sandbox["tmp"] / "trend_data")
+    trend_rows = [
+        {"date": f"2026-11-{d:02d}", "recorded_at": f"2026-11-{d:02d}T10:00:00+08:00", "used_bytes": (100 + d) * 10**9, "total_bytes": 500 * 10**9, "free_bytes": (400 - d) * 10**9, "top_dirs": {}}
+        for d in range(1, 17)
+    ]
+    st2._write_json_atomic(st2.trends_file, trend_rows)
+    summary = st2.summarize_space_trend()
+    assert summary["has_comparison"] is True and len(summary["recent"]) == 14
+
+    charts_src = (ROOT_DIR / "frontend" / "js" / "charts.js").read_text(encoding="utf-8")
+    assert "renderSpaceTrendSparkline" in charts_src
+
+    # 3. Auto Cask sync in release.yml + localizeDynamicText EN translation in Node
+    rel_yml = (ROOT_DIR / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "Sync Casks/klear.rb back to main" in rel_yml
+    assert "ref: main" in rel_yml
+
+    node_bin = shutil.which("node")
+    assert node_bin
+    i18n_check = r"""
+const assert = require("assert");
+const path = require("path");
+const { pathToFileURL } = require("url");
+(async () => {
+  global.window = { addEventListener() {}, matchMedia: () => ({ matches: false }), KlearAPI: { isDesktop: () => false } };
+  global.document = { documentElement: { setAttribute() {}, getAttribute: () => "en" }, querySelector: () => null, querySelectorAll: () => [] };
+  const st = await import(pathToFileURL(path.resolve("frontend/js/modules/state.js")).href);
+  const i18n = await import(pathToFileURL(path.resolve("frontend/js/modules/i18n.js")).href);
+  st.state.prefs.language = "en";
+  assert.strictEqual(i18n.localizeDynamicText("系统代理已开启"), "System Proxy Active");
+  assert.strictEqual(i18n.localizeDynamicText("正常（绿色）"), "Normal");
+  assert.ok(i18n.localizeDynamicText("Git 仓库内部文件（.git）受保护，严禁直接删除以免损坏代码仓库").includes("Git internals"));
+})();
+"""
+    p = subprocess.run([node_bin, "-e", i18n_check], cwd=str(ROOT_DIR), capture_output=True, text=True, timeout=10)
+    assert p.returncode == 0, f"i18n dynamic check failed: {p.stderr}"
 
 
 

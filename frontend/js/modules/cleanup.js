@@ -25,8 +25,9 @@ import {
   bindShiftRangeSelect,
   enhanceSearchClearButton,
 } from "./ui.js";
-import { tr } from "./i18n.js";
+import { tr, localizeDynamicText } from "./i18n.js";
 import { confirmTrashItems, excludeByPath, revealByPath, showCombinedReceipt, openImageLightbox } from "./actions.js";
+import { openDevArtifactsModal } from "./dev_artifacts.js";
 
 export function renderChatCleanerModalContent(restoreScrollTop = null) {
   if (!state.chatModalOpen) return;
@@ -465,6 +466,9 @@ export function renderTopbarChatCleanerBtnHtml() {
     <button type="button" class="btn btn-topbar-chat" id="btn-topbar-chat-cleaner" title="${tr("查看与清理聊天工具临时缓存与超期媒体（聊天记录绝对锁定）", "Clean chat app caches & old media (chat databases stay strictly locked)")}">
       ${icons.messageCircle} <span>${tr("聊天工具专清", "Chat Cleaner")}${suffix}</span>
     </button>
+    <button type="button" class="btn btn-topbar-chat" id="btn-topbar-dev-cleaner" title="${tr("识别同目录含工程清单的 node_modules / .venv / target / .next / Pods 并安全移入废纸篓", "Scan & safely trash rebuildable project dependencies (node_modules, .venv, target, Pods)")}">
+      ${icons.featDev || icons.layers} <span>${tr("项目构建专清", "Dev Artifacts")}</span>
+    </button>
   `;
 }
 
@@ -559,7 +563,7 @@ export function renderCleanupRow(item, idxAttrName, idxVal) {
         ? `<span class="badge badge-muted"><span class="status-dot dot-green"></span> ${tr("放心清理", "Safe")}</span>`
         : `<span class="badge badge-muted"><span class="status-dot dot-yellow"></span> ${tr("建议核对", "Review")}</span>`;
   const crumb = formatPathBreadcrumb(item.path);
-  const lockTitle = item.block_reason || (item.running_app ? tr(`${item.running_app} 正在运行，已锁定保护`, `${item.running_app} is running and locked`) : tr("受系统保护", "Protected"));
+  const lockTitle = localizeDynamicText(item.block_reason || (item.running_app ? tr(`${item.running_app} 正在运行，已锁定保护`, `${item.running_app} is running and locked`) : tr("受系统保护", "Protected")));
   const leftIndicator = item.is_blocked
     ? `<span class="space-lock-cell" title="${escapeHtml(lockTitle)}" aria-label="${tr("受保护", "Protected")}">${icons.lock}</span>`
     : `<input type="checkbox" class="cleanup-cb" ${idxAttrName}="${idxVal}" ${checked ? "checked" : ""} aria-label="${tr("选择", "Select")} ${escapeHtml(item.name)}" />`;
@@ -568,8 +572,8 @@ export function renderCleanupRow(item, idxAttrName, idxVal) {
       ? `<button type="button" class="btn btn-sm" data-quit-app-cleanup="1" data-quit-bid="${escapeHtml(item.running_bundle_id || "")}" data-quit-name="${escapeHtml(item.running_app)}">${tr("优雅退出", "Quit App")}</button>`
       : "";
   const detailNotes = [
-    joinExplain(item.what_is_it, item.after_delete),
-    item.block_reason ? `${tr("已自动保护：", "Locked: ")}${item.block_reason}` : "",
+    joinExplain(localizeDynamicText(item.what_is_it), localizeDynamicText(item.after_delete)),
+    item.block_reason ? `${tr("已自动保护：", "Locked: ")}${localizeDynamicText(item.block_reason)}` : "",
   ].filter(Boolean);
   const isExpanded = state.cleanupExpandedPaths.has(item.path);
   return `
@@ -648,6 +652,10 @@ export function renderCleanupView() {
     if (topChatBtn) {
       topChatBtn.onclick = () => openChatCleanerModal();
     }
+    const topDevBtn = document.getElementById("btn-topbar-dev-cleaner");
+    if (topDevBtn) {
+      topDevBtn.onclick = () => openDevArtifactsModal();
+    }
     const cleanupStageHtml = renderImmersiveStageHtml({
       emblemKey: "cleanup",
       stageClass: "cleanup-launchpad",
@@ -694,6 +702,10 @@ export function renderCleanupView() {
     const topChatBtn = document.getElementById("btn-topbar-chat-cleaner");
     if (topChatBtn) {
       topChatBtn.onclick = () => openChatCleanerModal();
+    }
+    const topDevBtn = document.getElementById("btn-topbar-dev-cleaner");
+    if (topDevBtn) {
+      topDevBtn.onclick = () => openDevArtifactsModal();
     }
     document.getElementById("btn-scan-cleanup").onclick = runCleanupScan;
   }

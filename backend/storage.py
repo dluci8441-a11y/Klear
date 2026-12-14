@@ -454,7 +454,7 @@ class StorageManager:
                 "delta_human": "0 B",
                 "top_growth": [],
                 "summary_text": "已开始为您记录空间变化，后续扫描即可追踪增长来源",
-                "recent": items[-7:],
+                "recent": items[-14:],
             }
 
         prev = items[-2]
@@ -511,5 +511,5 @@ class StorageManager:
             "delta_human": delta_human,
             "top_growth": top_growth,
             "summary_text": summary_text,
-            "recent": items[-7:],
+            "recent": items[-14:],
         }

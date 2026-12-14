@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release version tag (e.g. v1.2.0)"
+        description: "Release version tag (e.g. v1.3.0)"
         required: true
-        default: "v1.2.0"
+        default: "v1.3.0"
 
 permissions:
   contents: write
@@ -29,8 +29,10 @@ jobs:
             arch: x86_64
 
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (main branch)
         uses: actions/checkout@v6
+        with:
+          ref: main
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v6
@@ -106,8 +108,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout repository (main branch)
         uses: actions/checkout@v6
+        with:
+          ref: main
 
       - name: Download all DMG artifacts
         uses: actions/download-artifact@v7
@@ -169,3 +173,18 @@ jobs:
             release-assets/*.dmg
             release-assets/SHA256SUMS.txt
             release-assets/klear.rb
+
+      - name: Sync Casks/klear.rb back to main
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: |
+          mkdir -p Casks
+          cp release-assets/klear.rb Casks/klear.rb
+          if git diff --quiet Casks/klear.rb; then
+            echo "Casks/klear.rb is already up to date."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Casks/klear.rb
+            git commit -m "chore(cask): sync Casks/klear.rb to ${{ steps.relmeta.outputs.tag }} [skip ci]"
+            git push origin HEAD:main || echo "::warning::Skipped Cask auto-sync push"
+          fi

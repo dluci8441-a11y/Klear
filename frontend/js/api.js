@@ -215,6 +215,13 @@ window.KlearAPI = {
   scanChatApps(signal, scanId = null) {
     return this.request(`/api/scan/chat-apps${scanId ? `?scan_id=${encodeURIComponent(scanId)}` : ""}`, { signal });
   },
+  scanDevArtifacts(path = "~", minAgeDays = 0, signal, scanId = null) {
+    const params = new URLSearchParams();
+    if (path) params.set("path", path);
+    params.set("min_age_days", String(Math.max(0, Number(minAgeDays) || 0)));
+    if (scanId) params.set("scan_id", scanId);
+    return this.request(`/api/scan/dev-artifacts?${params.toString()}`, { signal });
+  },
   scanSpace(path, minLargeMb = 200, signal, scanId = null) {
     const params = new URLSearchParams();
     if (path) params.set("path", path);

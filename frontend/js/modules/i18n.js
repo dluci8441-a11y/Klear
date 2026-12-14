@@ -222,3 +222,97 @@ export function applyStaticI18nToDOM() {
     modalClose.setAttribute("aria-label", t("modal.close"));
   }
 }
+
+const DYN_EXACT_EN = new Map([
+  ["应用缓存", "App Caches"],
+  ["应用残留与媒体", "App Media & Updates"],
+  ["系统与用户日志", "User Logs"],
+  ["代理膨胀日志", "Proxy Logs"],
+  ["过旧安装包", "Old Installers"],
+  ["开发与 AI 工具缓存", "Dev & AI Caches"],
+  ["系统常驻", "System Resident"],
+  ["正常", "Normal"],
+  ["正常（绿色）", "Normal"],
+  ["流畅", "Smooth"],
+  ["偏高", "Elevated"],
+  ["较高", "Elevated"],
+  ["严重", "Critical"],
+  ["告警", "Alert"],
+  ["优秀", "Excellent"],
+  ["良好", "Good"],
+  ["建议整理", "Needs Attention"],
+  ["待检测", "Pending"],
+  ["检测中…", "Checking…"],
+  ["检测中", "Checking"],
+  ["畅通", "Reachable"],
+  ["超时", "Timed Out"],
+  ["异常", "Error"],
+  ["已通过", "Passed"],
+  ["已连接本地网络", "Local network connected"],
+  ["系统代理已开启", "System Proxy Active"],
+  ["虚拟网卡 (TUN) 运行中", "Virtual Interface (TUN) Active"],
+  ["虚拟网卡接管", "TUN / Virtual Interface"],
+  ["直连模式", "Direct Mode"],
+  ["全局配置已保护", "All proxy configs locked"],
+  ["已验证（健康）", "Verified (Healthy)"],
+  ["已验证", "Verified"],
+  ["建议维修", "Service Recommended"],
+  ["交流电源供电（无内置电池）", "AC Power (No Internal Battery)"],
+  ["已接电源（暂未充电）", "Plugged In (Not Charging)"],
+  ["已充满", "Fully Charged"],
+  ["正在充电", "Charging"],
+  ["电池供电中", "On Battery"],
+  ["本地网络与路由器", "Local Network & Gateway"],
+  ["国内直连站点", "Direct Domestic Route"],
+  ["域名解析速度", "DNS Resolution"],
+  ["当前代理出口", "Proxy Egress"],
+  ["检查网关与网卡连接", "Check gateway and active interface"],
+  ["检查本地宽带基础连通", "Check direct ISP reachability"],
+  ["检查域名解析响应", "Measure DNS resolution speed"],
+  ["检查代理或直连出口", "Check active proxy or direct egress"],
+  ["已锁定（静态配置 + 进程保护）", "Locked (Config & Process Guard)"],
+  ["已锁定", "Locked"],
+  ["已停用", "Disabled"],
+  ["已开启代理保护", "Proxy protection active"],
+  ["空间账本持续追踪变化", "Space ledger tracks storage deltas over time"],
+  ["已开始为您记录空间变化，后续扫描即可追踪增长来源", "Space ledger started; future scans will track storage deltas"],
+  ["受系统或隐私保护", "Protected by system or privacy rules"],
+  ["受保护", "Protected"],
+  ["通用二进制 (Universal)", "Universal"],
+  ["Apple 芯片原生", "Apple Silicon"],
+  ["仅 Intel (Rosetta)", "Intel Only (Rosetta)"],
+]);
+
+const DYN_REPLACE_EN = [
+  [/Git 仓库内部文件（\.git）受保护，严禁直接删除以免损坏代码仓库/g, "Git internals (.git) are strictly locked to prevent repository corruption"],
+  [/Docker 镜像与虚拟磁盘数据受保护.*/g, "Docker VM disks are read-only; run `docker system prune` in Docker Desktop"],
+  [/虚拟机磁盘镜像受保护.*/g, "VM disk images are strictly protected; manage inside your hypervisor"],
+  [/受系统或隐私保护/g, "Protected by system/privacy guard"],
+  [/正在运行，已锁定保护/g, "is running and locked"],
+  [/已在永久排除列表中/g, "Excluded permanently"],
+  [/软件会按需自动重建/g, "automatically rebuilt by the app when needed"],
+  [/删除后软件会按需重建/g, "safely rebuilt on next launch"],
+  [/删除后不影响.*功能/g, "safe to remove without affecting core features"],
+  [/安全移入 macOS 废纸篓，随时可还原/g, "Moved to macOS Trash only; always restorable"],
+  [/较上次（(\d+) 天前）变化：/g, "vs $1d ago: "],
+  [/，主要增长在「([^」]+)」/g, ", top growth in $1 "],
+  [/（已成功腾出更多可用空间）/g, " (freed headroom)"],
+  [/（空间使用整体平稳）/g, " (stable)"],
+  [/(\d+) 天 (\d+) 小时/g, "$1d $2h"],
+  [/(\d+) 小时/g, "$1h"],
+  [/(\d+) 分钟/g, "$1m"],
+  [/(\d+) 核/g, "$1 Cores"],
+  [/耗时 (\d+(?:\.\d+)?)s/g, "$1s"],
+];
+
+export function localizeDynamicText(text) {
+  const raw = String(text ?? "");
+  if (!raw || !isEn()) return raw;
+  const exact = DYN_EXACT_EN.get(raw.trim());
+  if (exact) return exact;
+  let out = raw;
+  for (const [pat, rep] of DYN_REPLACE_EN) {
+    out = out.replace(pat, rep);
+  }
+  return out;
+}

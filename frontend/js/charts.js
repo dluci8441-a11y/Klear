@@ -295,6 +295,51 @@ window.KlearCharts = {
       })
       .join("");
   },
+
+  renderSpaceTrendSparkline(recentPoints, opts = {}) {
+    if (!Array.isArray(recentPoints) || recentPoints.length < 2) return "";
+    const compact = Boolean(opts.compact);
+    const width = Number(opts.width) || (compact ? 112 : 340);
+    const height = Number(opts.height) || (compact ? 26 : 74);
+    const padX = compact ? 3 : 8;
+    const padY = compact ? 4 : 10;
+    const vals = recentPoints.map((p) => Number(p && p.used_bytes) || 0);
+    const minV = Math.min(...vals);
+    const maxV = Math.max(...vals);
+    const span = Math.max(1, maxV - minV);
+    const coords = vals.map((v, i) => {
+      const x = padX + (i / Math.max(1, vals.length - 1)) * (width - padX * 2);
+      const normY = maxV === minV ? 0.5 : (v - minV) / span;
+      const y = height - padY - normY * (height - padY * 2);
+      return [Number(x.toFixed(1)), Number(y.toFixed(1))];
+    });
+    const linePts = coords.map(([x, y]) => `${x},${y}`).join(" ");
+    const areaPath = `M ${coords[0][0]} ${height - padY} ` +
+      coords.map(([x, y]) => `L ${x} ${y}`).join(" ") +
+      ` L ${coords[coords.length - 1][0]} ${height - padY} Z`;
+    const [lastX, lastY] = coords[coords.length - 1];
+    const lastDelta = vals[vals.length - 1] - vals[0];
+    const strokeCol = lastDelta > 0 ? "var(--yellow)" : "var(--green)";
+    const gradId = compact ? "klearTrendSparkCompact" : "klearTrendSparkWide";
+    const en = _isEnChart();
+    const aria = en
+      ? `Storage trend over ${recentPoints.length} snapshots`
+      : `最近 ${recentPoints.length} 次记录的存储趋势曲线`;
+
+    return `
+      <svg class="trend-spark-svg ${compact ? "is-compact" : "is-wide"}" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(aria)}">
+        <defs>
+          <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${strokeCol}" stop-opacity="0.34"/>
+            <stop offset="100%" stop-color="${strokeCol}" stop-opacity="0.02"/>
+          </linearGradient>
+        </defs>
+        <path d="${areaPath}" fill="url(#${gradId})"/>
+        <polyline fill="none" stroke="${strokeCol}" stroke-width="${compact ? 1.7 : 2.1}" stroke-linecap="round" stroke-linejoin="round" points="${linePts}"/>
+        <circle cx="${lastX}" cy="${lastY}" r="${compact ? 2.4 : 3.2}" fill="${strokeCol}"/>
+      </svg>
+    `;
+  },
 };
 
 function _isEnChart() {

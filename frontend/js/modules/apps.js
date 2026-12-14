@@ -23,7 +23,7 @@ import {
   triggerViewEnter,
   enhanceSearchClearButton,
 } from "./ui.js";
-import { tr } from "./i18n.js";
+import { tr, localizeDynamicText } from "./i18n.js";
 import { confirmTrashItems, excludeByPath, revealByPath, showCombinedReceipt } from "./actions.js";
 
 export function getAppsSubviewContainer() {
@@ -420,22 +420,22 @@ export function openAppUninstallModal(app) {
                   <div style="min-width:0; flex:1;">
                     <div class="scan-title-line">
                       <span>${escapeHtml(sub.name)}</span>
-                      <span class="badge badge-blue">${escapeHtml(sub.location_type)}</span>
+                      <span class="badge badge-blue">${escapeHtml(localizeDynamicText(sub.location_type))}</span>
                     </div>
                     <div class="path-crumb" title="${escapeHtml(sub.path)}">${escapeHtml(formatPathBreadcrumb(sub.path))}</div>
-                    <div class="scan-explain">${escapeHtml(sub.explain)}</div>
+                    <div class="scan-explain">${escapeHtml(localizeDynamicText(sub.explain))}</div>
                   </div>
                 </div>
                 <div class="scan-right">
                   <div class="size-tag">${sub.size_human}</div>
-                  <button class="icon-action-btn modal-app-reveal" data-mpath="${escapeHtml(sub.path)}" title="在访达中定位">${icons.folder} <span>定位</span></button>
+                  <button class="icon-action-btn modal-app-reveal" data-mpath="${escapeHtml(sub.path)}" title="${tr("在访达中定位", "Reveal in Finder")}">${icons.folder} <span>${tr("定位", "Reveal")}</span></button>
                 </div>
               </div>
             `;
           })
           .join("")}
       </div>
-      <div class="muted" style="font-size:12px;">已自动排除其他厂商软件及共享总目录；已选 ${selCount} 项，所有内容均移入 macOS 废纸篓，随时可还原。</div>
+      <div class="muted" style="font-size:12px;">${tr(`已自动排除其他厂商软件及共享总目录；已选 ${selCount} 项，所有内容均移入 macOS 废纸篓，随时可还原。`, `Other vendors & shared folders excluded; ${selCount} selected · moves to macOS Trash only.`)}</div>
     `;
   }
 
@@ -445,10 +445,10 @@ export function openAppUninstallModal(app) {
     const footerEl = document.getElementById("modal-footer");
     footerEl.innerHTML = `
       <div style="margin-right:auto; font-size:12.6px; color:var(--text-secondary);" class="tabular">
-        已选 <strong>${selected.length}</strong> 项 · 预计移入废纸篓 <strong>${formatSize(selBytes)}</strong>
+        ${tr(`已选 <strong>${selected.length}</strong> 项 · 预计移入废纸篓 <strong>${formatSize(selBytes)}</strong>`, `Selected <strong>${selected.length}</strong> items · Trash <strong>${formatSize(selBytes)}</strong>`)}
       </div>
-      <button class="btn" id="modal-app-cancel">取消</button>
-      <button class="btn btn-danger" id="modal-app-confirm" ${app.is_running || selected.length === 0 ? "disabled" : ""}>${icons.trash} 安全移入废纸篓</button>
+      <button class="btn" id="modal-app-cancel">${tr("取消", "Cancel")}</button>
+      <button class="btn btn-danger" id="modal-app-confirm" ${app.is_running || selected.length === 0 ? "disabled" : ""}>${icons.trash} ${tr("安全移入废纸篓", "Move to Trash")}</button>
     `;
     document.getElementById("modal-app-cancel").onclick = closeModal;
     document.getElementById("modal-app-confirm").onclick = () => {

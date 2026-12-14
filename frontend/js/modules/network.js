@@ -12,7 +12,7 @@ import {
   renderSkeletonCards,
   enhanceSearchClearButton,
 } from "./ui.js";
-import { tr } from "./i18n.js";
+import { tr, localizeDynamicText } from "./i18n.js";
 import { revealByPath } from "./actions.js";
 
 export async function loadNetworkView() {
@@ -183,11 +183,11 @@ export function renderNetworkView() {
         <div style="display:flex; align-items:center; gap:9px;">
           <span class="status-dot ${dCls}"></span>
           <div>
-            <strong>${escapeHtml(conc.headline)}</strong>
-            ${conc.action_hint ? `<div class="muted">${escapeHtml(conc.action_hint)}</div>` : ""}
+            <strong>${escapeHtml(localizeDynamicText(conc.headline))}</strong>
+            ${conc.action_hint ? `<div class="muted">${escapeHtml(localizeDynamicText(conc.action_hint))}</div>` : ""}
           </div>
         </div>
-        ${dg.elapsed_seconds !== undefined ? `<span class="badge badge-muted tabular">耗时 ${dg.elapsed_seconds}s</span>` : ""}
+        ${dg.elapsed_seconds !== undefined ? `<span class="badge badge-muted tabular">${tr(`耗时 ${dg.elapsed_seconds}s`, `${dg.elapsed_seconds}s`)}</span>` : ""}
       </div>
     `;
   }
@@ -260,14 +260,14 @@ export function renderNetworkView() {
             const probing = state.diagLoading;
             const sd = probing ? "dot-blue" : s.status === "red" ? "dot-red" : s.status === "yellow" ? "dot-yellow" : s.status === "green" ? "dot-green" : "dot-muted";
             const sb = probing ? "badge-blue" : s.status === "red" ? "badge-red" : s.status === "yellow" ? "badge-yellow" : s.status === "green" ? "badge-green" : "badge-muted";
-            const stLabel = probing ? "检测中…" : s.status_label;
+            const stLabel = probing ? tr("检测中…", "Checking…") : localizeDynamicText(s.status_label);
             return `
               <div class="diag-stage-card ${probing ? "is-probing" : ""}">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                  <span style="font-size:12.8px; font-weight:660;">${escapeHtml(s.step)} ${escapeHtml(s.title)}</span>
+                  <span style="font-size:12.8px; font-weight:660;">${escapeHtml(s.step)} ${escapeHtml(localizeDynamicText(s.title))}</span>
                   <span class="badge ${sb} tabular"><span class="status-dot ${sd}"></span> ${escapeHtml(stLabel)}</span>
                 </div>
-                <div class="muted">${escapeHtml(probing ? "正在实时探测…" : s.detail)}</div>
+                <div class="muted">${escapeHtml(probing ? tr("正在实时探测…", "Probing live…") : localizeDynamicText(s.detail))}</div>
               </div>
             `;
           })
@@ -379,7 +379,7 @@ export function renderNetworkView() {
       `
     : `
         <div class="kv-list">
-          <div class="kv-item"><span>当前模式</span><strong>${escapeHtml(n.mode_summary)}</strong></div>
+          <div class="kv-item"><span>${tr("当前模式", "Mode")}</span><strong>${escapeHtml(localizeDynamicText(n.mode_summary))}</strong></div>
           <div class="kv-item"><span>网页代理</span><span class="mono">${
             n.proxy.http_enabled ? `${escapeHtml(n.proxy.http_host)}:${n.proxy.http_port}` : "关闭"
           }</span></div>

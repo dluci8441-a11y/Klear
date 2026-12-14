@@ -107,6 +107,58 @@ READONLY_NOTICE_PROTECTED_RELS: tuple[str, ...] = (
     "Library/Developer/Xcode/Archives",
 )
 
+# Developer project build artifact rules (validated by sibling manifest file + directory markers)
+DEV_ARTIFACT_RULES: dict[str, dict[str, Any]] = {
+    "node_modules": {
+        "manifests": ("package.json",),
+        "inner_marker": None,
+        "label": "Node.js 依赖 (node_modules)",
+        "rebuild_hint": "npm install / pnpm install / yarn",
+    },
+    ".venv": {
+        "manifests": ("pyproject.toml", "requirements.txt", "setup.py", "Pipfile"),
+        "inner_marker": "pyvenv.cfg",
+        "label": "Python 虚拟环境 (.venv)",
+        "rebuild_hint": "python -m venv .venv && pip install -r requirements.txt",
+    },
+    "venv": {
+        "manifests": ("pyproject.toml", "requirements.txt", "setup.py", "Pipfile"),
+        "inner_marker": "pyvenv.cfg",
+        "label": "Python 虚拟环境 (venv)",
+        "rebuild_hint": "python -m venv venv && pip install -r requirements.txt",
+    },
+    "target": {
+        "manifests": ("Cargo.toml", "pom.xml"),
+        "inner_marker": None,
+        "label": "Rust / Maven 构建产物 (target)",
+        "rebuild_hint": "cargo build / mvn package",
+    },
+    ".next": {
+        "manifests": ("package.json",),
+        "inner_marker": None,
+        "label": "Next.js 构建缓存 (.next)",
+        "rebuild_hint": "npm run build / next dev",
+    },
+    ".nuxt": {
+        "manifests": ("package.json",),
+        "inner_marker": None,
+        "label": "Nuxt 构建缓存 (.nuxt)",
+        "rebuild_hint": "npm run build / nuxt dev",
+    },
+    ".turbo": {
+        "manifests": ("package.json",),
+        "inner_marker": None,
+        "label": "Turborepo 缓存 (.turbo)",
+        "rebuild_hint": "turbo run build",
+    },
+    "Pods": {
+        "manifests": ("Podfile",),
+        "inner_marker": None,
+        "label": "CocoaPods 依赖 (Pods)",
+        "rebuild_hint": "pod install",
+    },
+}
+
 # Core input methods & security services protected in LaunchAgents
 LAUNCH_AGENT_PROTECTED_KEYWORDS: tuple[str, ...] = (
     "inputmethod",
@@ -2358,7 +2410,53 @@ class SafetyGuard:
                 return "禁止删除个人核心根目录本身"
             return None
 
+        if scope == "dev_artifact_cleanup":
+            ok, msg = self.is_valid_dev_artifact_dir(real_path)
+            return None if ok else msg
+
         return f"未知的清理作用域：{scope}"
+
+    def is_valid_dev_artifact_dir(self, raw_or_real_path: str) -> tuple[bool, str]:
+        """Validate a developer build artifact directory against sibling project manifest + inner markers."""
+        expanded = os.path.abspath(os.path.expanduser(str(raw_or_real_path)))
+        if os.path.islink(expanded):
+            return False, "开发者构建目录不允许为符号链接"
+        real_path = os.path.realpath(expanded)
+        p_real = Path(real_path)
+        if safe_stat_status(p_real) != "dir":
+            return False, "目标不是有效的目录"
+
+        rel = self._rel_to_home(real_path)
+        if not rel:
+            return False, "路径必须位于当前用户主目录内"
+
+        parts_lower = [p.lower() for p in Path(rel).parts]
+        if parts_lower[0] == "library" or parts_lower[0] == ".trash":
+            return False, "禁止将 Library 或废纸篓内目录识别为工程构建产物"
+        if ".git" in parts_lower or any(seg.endswith(".app") for seg in parts_lower):
+            return False, "路径包含 .git 或 .app 受保护边界"
+        if self.is_klear_self_path(real_path):
+            return False, "Klear 自身工程/运行目录受保护"
+
+        rule = DEV_ARTIFACT_RULES.get(p_real.name)
+        if not rule:
+            return False, f"不支持的构建目录名：{p_real.name}"
+
+        parent_dir = p_real.parent
+        matched_manifest: str | None = None
+        for mf in rule["manifests"]:
+            if safe_stat_status(parent_dir / mf) == "file":
+                matched_manifest = mf
+                break
+        if not matched_manifest:
+            expected = " / ".join(rule["manifests"])
+            return False, f"父目录缺少工程清单 ({expected})，禁止作为构建产物清理"
+
+        inner_marker = rule.get("inner_marker")
+        if inner_marker and safe_stat_status(p_real / inner_marker) != "file":
+            return False, f"缺少虚拟环境标识 {inner_marker}，禁止清理"
+
+        return True, matched_manifest
 
     def is_shared_vendor_root(self, real_path: str) -> str | None:
         """Protect multi-app vendor root dirs (~/Library/Application Support/Google, Microsoft, etc.)."""

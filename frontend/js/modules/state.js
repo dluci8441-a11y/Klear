@@ -118,6 +118,17 @@ export const state = {
   chatActiveApp: "all",
   chatTierFilter: "all",
   chatModalOpen: false,
+  devArtifactsData: null,
+  devArtifactsLoading: false,
+  devArtifactsError: null,
+  devArtifactsPath: "~",
+  devArtifactsAgeFilter: "30d", // all | 30d | 90d
+  devArtifactsTypeFilter: "all",
+  devArtifactsSelected: new Set(),
+  devModalOpen: false,
+  devScanController: null,
+  devScanSeq: 0,
+  devScanId: null,
   spaceSubTab: "lens", // lens | large | dup
   spaceData: null,
   spacePath: "",

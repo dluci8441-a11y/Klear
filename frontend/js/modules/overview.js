@@ -24,7 +24,7 @@ import {
   sleep,
   closeBentoInfoPopovers,
 } from "./ui.js";
-import { tr } from "./i18n.js";
+import { tr, localizeDynamicText } from "./i18n.js";
 import { confirmTrashItems, openTrashInspectorModal } from "./actions.js";
 
 export function renderUnifiedStatusFooterHtml(overview, hw, hwLoading) {
@@ -36,8 +36,9 @@ export function renderUnifiedStatusFooterHtml(overview, hw, hwLoading) {
   if (hw) {
     const b = hw.basic || {};
     const bat = hw.battery || {};
+    const batCond = localizeDynamicText(bat.condition_label || tr("正常", "Normal"));
     const batShort = bat.has_battery
-      ? tr(`电池 ${bat.max_capacity_percent !== null && bat.max_capacity_percent !== undefined ? `${bat.max_capacity_percent}%` : bat.condition_label}`, `Battery ${bat.max_capacity_percent !== null && bat.max_capacity_percent !== undefined ? `${bat.max_capacity_percent}%` : bat.condition_label}`)
+      ? tr(`电池 ${bat.max_capacity_percent !== null && bat.max_capacity_percent !== undefined ? `${bat.max_capacity_percent}%` : batCond}`, `Battery ${bat.max_capacity_percent !== null && bat.max_capacity_percent !== undefined ? `${bat.max_capacity_percent}%` : batCond}`)
       : tr("交流供电", "AC Power");
     hwSummary = [b.chip_name || b.machine_name, b.memory_total_human, batShort].filter(Boolean).join(" · ");
   }
@@ -50,7 +51,7 @@ export function renderUnifiedStatusFooterHtml(overview, hw, hwLoading) {
   const trendPillHtml = hasDiff
     ? `<span class="badge ${trend.delta_bytes > 0 ? "badge-yellow" : "badge-green"} tabular">${escapeHtml(trend.delta_human)}</span>`
     : `<span class="unified-footer-action">${tr("分析空间 ›", "Analyze ›")}</span>`;
-  const trendTooltip = (trend && trend.summary_text) || tr("空间账本持续追踪变化", "Space ledger tracks storage trends locally");
+  const trendTooltip = localizeDynamicText((trend && trend.summary_text) || tr("空间账本持续追踪变化", "Space ledger tracks storage deltas over time"));
 
   // Segment 3: 废纸篓状态 (flex: 0 0 auto -> opens Top 30 Inspector modal)
   const trash = overview.trash || { size_human: "0 B", show_hint: false, needs_fda: false };
@@ -119,10 +120,10 @@ export function computeHealthScore({ overview, cleanupData, timeData, hardwareDa
       score -= 28;
       deductions.push({
         key: "disk_space",
-        label: "硬盘可用空间严重不足",
-        detail: `当前仅剩 ${disk.free_human}（${freePct.toFixed(1)}%），可能影响系统虚拟内存与更新`,
+        label: tr("硬盘可用空间严重不足", "Critically Low Disk Space"),
+        detail: tr(`当前仅剩 ${disk.free_human}（${freePct.toFixed(1)}%），可能影响系统虚拟内存与更新`, `Only ${disk.free_human} (${freePct.toFixed(1)}%) free — may impact swap & updates`),
         points: -28,
-        actionLabel: "去清理大文件 →",
+        actionLabel: tr("去清理大文件 →", "Clean Large Files →"),
         actionType: "goto",
         actionTarget: "space",
       });
@@ -130,15 +131,15 @@ export function computeHealthScore({ overview, cleanupData, timeData, hardwareDa
       score -= 18;
       deductions.push({
         key: "disk_space",
-        label: "硬盘可用空间偏低",
-        detail: `当前可用 ${disk.free_human}（低于 15% 或 20 GB 舒适线）`,
+        label: tr("硬盘可用空间偏低", "Low Disk Headroom"),
+        detail: tr(`当前可用 ${disk.free_human}（低于 15% 或 20 GB 舒适线）`, `${disk.free_human} free (below 15% or 20 GB comfort threshold)`),
         points: -18,
-        actionLabel: "查看空间分布 →",
+        actionLabel: tr("查看空间分布 →", "View Space Lens →"),
         actionType: "goto",
         actionTarget: "space",
       });
     } else {
-      checks.push("硬盘可用空间充足");
+      checks.push(tr("硬盘可用空间充足", "Healthy disk headroom"));
     }
   }
 
@@ -146,22 +147,22 @@ export function computeHealthScore({ overview, cleanupData, timeData, hardwareDa
   const trash = overview && overview.trash;
   if (trash) {
     if (trash.needs_fda) {
-      checks.push("废纸篓未授权（跳过体积检测）");
+      checks.push(tr("废纸篓未授权（跳过体积检测）", "Trash access pending FDA permission"));
     } else {
       const trashBytes = Number(trash.size_bytes) || 0;
       if (trashBytes > 5 * GIB) {
         score -= 8;
         deductions.push({
           key: "trash_staging",
-          label: "废纸篓暂存体积较大",
-          detail: `废纸篓已暂存 ${trash.size_human}（超过 5 GB），确认无误后可手动清空`,
+          label: tr("废纸篓暂存体积较大", "Large Trash Staging Footprint"),
+          detail: tr(`废纸篓已暂存 ${trash.size_human}（超过 5 GB），确认无误后可手动清空`, `Trash holds ${trash.size_human} (> 5 GB) — empty in Finder when ready`),
           points: -8,
-          actionLabel: "打开废纸篓",
+          actionLabel: tr("打开废纸篓", "Open Trash"),
           actionType: "open_trash",
           actionTarget: "",
         });
       } else {
-        checks.push("废纸篓暂无大额积压");
+        checks.push(tr("废纸篓暂无大额积压", "Trash footprint healthy"));
       }
     }
   }
@@ -175,10 +176,10 @@ export function computeHealthScore({ overview, cleanupData, timeData, hardwareDa
       score -= 15;
       deductions.push({
         key: "low_risk_cache",
-        label: "低风险可清理缓存较多",
-        detail: `已检测到 ${formatSize(lowRiskBytes)} 100% 低风险临时缓存`,
+        label: tr("低风险可清理缓存较多", "High Safe Cache Footprint"),
+        detail: tr(`已检测到 ${formatSize(lowRiskBytes)} 100% 低风险临时缓存`, `Found ${formatSize(lowRiskBytes)} of safe temporary caches`),
         points: -15,
-        actionLabel: "立即清理缓存 →",
+        actionLabel: tr("立即清理缓存 →", "Review Caches →"),
         actionType: "goto",
         actionTarget: "cleanup",
       });
@@ -186,15 +187,15 @@ export function computeHealthScore({ overview, cleanupData, timeData, hardwareDa
       score -= 10;
       deductions.push({
         key: "low_risk_cache",
-        label: "可清理临时缓存超过 2 GB",
-        detail: `已检测到 ${formatSize(lowRiskBytes)} 低风险可清理缓存`,
+        label: tr("可清理临时缓存超过 2 GB", "Temporary Caches > 2 GB"),
+        detail: tr(`已检测到 ${formatSize(lowRiskBytes)} 低风险可清理缓存`, `Found ${formatSize(lowRiskBytes)} of low-risk caches`),
         points: -10,
-        actionLabel: "去整理缓存 →",
+        actionLabel: tr("去整理缓存 →", "Clean Caches →"),
         actionType: "goto",
         actionTarget: "cleanup",
       });
     } else {
-      checks.push("可清理低风险缓存较少");
+      checks.push(tr("可清理低风险缓存较少", "Safe caches minimal"));
     }
   }
 
@@ -208,10 +209,10 @@ export function computeHealthScore({ overview, cleanupData, timeData, hardwareDa
     score -= 18;
     deductions.push({
       key: "dead_proxy",
-      label: "检测到失效系统代理残留",
-      detail: "系统代理开关开启但对应端口未监听，可能导致网页打不开",
+      label: tr("检测到失效系统代理残留", "Stale System Proxy Toggle Detected"),
+      detail: tr("系统代理开关开启但对应端口未监听，可能导致网页打不开", "System proxy is enabled but no proxy port is listening"),
       points: -18,
-      actionLabel: "一键修复代理 →",
+      actionLabel: tr("一键修复代理 →", "Fix Proxy →"),
       actionType: "goto",
       actionTarget: "network",
     });
@@ -220,16 +221,16 @@ export function computeHealthScore({ overview, cleanupData, timeData, hardwareDa
     score -= 10;
     deductions.push({
       key: "clock_drift",
-      label: "系统时钟偏差大于 3 秒",
-      detail: `当前偏差 ${timeData.abs_drift_seconds}s，可能影响部分加密连接握手`,
+      label: tr("系统时钟偏差大于 3 秒", "System Clock Drift > 3s"),
+      detail: tr(`当前偏差 ${timeData.abs_drift_seconds}s，可能影响部分加密连接握手`, `Clock drift is ${timeData.abs_drift_seconds}s, which may break TLS handshakes`),
       points: -10,
-      actionLabel: "前往网络校准 →",
+      actionLabel: tr("前往网络校准 →", "Sync Clock →"),
       actionType: "goto",
       actionTarget: "network",
     });
   }
   if (net && !isDeadProxy && !clockSkewed) {
-    checks.push("代理保护与系统时钟健康");
+    checks.push(tr("代理保护与系统时钟健康", "Proxy locks & clock healthy"));
   }
 
   // 5. Storage SMART abnormal or Battery service recommended
@@ -239,10 +240,10 @@ export function computeHealthScore({ overview, cleanupData, timeData, hardwareDa
     score -= 25;
     deductions.push({
       key: "disk_smart",
-      label: "系统盘 SMART 健康状态异常",
-      detail: `硬盘报告 ${stor.smart_label}，请第一时间通过时间机器备份重要文件`,
+      label: tr("系统盘 SMART 健康状态异常", "Disk SMART Warning"),
+      detail: tr(`硬盘报告 ${stor.smart_label}，请第一时间通过时间机器备份重要文件`, `Disk reports ${localizeDynamicText(stor.smart_label)} — back up via Time Machine immediately`),
       points: -25,
-      actionLabel: "查看硬件详情",
+      actionLabel: tr("查看硬件详情", "View Hardware"),
       actionType: "open_hardware",
       actionTarget: "",
     });
@@ -251,10 +252,10 @@ export function computeHealthScore({ overview, cleanupData, timeData, hardwareDa
     score -= 10;
     deductions.push({
       key: "battery_health",
-      label: "电池提示「建议维修」",
-      detail: batt.summary_label || "电池健康容量已显著衰减，建议在合适时机检修电池",
+      label: tr("电池提示「建议维修」", "Battery Service Recommended"),
+      detail: localizeDynamicText(batt.summary_label || tr("电池健康容量已显著衰减，建议在合适时机检修电池", "Battery health has degraded significantly")),
       points: -10,
-      actionLabel: "查看电池详情",
+      actionLabel: tr("查看电池详情", "View Battery"),
       actionType: "open_hardware",
       actionTarget: "",
     });
@@ -307,7 +308,7 @@ export function renderHealthScoreDetailsHtml(scoreInfo) {
           <div class="health-factor-row">
             <div style="min-width:0; flex:1;">
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <span class="badge badge-yellow tabular">${d.points} 分</span>
+                <span class="badge badge-yellow tabular">${d.points} ${tr("分", "pts")}</span>
                 <strong>${escapeHtml(d.label)}</strong>
               </div>
               <div class="muted" style="margin-top:3px;">${escapeHtml(d.detail)}</div>
@@ -321,17 +322,17 @@ export function renderHealthScoreDetailsHtml(scoreInfo) {
       <div class="health-factor-row">
         <div style="display:flex; align-items:center; gap:8px;">
           <span class="status-dot dot-green"></span>
-          <span><strong>满分 100 分 · 所有客观检测项均健康</strong></span>
+          <span><strong>${tr("满分 100 分 · 所有客观检测项均健康", "100 / 100 · All objective health checks passed")}</strong></span>
         </div>
-        <span class="muted">${escapeHtml(scoreInfo.checks.join(" · ") || "硬盘、缓存、网络与硬件均正常")}</span>
+        <span class="muted">${escapeHtml(scoreInfo.checks.join(" · ") || tr("硬盘、缓存、网络与硬件均正常", "Disk, caches, network & hardware healthy"))}</span>
       </div>
     `;
 
   return `
     <div class="card health-breakdown-card" id="health-breakdown-panel">
       <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-        <span class="card-title" style="font-size:13.4px;">${icons.shield} 健康评分明细（纯客观可复核规则）</span>
-        <span class="muted">满分 100 分 · 绝不因正常内存缓存或受保护文件扣分</span>
+        <span class="card-title" style="font-size:13.4px;">${icons.shield} ${tr("健康评分明细（纯客观可复核规则）", "Health Score Breakdown (Objective Rules)")}</span>
+        <span class="muted">${tr("满分 100 分 · 绝不因正常内存缓存或受保护文件扣分", "Max 100 · Never penalizes macOS RAM cache or protected files")}</span>
       </div>
       ${rowsHtml}
     </div>
@@ -438,80 +439,80 @@ export async function openHardwareDetailsModal() {
     ? `
       <div class="hw-section-card">
         <div class="hw-section-title">
-          <span>电池健康度</span>
-          <span class="badge ${bat.needs_service ? "badge-yellow" : "badge-green"}">${escapeHtml(bat.condition_label || "正常")}</span>
+          <span>${tr("电池健康度", "Battery Health")}</span>
+          <span class="badge ${bat.needs_service ? "badge-yellow" : "badge-green"}">${escapeHtml(localizeDynamicText(bat.condition_label || "正常"))}</span>
         </div>
         ${
           bat.max_capacity_percent !== null && bat.max_capacity_percent !== undefined
             ? `
               <div>
-                <div class="hw-kv"><span>最大容量（校准后）</span><strong>${bat.max_capacity_percent}%</strong></div>
+                <div class="hw-kv"><span>${tr("最大容量（校准后）", "Max Capacity")}</span><strong>${bat.max_capacity_percent}%</strong></div>
                 <div class="hw-batt-bar"><div class="hw-batt-fill ${bat.needs_service ? "is-warn" : ""}" style="width:${Math.min(100, bat.max_capacity_percent)}%;"></div></div>
               </div>
             `
             : ""
         }
-        <div class="hw-kv"><span>充电循环次数</span><strong>${bat.cycle_count !== null && bat.cycle_count !== undefined ? `${bat.cycle_count} 次` : "暂无数据"}</strong></div>
-        <div class="hw-kv"><span>当前电量与供电</span><strong>${bat.current_charge_percent !== null && bat.current_charge_percent !== undefined ? `${bat.current_charge_percent}% · ` : ""}${escapeHtml(bat.charge_state_label || "正常")}</strong></div>
-        ${bat.temperature_c !== null && bat.temperature_c !== undefined ? `<div class="hw-kv"><span>电池温度</span><strong>${bat.temperature_c} ℃</strong></div>` : ""}
+        <div class="hw-kv"><span>${tr("充电循环次数", "Cycle Count")}</span><strong>${bat.cycle_count !== null && bat.cycle_count !== undefined ? tr(`${bat.cycle_count} 次`, `${bat.cycle_count} cycles`) : tr("暂无数据", "N/A")}</strong></div>
+        <div class="hw-kv"><span>${tr("当前电量与供电", "Charge & Power")}</span><strong>${bat.current_charge_percent !== null && bat.current_charge_percent !== undefined ? `${bat.current_charge_percent}% · ` : ""}${escapeHtml(localizeDynamicText(bat.charge_state_label || "正常"))}</strong></div>
+        ${bat.temperature_c !== null && bat.temperature_c !== undefined ? `<div class="hw-kv"><span>${tr("电池温度", "Temperature")}</span><strong>${bat.temperature_c} ℃</strong></div>` : ""}
       </div>
     `
     : `
       <div class="hw-section-card">
         <div class="hw-section-title">
-          <span>供电与电池</span>
-          <span class="badge badge-blue">台式设备 / 交流电源</span>
+          <span>${tr("供电与电池", "Power & Battery")}</span>
+          <span class="badge badge-blue">${tr("台式设备 / 交流电源", "Desktop / AC Power")}</span>
         </div>
-        <div class="hw-kv"><span>供电模式</span><strong>${escapeHtml(bat.power_source || "交流电源供电（无内置电池）")}</strong></div>
-        <div class="muted">当前 Mac 未搭载内置锂电池，无需关注电池循环与衰减损耗。</div>
+        <div class="hw-kv"><span>${tr("供电模式", "Power Source")}</span><strong>${escapeHtml(localizeDynamicText(bat.power_source || "交流电源供电（无内置电池）"))}</strong></div>
+        <div class="muted">${tr("当前 Mac 未搭载内置锂电池，无需关注电池循环与衰减损耗。", "This Mac has no built-in battery.")}</div>
       </div>
     `;
 
   const bodyHtml = `
     <div class="hw-modal-grid" id="hw-modal-grid">
       <div class="hw-section-card">
-        <div class="hw-section-title"><span>处理器与机型信息</span><span class="badge badge-muted">${escapeHtml(b.arch || "Apple Silicon")}</span></div>
-        <div class="hw-kv"><span>机型名称</span><strong>${escapeHtml(b.machine_name || "Mac")} (${escapeHtml(b.model_identifier || "-")})</strong></div>
-        <div class="hw-kv"><span>芯片型号</span><strong>${escapeHtml(b.chip_name || "-")}</strong></div>
-        <div class="hw-kv"><span>核心规模</span><strong>${escapeHtml(b.cpu_cores_label || "-")}</strong></div>
-        <div class="hw-kv"><span>系统版本</span><strong>${escapeHtml(b.macos_label || "-")}</strong></div>
-        <div class="hw-kv"><span>连续开机时长</span><strong>${escapeHtml(b.uptime_label || "-")}</strong></div>
+        <div class="hw-section-title"><span>${tr("处理器与机型信息", "Processor & Model")}</span><span class="badge badge-muted">${escapeHtml(b.arch || "Apple Silicon")}</span></div>
+        <div class="hw-kv"><span>${tr("机型名称", "Model")}</span><strong>${escapeHtml(b.machine_name || "Mac")} (${escapeHtml(b.model_identifier || "-")})</strong></div>
+        <div class="hw-kv"><span>${tr("芯片型号", "Chip")}</span><strong>${escapeHtml(b.chip_name || "-")}</strong></div>
+        <div class="hw-kv"><span>${tr("核心规模", "Cores")}</span><strong>${escapeHtml(localizeDynamicText(b.cpu_cores_label || "-"))}</strong></div>
+        <div class="hw-kv"><span>${tr("系统版本", "macOS")}</span><strong>${escapeHtml(b.macos_label || "-")}</strong></div>
+        <div class="hw-kv"><span>${tr("连续开机时长", "Uptime")}</span><strong>${escapeHtml(localizeDynamicText(b.uptime_label || "-"))}</strong></div>
       </div>
 
       <div class="hw-section-card">
         <div class="hw-section-title">
-          <span>内存与系统盘健康</span>
-          <span class="badge ${m.pressure_level === "normal" ? "badge-green" : "badge-yellow"}">内存压力 ${escapeHtml(m.pressure_label || "正常")}</span>
+          <span>${tr("内存与系统盘健康", "Memory & Disk SMART")}</span>
+          <span class="badge ${m.pressure_level === "normal" ? "badge-green" : "badge-yellow"}">${tr("内存压力", "Pressure")} ${escapeHtml(localizeDynamicText(m.pressure_label || "正常"))}</span>
         </div>
-        <div class="hw-kv"><span>物理内存总量</span><strong>${escapeHtml(m.total_human || b.memory_total_human || "-")}</strong></div>
-        <div class="hw-kv"><span>可用余量</span><strong>${escapeHtml(m.available_human || "-")}${m.free_percent !== null && m.free_percent !== undefined ? `（空闲率 ${m.free_percent}%）` : ""}</strong></div>
-        <div class="hw-kv"><span>系统盘型号</span><strong>${escapeHtml(s.model_name || "-")}</strong></div>
-        <div class="hw-kv"><span>文件系统</span><strong>${escapeHtml(s.filesystem || "APFS")}${s.protocol ? ` · ${escapeHtml(s.protocol)}` : ""}</strong></div>
-        <div class="hw-kv"><span>SMART 健康</span><strong>${escapeHtml(s.smart_label || "已验证")}</strong></div>
+        <div class="hw-kv"><span>${tr("物理内存总量", "Physical Memory")}</span><strong>${escapeHtml(m.total_human || b.memory_total_human || "-")}</strong></div>
+        <div class="hw-kv"><span>${tr("可用余量", "Available")}</span><strong>${escapeHtml(m.available_human || "-")}${m.free_percent !== null && m.free_percent !== undefined ? ` (${tr("空闲率", "Free")} ${m.free_percent}%)` : ""}</strong></div>
+        <div class="hw-kv"><span>${tr("系统盘型号", "Storage Model")}</span><strong>${escapeHtml(s.model_name || "-")}</strong></div>
+        <div class="hw-kv"><span>${tr("文件系统", "Filesystem")}</span><strong>${escapeHtml(s.filesystem || "APFS")}${s.protocol ? ` · ${escapeHtml(s.protocol)}` : ""}</strong></div>
+        <div class="hw-kv"><span>${tr("SMART 健康", "SMART Status")}</span><strong>${escapeHtml(localizeDynamicText(s.smart_label || "已验证"))}</strong></div>
       </div>
     </div>
     ${batteryCardHtml}
-    <div class="muted" style="font-size:12px;">全部数据均通过本机系统只读命令实时采集，零后台驻留、零 sudo、零网络上传。</div>
+    <div class="muted" style="font-size:12px;">${tr("全部数据均通过本机系统只读命令实时采集，零后台驻留、零 sudo、零网络上传。", "All data collected locally via read-only macOS commands — zero daemons, zero sudo, zero uploads.")}</div>
   `;
 
   const footerHtml = `
-    <button class="btn" id="btn-refresh-hw">${icons.refresh} 重新检测</button>
-    <button class="btn" id="btn-copy-hw-summary">复制配置摘要</button>
-    <button class="btn btn-primary" id="btn-close-hw-modal">关闭</button>
+    <button class="btn" id="btn-refresh-hw">${icons.refresh} ${tr("重新检测", "Refresh")}</button>
+    <button class="btn" id="btn-copy-hw-summary">${tr("复制配置摘要", "Copy Summary")}</button>
+    <button class="btn btn-primary" id="btn-close-hw-modal">${tr("关闭", "Done")}</button>
   `;
 
-  openModal("本机硬件与健康详情", bodyHtml, footerHtml, "modal-uninstall");
+  openModal(tr("本机硬件与健康详情", "Hardware & Battery Details"), bodyHtml, footerHtml, "modal-uninstall");
   document.getElementById("btn-close-hw-modal").onclick = closeModal;
   document.getElementById("btn-copy-hw-summary").onclick = async () => {
     const ok = await copyPlainText(hw.copy_summary || "");
-    showToast(ok ? "已复制本机配置摘要到剪贴板" : "当前环境暂不支持直接写入剪贴板");
+    showToast(ok ? tr("已复制本机配置摘要到剪贴板", "Hardware summary copied") : tr("当前环境暂不支持直接写入剪贴板", "Clipboard unavailable"));
   };
   document.getElementById("btn-refresh-hw").onclick = async () => {
     const rbtn = document.getElementById("btn-refresh-hw");
     if (rbtn) rbtn.disabled = true;
     await loadHardwareInfoAsync(true);
     await openHardwareDetailsModal();
-    showToast("已刷新本机硬件状态");
+    showToast(tr("已刷新本机硬件状态", "Hardware status refreshed"));
   };
 }
 
@@ -836,16 +837,16 @@ export function renderOverview() {
     : "";
 
   const clientSummary = o.network_summary.detected_clients_names.length
-    ? o.network_summary.detected_clients_names.join("、")
-    : "全局配置已保护";
-  const cleanPressure =
-    String(o.memory.pressure_label || "正常")
-      .replace(/\s*[（(][^）)]*[）)]\s*/g, "")
-      .trim() || "正常";
+    ? o.network_summary.detected_clients_names.join(tr("、", ", "))
+    : tr("全局配置已保护", "All proxy configs locked");
+    const cleanPressure =
+      String(localizeDynamicText(o.memory.pressure_label || "正常"))
+        .replace(/\s*[（(][^）)]*[）)]\s*/g, "")
+        .trim() || tr("正常", "Normal");
 
   const timeShort = t && t.checked
-    ? (t.status === "normal" ? "网络时钟正常" : t.status === "warning" ? `时钟偏差 ${t.abs_drift_seconds}s` : `时钟偏差较大 (${t.abs_drift_seconds}s)`)
-    : "已连接本地网络";
+    ? (t.status === "normal" ? tr("网络时钟正常", "Clock Normal") : t.status === "warning" ? tr(`时钟偏差 ${t.abs_drift_seconds}s`, `Drift ${t.abs_drift_seconds}s`) : tr(`时钟偏差较大 (${t.abs_drift_seconds}s)`, `Clock Skew (${t.abs_drift_seconds}s)`))
+    : tr("已连接本地网络", "Local Network Connected");
 
   // Idle Hero + Compact Live Snapshot Cards
   if (!isSmartReady) {
@@ -927,7 +928,7 @@ export function renderOverview() {
             <span class="badge badge-green">${tr("已保护", "Protected")}</span>
           </div>
           <div class="kv-list">
-            <div class="kv-item"><span>${tr("当前模式", "Mode")}</span><strong>${escapeHtml(o.network_summary.mode_summary)}</strong></div>
+            <div class="kv-item"><span>${tr("当前模式", "Mode")}</span><strong>${escapeHtml(localizeDynamicText(o.network_summary.mode_summary))}</strong></div>
             <div class="kv-item"><span>${tr("代理软件", "Proxies")}</span><strong style="text-align:right;">${escapeHtml(clientSummary)}</strong></div>
             <div class="kv-item"><span>${tr("系统时钟", "Clock")}</span><span>${escapeHtml(timeShort)}</span></div>
           </div>
@@ -1028,7 +1029,7 @@ export function renderOverview() {
         </div>
         <div class="bento-info-popover" id="bento-popover-network">${tr("只读检查代理客户端配置锁、系统代理端口是否失效残留以及系统网络时钟精度，零干扰日常代理与办公网络。", "Checks proxy config locks, dead proxy toggles & clock drift read-only without touching traffic.")}</div>
         <div style="font-size:21px; font-weight:740; letter-spacing:-0.4px; margin-top:2px;">${escapeHtml(timeShort)}</div>
-        <div class="muted">${escapeHtml(clientSummary)} · ${escapeHtml(o.network_summary.mode_summary)}</div>
+        <div class="muted">${escapeHtml(clientSummary)} · ${escapeHtml(localizeDynamicText(o.network_summary.mode_summary))}</div>
         <div class="smart-bento-bottom">
           <span class="badge ${netHealthy ? "badge-green" : "badge-yellow"}">${netHealthy ? tr("已保护", "Protected") : tr("需关注", "Attention")}</span>
           <button type="button" class="btn btn-sm btn-glass-soft" data-goto="network">${tr("查看", "Review")}</button>

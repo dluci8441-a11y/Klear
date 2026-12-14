@@ -52,8 +52,8 @@ Klear 将「不误删重要数据」放在所有功能之上，每一条清理�
 | 模块 | 核心能力 |
 | :--- | :--- |
 | **智能体检** | 一键评估本机可回收缓存、可用磁盘空间、内存压力、时间机器本地快照与废纸篓占用，扫描后以 2×2 毛玻璃 Bento 墙分类复核并支持一键安全清理。 |
-| **垃圾清理 + 8 款聊天工具专清** | 精细区分应用缓存、浏览器纯 HTTP 缓存、系统日志、开发与 AI 缓存（`~/.cache`、Homebrew、npm、pip、Xcode 缓存等）及 14 天以上安装包；Docker 虚拟盘 / iOS 本地备份 / Xcode 归档以折叠只读提示条展示。<br>**聊天工具专清**自动识别本机已安装的 **微信、企业微信、飞书/Lark、钉钉、QQ (NTQQ)、Telegram、Slack、Discord**，死锁聊天数据库与密钥文件，仅允许整理纯缓存日志及 30 天前单文件媒体。 |
-| **空间透视** | **4 线程并发**驱动的交互式旭日图与逐层下钻分析，支持实时扫描进度流、跨文件系统挂载点（`st_dev`）隔离、跳过 iCloud/云盘占位文件（`SF_DATALESS` / `.icloud`，绝不触发自动下载）；内置 **大文件速查**、**重复文件**（SHA-256 哈希精确比对 + 每组至少保留 1 份守卫）与 **相似图片**（dHash 聚类）。 |
+| **垃圾清理 + 8 款聊天工具专清 + 项目构建专清** | 精细区分应用缓存、浏览器纯 HTTP 缓存、系统日志、开发与 AI 缓存（`~/.cache`、Homebrew、npm、pip、Xcode 缓存等）及 14 天以上安装包；Docker 虚拟盘 / iOS 本地备份 / Xcode 归档以折叠只读提示条展示。<br>**聊天工具专清**自动识别本机已安装的 **微信、企业微信、飞书/Lark、钉钉、QQ (NTQQ)、Telegram、Slack、Discord**，死锁聊天数据库与密钥文件，仅允许整理纯缓存日志及 30 天前单文件媒体。<br>**项目构建专清**按同目录工程清单（`package.json` / `pyproject.toml` / `Cargo.toml` / `Podfile`）精确校验并按闲置天数筛选 `node_modules`、`.venv`/`venv`、`target`、`.next`/`.nuxt`/`.turbo` 与 `Pods`，不触碰源码与 `.git`。 |
+| **空间透视** | **4 线程并发**驱动的交互式旭日图与逐层下钻分析，支持实时扫描进度流、14 天磁盘占用趋势曲线、跨文件系统挂载点（`st_dev`）隔离、跳过 iCloud/云盘占位文件（`SF_DATALESS` / `.icloud`，绝不触发自动下载）；内置 **大文件速查**、**重复文件**（SHA-256 哈希精确比对 + 每组至少保留 1 份守卫）与 **相似图片**（dHash 聚类）。 |
 | **应用程序** | 完整 `.app` 卸载器（识别 Apple Silicon / Intel / Universal 架构，精确关联 `Info.plist` 与容器目录）、14 天以上未安装软件残留发现，以及支持「无损停用 / 一键恢复」的 `launchctl` 开机自启项管理。 |
 | **网络诊断** | 3 秒四段式连通诊断（本地接口、直连延迟、DNS 解析、代理出口）、零破坏修复失效系统代理开关、内网直连 `ExceptionsList` 一键补全、多源 UTC 系统时钟校准、带 SSRF 防护的单域名直连与代理双通道测速，以及静态+动态活跃代理/VPN 自动锁定。 |
 
@@ -148,7 +148,7 @@ python desktop_app.py
 ./build_app.sh
 ```
 
-构建 `Klear.app` 并调用 macOS 原生 `hdiutil` 自动封装拖拽安装镜像 `dist/Klear-v1.2.0-<arch>.dmg`（附 SHA-256 校验值）：
+构建 `Klear.app` 并调用 macOS 原生 `hdiutil` 自动封装拖拽安装镜像 `dist/Klear-v1.3.0-<arch>.dmg`（附 SHA-256 校验值）：
 
 ```bash
 ./build_app.sh --dmg
@@ -157,7 +157,7 @@ python desktop_app.py
 常用环境变量与参数：
 - `PYTHON_BIN=/opt/homebrew/bin/python3.11`：显式指定 Python 解释器路径
 - `KLEAR_SIGN_IDENTITY="Klear Local"`：指定本机代码签名证书（若未创建则自动平滑降级为 ad-hoc `-` 签名，确保任意 Mac 均可无痛构建）
-- `--version v1.2.0 --arch arm64`：覆盖镜像版本号或架构后缀
+- `--version v1.3.0 --arch arm64`：覆盖镜像版本号或架构后缀
 
 ---
 

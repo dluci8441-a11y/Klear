@@ -280,29 +280,57 @@ export function openThinSnapshotsModal(snapData) {
 
 export function renderSpaceStatusStripHtml(trend, snap) {
   const hasDiff = Boolean(trend && trend.has_comparison);
+  const recentPts = trend && Array.isArray(trend.recent) ? trend.recent : [];
+  const hasSpark = recentPts.length >= 2 && typeof charts.renderSpaceTrendSparkline === "function";
   const trendDotClass = hasDiff && trend.delta_bytes > 0 ? "dot-yellow" : "dot-green";
   const trendCopy = hasDiff
-    ? `较 ${trend.days_ago || 1} 天前 <strong class="tabular" style="color:${trend.delta_bytes > 0 ? "var(--yellow)" : "var(--green)"};">${escapeHtml(trend.delta_human)}</strong>`
-    : "空间账本记录中";
+    ? tr(
+        `较 ${trend.days_ago || 1} 天前 <strong class="tabular" style="color:${trend.delta_bytes > 0 ? "var(--yellow)" : "var(--green)"};">${escapeHtml(trend.delta_human)}</strong>`,
+        `vs ${trend.days_ago || 1}d ago <strong class="tabular" style="color:${trend.delta_bytes > 0 ? "var(--yellow)" : "var(--green)"};">${escapeHtml(trend.delta_human)}</strong>`
+      )
+    : tr("空间账本记录中", "Space ledger active");
+  const inlineSparkHtml = hasSpark
+    ? `<span class="trend-sparkline-inline" title="${escapeHtml(tr(`近 ${recentPts.length} 次磁盘占用变化曲线`, `Used space trend across ${recentPts.length} snapshots`))}">${charts.renderSpaceTrendSparkline(recentPts, { compact: true })}</span>`
+    : "";
+  const growthTags = hasDiff && Array.isArray(trend.top_growth) && trend.top_growth.length
+    ? `<div class="trend-growth-row">${tr("主要增量：", "Top growth: ")}${trend.top_growth
+        .map((g) => `<span class="badge badge-muted tabular">${escapeHtml(g.label || g.name)} ${escapeHtml(g.delta_human)}</span>`)
+        .join(" ")}</div>`
+    : "";
+  const trendDetailsHtml = hasSpark
+    ? `
+      <details class="trend-details">
+        <summary>${tr(`展开 ${recentPts.length} 次空间趋势曲线 ▾`, `View ${recentPts.length}-point storage trend ▾`)}</summary>
+        <div class="trend-details-card">
+          ${charts.renderSpaceTrendSparkline(recentPts, { compact: false })}
+          <div class="trend-details-meta">
+            <span class="muted tabular">${escapeHtml(recentPts[0].date || "")} → ${escapeHtml(recentPts[recentPts.length - 1].date || "")}</span>
+            <span class="muted tabular">${tr(`当前可用 ${formatSize(recentPts[recentPts.length - 1].free_bytes || 0)}`, `Free now ${formatSize(recentPts[recentPts.length - 1].free_bytes || 0)}`)}</span>
+          </div>
+          ${growthTags}
+        </div>
+      </details>
+    `
+    : "";
 
-  let snapHtml = `<span class="muted">正在核对本地快照…</span>`;
+  let snapHtml = `<span class="muted">${tr("正在核对本地快照…", "Checking local snapshots…")}</span>`;
   let detailsHtml = "";
   if (snap) {
     if (!snap.has_snapshots) {
       snapHtml = `
         <span class="status-dot dot-green"></span>
-        <span class="muted">隐藏快照干净</span>
-        <button type="button" class="space-micro-link" id="btn-refresh-snapshots">复检</button>
+        <span class="muted">${tr("隐藏快照干净", "Snapshots clean")}</span>
+        <button type="button" class="space-micro-link" id="btn-refresh-snapshots">${tr("复检", "Recheck")}</button>
       `;
     } else {
       snapHtml = `
-        <span class="badge badge-yellow"><span class="status-dot dot-yellow"></span> ${snap.count} 个隐藏还原点</span>
-        <button type="button" class="space-micro-link" id="btn-refresh-snapshots">刷新</button>
-        <button type="button" class="btn btn-primary btn-sm" id="btn-thin-snapshots">安全释放</button>
+        <span class="badge badge-yellow"><span class="status-dot dot-yellow"></span> ${tr(`${snap.count} 个隐藏还原点`, `${snap.count} hidden snapshots`)}</span>
+        <button type="button" class="space-micro-link" id="btn-refresh-snapshots">${tr("刷新", "Refresh")}</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-thin-snapshots">${tr("安全释放", "Thin Safely")}</button>
       `;
       detailsHtml = `
         <details class="snapshot-details">
-          <summary>查看隐藏快照说明与列表（点击展开 ${snap.count} 项）</summary>
+          <summary>${tr(`查看隐藏快照说明与列表（点击展开 ${snap.count} 项）`, `View local snapshots (${snap.count})`)}</summary>
           <p class="muted" style="margin-top:8px;">${escapeHtml(snap.notice)}</p>
           <div class="snapshot-list">
             ${snap.snapshots
@@ -330,9 +358,11 @@ export function renderSpaceStatusStripHtml(trend, snap) {
         <div class="space-strip-item">
           <span class="status-dot ${trendDotClass}"></span>
           <span class="muted">${trendCopy}</span>
+          ${inlineSparkHtml}
         </div>
         <div class="space-strip-snap">${snapHtml}</div>
       </div>
+      ${trendDetailsHtml}
       ${detailsHtml}
     </div>
   `;
