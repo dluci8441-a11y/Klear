@@ -128,9 +128,10 @@ class LocalServerThread:
 class DesktopBridge:
     """Native macOS bridge exposed to frontend via window.pywebview.api."""
 
-    def __init__(self, session_token: str = "") -> None:
+    def __init__(self, session_token: str = "", guard: Any = None) -> None:
         self._window: Any = None
         self._session_token = session_token
+        self._guard = guard
 
     def get_session_token(self) -> str:
         return self._session_token
@@ -223,6 +224,141 @@ class DesktopBridge:
         except Exception:
             _apply_theme()
         return True
+
+    def perform_titlebar_double_click(self) -> bool:
+        """Respect macOS System Settings AppleActionOnDoubleClick on custom drag titlebar."""
+        try:
+            import AppKit
+            import Foundation
+            from PyObjCTools import AppHelper
+        except ImportError:
+            return False
+
+        action_name = "Maximize"
+        try:
+            defaults = Foundation.NSUserDefaults.standardUserDefaults()
+            raw_pref = defaults.stringForKey_("AppleActionOnDoubleClick") if defaults is not None else None
+            if raw_pref:
+                action_name = str(raw_pref).strip()
+        except Exception:
+            action_name = "Maximize"
+
+        if action_name.lower() == "none":
+            return False
+
+        def _perform() -> None:
+            try:
+                app = AppKit.NSApplication.sharedApplication()
+                win = getattr(self._window, "native", None) if self._window is not None else None
+                if win is None:
+                    win = app.keyWindow() or app.mainWindow()
+                if win is None:
+                    return
+                if action_name.lower() == "minimize":
+                    win.performMiniaturize_(None)
+                else:
+                    win.performZoom_(None)
+            except Exception:
+                pass
+
+        try:
+            AppHelper.callAfter(_perform)
+        except Exception:
+            _perform()
+        return True
+
+    def resolve_dropped_paths(self, raw_paths: list[str]) -> dict[str, Any]:
+        """Validate Finder-dropped paths against home sandbox and resolve target directory."""
+        cleaned: list[str] = []
+        for item in raw_paths or []:
+            s = str(item or "").strip()
+            if not s:
+                continue
+            if len(s) > 1:
+                s = s.rstrip("/")
+            if s:
+                cleaned.append(s)
+
+        if not cleaned:
+            return {
+                "ok": False,
+                "target_dir": "",
+                "display_name": "",
+                "resolved_from_file": False,
+                "source_name": "",
+                "dropped_count": 0,
+                "error": "未检测到有效的访达文件或文件夹路径",
+            }
+
+        guard = self._guard
+        if guard is None:
+            from backend.safety_guard import SafetyGuard
+
+            guard = SafetyGuard()
+
+        home_str = str(guard.home_dir)
+        for cand in cleaned:
+            expanded = os.path.abspath(os.path.expanduser(cand))
+            if not os.path.exists(expanded):
+                continue
+            real_item = os.path.realpath(expanded)
+            if not guard._is_under(real_item, home_str):
+                continue
+            if os.path.isdir(real_item):
+                real_dir = real_item
+                resolved_from_file = False
+                source_name = ""
+            elif os.path.isfile(real_item):
+                real_dir = os.path.realpath(os.path.dirname(real_item))
+                resolved_from_file = True
+                source_name = os.path.basename(expanded) or os.path.basename(real_item)
+            else:
+                continue
+            if not os.path.isdir(real_dir) or not guard._is_under(real_dir, home_str):
+                continue
+            display_name = "~" if os.path.realpath(home_str) == real_dir else (os.path.basename(real_dir) or real_dir)
+            return {
+                "ok": True,
+                "target_dir": real_dir,
+                "display_name": display_name,
+                "resolved_from_file": resolved_from_file,
+                "source_name": source_name,
+                "dropped_count": len(cleaned),
+                "error": None,
+            }
+
+        return {
+            "ok": False,
+            "target_dir": "",
+            "display_name": "",
+            "resolved_from_file": False,
+            "source_name": "",
+            "dropped_count": len(cleaned),
+            "error": "仅支持拖入当前用户主目录内的文件夹或文件",
+        }
+
+    def consume_dropped_paths(self) -> dict[str, Any]:
+        """Consume native Finder drop paths captured by PyWebView WebKitHost."""
+        return self.resolve_dropped_paths(_pop_native_dnd_paths())
+
+
+def _pop_native_dnd_paths() -> list[str]:
+    """Atomically drain Finder drop paths recorded in pywebview's DOM DnD buffer."""
+    try:
+        from webview.dom import _dnd_state
+    except Exception:
+        return []
+    raw = list(_dnd_state.get("paths") or [])
+    _dnd_state["paths"] = []
+    out: list[str] = []
+    for entry in raw:
+        if isinstance(entry, (tuple, list)) and len(entry) >= 2:
+            p = str(entry[1] or "").strip()
+        else:
+            p = str(entry or "").strip()
+        if p:
+            out.append(p)
+    return out
 
 
 def _eval_wkwebview(window: Any, js_expr: str) -> Any:
@@ -340,6 +476,10 @@ def _get_menu_target_class() -> Any:
         def openCommandPalette_(self, _sender: Any) -> None:
             self._trigger_js("window.__klearOpenCommandPalette && window.__klearOpenCommandPalette()")
 
+        @objc.IBAction
+        def openSpaceFolder_(self, _sender: Any) -> None:
+            self._trigger_js("window.__klearOpenSpaceFolder && window.__klearOpenSpaceFolder()")
+
     _MENU_TARGET_CLASS = _KlearMenuTarget
     return _MENU_TARGET_CLASS
 
@@ -427,6 +567,13 @@ def _install_macos_menu(window: Any = None) -> list[str]:
         mi.setTarget_(_MENU_TARGET_REF)
         mi.setKeyEquivalentModifierMask_(cmd_mask)
         goto_menu.addItem_(mi)
+    goto_menu.addItem_(AppKit.NSMenuItem.separatorItem())
+    open_dir_mi = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
+        "选择文件夹进行空间透视…", "openSpaceFolder:", "o"
+    )
+    open_dir_mi.setTarget_(_MENU_TARGET_REF)
+    open_dir_mi.setKeyEquivalentModifierMask_(cmd_mask)
+    goto_menu.addItem_(open_dir_mi)
     goto_item.setSubmenu_(goto_menu)
     main_menu.addItem_(goto_item)
 
@@ -482,6 +629,7 @@ def _configure_macos_window(
         "full_size_content": False,
         "title_hidden": False,
         "titlebar_bg_cleared": False,
+        "titlebar_separator_none": False,
         "menus": [],
     }
     try:
@@ -503,12 +651,16 @@ def _configure_macos_window(
 
             full_size_mask = getattr(AppKit, "NSWindowStyleMaskFullSizeContentView", 1 << 15)
             title_hidden = getattr(AppKit, "NSWindowTitleHidden", 1)
+            sep_none = getattr(AppKit, "NSTitlebarSeparatorStyleNone", 2)
 
             for win in targets:
                 mask = win.styleMask()
                 win.setStyleMask_(mask | full_size_mask)
                 win.setTitlebarAppearsTransparent_(True)
                 win.setTitleVisibility_(title_hidden)
+                if hasattr(win, "setTitlebarSeparatorStyle_"):
+                    win.setTitlebarSeparatorStyle_(sep_none)
+                    diag["titlebar_separator_none"] = True
                 win.setMovableByWindowBackground_(False)
 
                 for btn_name in ("NSWindowCloseButton", "NSWindowMiniaturizeButton", "NSWindowZoomButton"):
@@ -1103,7 +1255,8 @@ def main() -> int:
     _write_ready_marker(port, token=session_token, boot_nonce=boot_nonce)
 
     shared_storage: StorageManager | None = getattr(server.app.state, "storage", None)
-    bridge = DesktopBridge(session_token=session_token)
+    shared_guard: Any = getattr(server.app.state, "guard", None)
+    bridge = DesktopBridge(session_token=session_token, guard=shared_guard)
     startup_dark = _resolve_startup_is_dark(storage=shared_storage)
     win_kwargs = _resolve_startup_window_kwargs(storage=shared_storage)
     create_kwargs: dict[str, Any] = {
@@ -1123,6 +1276,12 @@ def main() -> int:
         create_kwargs["y"] = win_kwargs["y"]
     window = webview.create_window(**create_kwargs)
     bridge.attach_window(window)
+    try:
+        from webview.dom import _dnd_state
+
+        _dnd_state["num_listeners"] = max(1, int(_dnd_state.get("num_listeners", 0)))
+    except Exception:
+        pass
     bounds_persisted = False
 
     def _on_closing() -> None:
@@ -1149,10 +1308,15 @@ def main() -> int:
         except Exception:
             pass
 
+    def _on_before_show() -> None:
+        _configure_macos_window(window=window)
+
     def _on_shown() -> None:
         _configure_macos_window(window=window, port=port, token=session_token, boot_nonce=boot_nonce)
 
     try:
+        if hasattr(window.events, "before_show"):
+            window.events.before_show += _on_before_show
         if hasattr(window.events, "closing"):
             window.events.closing += _on_closing
         window.events.closed += _on_closed

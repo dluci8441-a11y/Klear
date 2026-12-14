@@ -65,8 +65,10 @@
     spaceHistoryIndex: -1,
     spaceSelected: new Set(),
     spaceLargeLimit: PAGE_SIZE_LARGE_FILES,
-    spaceLargeFilter: "all", // all | cleanable | archive | media
+    spaceLargeFilter: "all", // all | cleanable | archive | disk_image | media | model_data | doc
     spaceLargeSort: "size", // size | oldest
+    spaceLargeAge: "all", // all | 30d | 90d | 365d
+    spaceLargeQuery: "",
     spaceTweenFromBytes: null,
     snapshotsData: null,
     snapshotsLoading: false,
@@ -192,6 +194,19 @@
     }
   }
 
+  async function openFolderForSpaceScan() {
+    if (isTrashInProgress()) return;
+    if (state.cmdkOpen) closeCommandPalette();
+    if (isModalOpen()) closeModal({ skipRestoreParent: true });
+    const chosen = await api.selectFolder(state.spacePath || "~");
+    if (!chosen) return;
+    state.spaceSubTab = "lens";
+    if (state.view !== "space") {
+      await switchView("space");
+    }
+    await runSpaceScan(chosen);
+  }
+
   function init() {
     api.getSessionToken();
     syncDesktopMode();
@@ -218,9 +233,106 @@
     });
     window.addEventListener("scroll", () => closeContextMenu(), { capture: true, passive: true });
     window.addEventListener("blur", () => {
+      document.documentElement.classList.add("is-window-inactive");
       closeContextMenu();
       closeSpaceDirMenus();
       closeBentoInfoPopovers();
+    });
+    window.addEventListener("focus", () => {
+      document.documentElement.classList.remove("is-window-inactive");
+    });
+
+    // Titlebar double-click zoom / minimize respecting macOS AppleActionOnDoubleClick
+    document.addEventListener("dblclick", (e) => {
+      const t = e.target;
+      if (!t || typeof t.closest !== "function") return;
+      if (!t.closest(".pywebview-drag-region")) return;
+      if (t.closest("button, input, a, select, textarea, summary, .seg-control, .popover, .icon-action-btn, .topbar-actions")) {
+        return;
+      }
+      api.performTitlebarDoubleClick();
+    });
+
+    // Global Finder Drag-and-Drop -> Space Perspective
+    const dropOverlayEl = document.getElementById("drop-overlay");
+    let dragDepth = 0;
+    const isFileDrag = (ev) => {
+      const types = ev && ev.dataTransfer && ev.dataTransfer.types;
+      return Boolean(types && Array.from(types).includes("Files"));
+    };
+    const hideDropOverlay = () => {
+      dragDepth = 0;
+      if (dropOverlayEl) dropOverlayEl.classList.add("hidden");
+    };
+    document.addEventListener("dragenter", (e) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      dragDepth += 1;
+      if (dropOverlayEl && !isTrashInProgress()) {
+        dropOverlayEl.classList.remove("hidden");
+      }
+    });
+    document.addEventListener("dragover", (e) => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = isTrashInProgress() ? "none" : "copy";
+    });
+    document.addEventListener("dragleave", (e) => {
+      if (!isFileDrag(e)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0 || e.clientX <= 0 || e.clientY <= 0) {
+        hideDropOverlay();
+      }
+    });
+    document.addEventListener("drop", async (e) => {
+      const hadFiles = isFileDrag(e);
+      if (hadFiles || dragDepth > 0) {
+        e.preventDefault();
+      }
+      hideDropOverlay();
+      if (!hadFiles) return;
+      if (isTrashInProgress()) {
+        showToast("正在移入废纸篓，请稍候再拖入文件夹");
+        return;
+      }
+      const res = await api.consumeDroppedPaths();
+      if (!res) {
+        showToast("当前窗口暂不支持访达拖拽读取，请使用目录选择器");
+        return;
+      }
+      if (!res.ok || !res.target_dir) {
+        showToast(res.error || "仅支持拖入当前用户主目录内的文件夹或文件");
+        return;
+      }
+      if (state.cmdkOpen) closeCommandPalette();
+      closeContextMenu();
+      if (isModalOpen()) closeModal({ skipRestoreParent: true });
+
+      const fromFileMsg = res.resolved_from_file && res.source_name
+        ? `已自动定位「${res.source_name}」所在目录：${res.display_name}`
+        : `正在分析拖入目录：${res.display_name}`;
+
+      if (state.view === "space" && state.spaceSubTab === "dup") {
+        if (state.dupMode === "similar") {
+          state.simTargetPath = res.target_dir;
+          renderDuplicateTab();
+          showToast(res.resolved_from_file ? fromFileMsg : `已更新相似图扫描目录：${res.display_name}`);
+          runSimilarImagesScan(res.target_dir);
+        } else {
+          state.dupTargetPath = res.target_dir;
+          renderDuplicateTab();
+          showToast(res.resolved_from_file ? fromFileMsg : `已更新重复文件扫描目录：${res.display_name}`);
+          runDuplicateScan(res.target_dir);
+        }
+        return;
+      }
+
+      state.spaceSubTab = "lens";
+      if (state.view !== "space") {
+        await switchView("space");
+      }
+      showToast(fromFileMsg);
+      runSpaceScan(res.target_dir);
     });
 
     const brandLogoEl = document.getElementById("brand-logo-slot");
@@ -331,6 +443,9 @@
       if (state.cmdkOpen) closeCommandPalette();
       if (isModalOpen()) closeModal({ skipRestoreParent: true });
       return switchView(targetView);
+    };
+    window.__klearOpenSpaceFolder = () => {
+      return openFolderForSpaceScan();
     };
     window.__klearSwitchSpaceSubTab = (subTab) => {
       const normalized =
@@ -615,9 +730,16 @@
           return;
         }
       }
+      if (k === "o") {
+        if (trashLocked || modalOpen) return;
+        e.preventDefault();
+        openFolderForSpaceScan();
+        return;
+      }
       if (k === "f") {
         const target =
           document.getElementById("cleanup-search-input") ||
+          document.getElementById("space-large-search") ||
           document.getElementById("app-search-input") ||
           document.getElementById("net-port-search");
         if (target) {
@@ -3745,13 +3867,14 @@
       : "";
 
     const notices = Array.isArray(d.read_only_notices) ? d.read_only_notices : [];
+    const noticesTotalBytes = notices.reduce((sum, n) => sum + (Number(n && n.size_bytes) || 0), 0);
     const dockerNoticesHtml = notices.length
       ? `
         <details class="readonly-notices-drawer" id="cleanup-readonly-drawer" ${state.cleanupReadonlyOpen ? "open" : ""}>
           <summary class="readonly-notices-summary">
             <span class="readonly-notices-summary-main">
               ${icons.lock}
-              <span>大型只读空间提示：<strong>${escapeHtml(notices[0].title)} ${escapeHtml(notices[0].size_human)}</strong>${notices.length > 1 ? ` 等 ${notices.length} 项` : ""}（受保护不删）</span>
+              <span>大型只读空间提示：<strong>${escapeHtml(notices[0].title)} ${escapeHtml(notices[0].size_human)}</strong>${notices.length > 1 ? ` 等 ${notices.length} 项 · 共 ${escapeHtml(formatSize(noticesTotalBytes))}` : ""}（受保护不删）</span>
             </span>
             <span class="readonly-notices-toggle">${state.cleanupReadonlyOpen ? "收起 ▴" : "展开查看 ▾"}</span>
           </summary>
@@ -5087,10 +5210,22 @@
     ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar",
     ".dmg", ".pkg", ".iso", ".xip", ".ipsw", ".msi", ".deb", ".rpm",
   ]);
+  const LARGE_DISK_IMAGE_EXTS = new Set([
+    ".dmg", ".iso", ".img", ".ipsw", ".sparsebundle", ".sparseimage",
+    ".vmdk", ".ova", ".ovf", ".qcow2", ".raw", ".vhd",
+  ]);
   const LARGE_MEDIA_EXTS = new Set([
     ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".flv", ".webm", ".m4v", ".mpg", ".mpeg", ".ts",
     ".mp3", ".wav", ".flac", ".aac", ".m4a", ".aiff", ".ogg",
     ".psd", ".ai", ".raw", ".cr2", ".nef", ".arw", ".dng", ".heic", ".tiff", ".tif", ".png", ".jpg", ".jpeg", ".gif", ".webp",
+  ]);
+  const LARGE_MODEL_DATA_EXTS = new Set([
+    ".safetensors", ".gguf", ".bin", ".pt", ".pth", ".onnx", ".ckpt", ".mlmodel",
+    ".parquet", ".sqlite", ".sqlite3", ".db", ".sql", ".dump",
+  ]);
+  const LARGE_DOC_EXTS = new Set([
+    ".pdf", ".key", ".pptx", ".ppt", ".docx", ".doc", ".xlsx", ".xls",
+    ".pages", ".numbers", ".sketch", ".fig", ".xd", ".epub",
   ]);
 
   function getFileLowerExt(nameOrPath) {
@@ -5101,9 +5236,29 @@
 
   function matchesLargeFileFilter(file, filterKey) {
     if (filterKey === "cleanable") return Boolean(file && file.can_trash);
-    if (filterKey === "archive") return LARGE_ARCHIVE_EXTS.has(getFileLowerExt(file && file.name));
-    if (filterKey === "media") return LARGE_MEDIA_EXTS.has(getFileLowerExt(file && file.name));
+    const ext = getFileLowerExt(file && file.name);
+    if (filterKey === "archive") return LARGE_ARCHIVE_EXTS.has(ext);
+    if (filterKey === "disk_image") return LARGE_DISK_IMAGE_EXTS.has(ext);
+    if (filterKey === "media") return LARGE_MEDIA_EXTS.has(ext);
+    if (filterKey === "model_data") return LARGE_MODEL_DATA_EXTS.has(ext);
+    if (filterKey === "doc") return LARGE_DOC_EXTS.has(ext);
     return true;
+  }
+
+  function matchesLargeFileAge(file, ageKey, nowSec = Date.now() / 1000) {
+    if (!ageKey || ageKey === "all") return true;
+    const minDays = ageKey === "365d" ? 365 : ageKey === "90d" ? 90 : ageKey === "30d" ? 30 : 0;
+    if (!minDays) return true;
+    const mtime = Number(file && file.mtime);
+    if (!Number.isFinite(mtime) || mtime <= 0) return false;
+    return (nowSec - mtime) / 86400 >= minDays;
+  }
+
+  function matchesLargeFileQuery(file, rawQuery) {
+    const q = normSearch(rawQuery || "").trim();
+    if (!q) return true;
+    const hay = normSearch(`${(file && file.name) || ""} ${(file && file.path) || ""}`);
+    return hay.includes(q);
   }
 
   function renderSpaceLargeFilesTab() {
@@ -5136,24 +5291,41 @@
         ? allLargeRaw.filter((f) => Number(f.size_bytes || 0) >= minBytesFilter)
         : allLargeRaw;
     const needsLowerRescan = thresholdMb < scannedMinMb;
-    const cntAll = allLarge.length;
-    const cntCleanable = allLarge.filter((f) => matchesLargeFileFilter(f, "cleanable")).length;
-    const cntArchive = allLarge.filter((f) => matchesLargeFileFilter(f, "archive")).length;
-    const cntMedia = allLarge.filter((f) => matchesLargeFileFilter(f, "media")).length;
-
-    const filteredLarge = allLarge
-      .filter((f) => matchesLargeFileFilter(f, state.spaceLargeFilter))
-      .slice()
-      .sort((a, b) => {
-        if (state.spaceLargeSort === "oldest") {
-          const ma = typeof a.mtime === "number" ? a.mtime : Number.MAX_SAFE_INTEGER;
-          const mb = typeof b.mtime === "number" ? b.mtime : Number.MAX_SAFE_INTEGER;
-          if (ma !== mb) return ma - mb;
-        }
-        return (b.size_bytes || 0) - (a.size_bytes || 0);
-      });
-    const visibleLarge = filteredLarge.slice(0, state.spaceLargeLimit);
-    const hasMoreLarge = filteredLarge.length > visibleLarge.length;
+    const typeCounts = {
+      all: allLarge.length,
+      cleanable: allLarge.filter((f) => matchesLargeFileFilter(f, "cleanable")).length,
+      archive: allLarge.filter((f) => matchesLargeFileFilter(f, "archive")).length,
+      disk_image: allLarge.filter((f) => matchesLargeFileFilter(f, "disk_image")).length,
+      media: allLarge.filter((f) => matchesLargeFileFilter(f, "media")).length,
+      model_data: allLarge.filter((f) => matchesLargeFileFilter(f, "model_data")).length,
+      doc: allLarge.filter((f) => matchesLargeFileFilter(f, "doc")).length,
+    };
+    const optionalTypeDefs = [
+      ["disk_image", "磁盘镜像"],
+      ["model_data", "模型与数据"],
+      ["doc", "文档与设计"],
+    ];
+    if (
+      state.spaceLargeFilter !== "all" &&
+      state.spaceLargeFilter !== "cleanable" &&
+      state.spaceLargeFilter !== "archive" &&
+      state.spaceLargeFilter !== "media" &&
+      !(typeCounts[state.spaceLargeFilter] > 0)
+    ) {
+      state.spaceLargeFilter = "all";
+    }
+    const typePillsHtml = [
+      `<button class="cat-pill ${state.spaceLargeFilter === "all" ? "active" : ""}" data-large-filter="all">全部 (${typeCounts.all})</button>`,
+      `<button class="cat-pill ${state.spaceLargeFilter === "cleanable" ? "active" : ""}" data-large-filter="cleanable">仅看可清理 (${typeCounts.cleanable})</button>`,
+      `<button class="cat-pill ${state.spaceLargeFilter === "archive" ? "active" : ""}" data-large-filter="archive">压缩包与安装包 (${typeCounts.archive})</button>`,
+      `<button class="cat-pill ${state.spaceLargeFilter === "media" ? "active" : ""}" data-large-filter="media">视频与媒体 (${typeCounts.media})</button>`,
+      ...optionalTypeDefs
+        .filter(([key]) => typeCounts[key] > 0)
+        .map(
+          ([key, label]) =>
+            `<button class="cat-pill ${state.spaceLargeFilter === key ? "active" : ""}" data-large-filter="${key}">${label} (${typeCounts[key]})</button>`
+        ),
+    ].join("");
 
     const thresholdBannerHtml = needsLowerRescan
       ? `<div class="banner banner-info" style="margin-bottom:12px;">
@@ -5162,38 +5334,108 @@
          </div>`
       : "";
 
-    const emptyFilterMsg =
-      state.spaceLargeFilter === "cleanable"
-        ? `当前路径下没有可安全清理的 ${escapeHtml(thresholdLabel)} 以上大文件（受保护的 Docker/虚拟机/.git 已自动隐藏）`
-        : state.spaceLargeFilter === "archive"
-          ? `当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的压缩包或安装包文件`
-          : state.spaceLargeFilter === "media"
-            ? `当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的视频或媒体文件`
-            : `当前文件夹下未发现实际占用大于 ${escapeHtml(thresholdLabel)} 的单个文件`;
-
     container.innerHTML = `
       <div class="card">
         ${renderSpaceCrumbBarHtml(curPath, { showHistory: true, breadcrumbs: d.breadcrumbs })}
         <div class="card-header" style="flex-wrap:wrap;">
           <div>
-            <span class="card-title">大于 ${escapeHtml(thresholdLabel)} 的大文件 (<span class="tabular">${filteredLarge.length}</span>)</span>
+            <span class="card-title" id="space-large-summary-slot">大于 ${escapeHtml(thresholdLabel)} 的大文件</span>
             <div class="muted">代码仓库、软件内部包与系统虚拟磁盘已自动加锁防误删 · 选中行按空格可快速预览</div>
           </div>
-          <button class="btn btn-sm" id="btn-back-to-lens">← 返回空间占比</button>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-sm" id="btn-large-toggle-select-all">全选当前可清理项</button>
+            <button class="btn btn-sm" id="btn-back-to-lens">← 返回空间占比</button>
+          </div>
         </div>
         ${thresholdBannerHtml}
-        <div class="large-controls-row">
-          <div class="app-filter-pills" role="group" aria-label="大文件筛选">
-            <button class="cat-pill ${state.spaceLargeFilter === "all" ? "active" : ""}" data-large-filter="all">全部 (${cntAll})</button>
-            <button class="cat-pill ${state.spaceLargeFilter === "cleanable" ? "active" : ""}" data-large-filter="cleanable">仅看可清理 (${cntCleanable})</button>
-            <button class="cat-pill ${state.spaceLargeFilter === "archive" ? "active" : ""}" data-large-filter="archive">压缩包与安装包 (${cntArchive})</button>
-            <button class="cat-pill ${state.spaceLargeFilter === "media" ? "active" : ""}" data-large-filter="media">视频与媒体 (${cntMedia})</button>
+        <div class="large-filter-toolbar">
+          <div class="large-controls-row">
+            <div class="app-filter-pills" role="group" aria-label="大文件类型筛选">
+              ${typePillsHtml}
+            </div>
+            <div class="seg-control" role="group" aria-label="大文件排序">
+              <button class="seg-btn ${state.spaceLargeSort !== "oldest" ? "active" : ""}" data-large-sort="size">按体积最大</button>
+              <button class="seg-btn ${state.spaceLargeSort === "oldest" ? "active" : ""}" data-large-sort="oldest">按最久未动</button>
+            </div>
           </div>
-          <div class="seg-control" role="group" aria-label="大文件排序">
-            <button class="seg-btn ${state.spaceLargeSort !== "oldest" ? "active" : ""}" data-large-sort="size">按体积最大</button>
-            <button class="seg-btn ${state.spaceLargeSort === "oldest" ? "active" : ""}" data-large-sort="oldest">按最久未动</button>
+          <div class="large-controls-secondary">
+            <div class="large-age-pills" role="group" aria-label="未修改时间筛选">
+              <button class="cat-pill ${state.spaceLargeAge === "all" ? "active" : ""}" data-large-age="all">不限时间</button>
+              <button class="cat-pill ${state.spaceLargeAge === "30d" ? "active" : ""}" data-large-age="30d">30 天未动</button>
+              <button class="cat-pill ${state.spaceLargeAge === "90d" ? "active" : ""}" data-large-age="90d">90 天未动</button>
+              <button class="cat-pill ${state.spaceLargeAge === "365d" ? "active" : ""}" data-large-age="365d">1 年未动</button>
+            </div>
+            <input class="text-input large-search-input" id="space-large-search" value="${escapeHtml(state.spaceLargeQuery || "")}" placeholder="按文件名或路径筛选…" />
           </div>
         </div>
+        <div id="space-large-list-slot"></div>
+      </div>
+    `;
+
+    let currentFilteredLarge = [];
+    const getFilteredLarge = () => {
+      const nowSec = Date.now() / 1000;
+      return allLarge
+        .filter(
+          (f) =>
+            matchesLargeFileFilter(f, state.spaceLargeFilter) &&
+            matchesLargeFileAge(f, state.spaceLargeAge, nowSec) &&
+            matchesLargeFileQuery(f, state.spaceLargeQuery)
+        )
+        .slice()
+        .sort((a, b) => {
+          if (state.spaceLargeSort === "oldest") {
+            const ma = typeof a.mtime === "number" ? a.mtime : Number.MAX_SAFE_INTEGER;
+            const mb = typeof b.mtime === "number" ? b.mtime : Number.MAX_SAFE_INTEGER;
+            if (ma !== mb) return ma - mb;
+          }
+          return (b.size_bytes || 0) - (a.size_bytes || 0);
+        });
+    };
+
+    const syncBulkBtnLabel = () => {
+      const bulkBtn = document.getElementById("btn-large-toggle-select-all");
+      if (!bulkBtn) return;
+      const selectable = currentFilteredLarge.filter((f) => f && f.can_trash);
+      const allSelected = selectable.length > 0 && selectable.every((f) => state.spaceSelected.has(f.path));
+      bulkBtn.disabled = selectable.length === 0;
+      bulkBtn.textContent = allSelected ? `取消全选当前 (${selectable.length})` : `全选当前可清理项 (${selectable.length})`;
+    };
+
+    const renderSpaceLargeListOnly = () => {
+      const listSlot = document.getElementById("space-large-list-slot");
+      const summarySlot = document.getElementById("space-large-summary-slot");
+      if (!listSlot) return;
+
+      const filteredLarge = getFilteredLarge();
+      currentFilteredLarge = filteredLarge;
+      const filteredTotalBytes = filteredLarge.reduce((sum, f) => sum + (Number(f.size_bytes) || 0), 0);
+      if (summarySlot) {
+        summarySlot.innerHTML = `大于 ${escapeHtml(thresholdLabel)} 的大文件 (<span class="tabular">${filteredLarge.length}</span> · 共 <span class="tabular">${escapeHtml(formatSize(filteredTotalBytes))}</span>)`;
+      }
+      syncBulkBtnLabel();
+
+      const visibleLarge = filteredLarge.slice(0, state.spaceLargeLimit);
+      const hasMoreLarge = filteredLarge.length > visibleLarge.length;
+
+      const hasExtraCondition = state.spaceLargeAge !== "all" || Boolean((state.spaceLargeQuery || "").trim());
+      const emptyFilterMsg = hasExtraCondition
+        ? "当前时间/关键词条件下未匹配到大文件，可放宽筛选条件重试"
+        : state.spaceLargeFilter === "cleanable"
+          ? `当前路径下没有可安全清理的 ${escapeHtml(thresholdLabel)} 以上大文件（受保护的 Docker/虚拟机/.git 已自动隐藏）`
+          : state.spaceLargeFilter === "archive"
+            ? `当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的压缩包或安装包文件`
+            : state.spaceLargeFilter === "disk_image"
+              ? `当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的磁盘镜像文件`
+              : state.spaceLargeFilter === "media"
+                ? `当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的视频或媒体文件`
+                : state.spaceLargeFilter === "model_data"
+                  ? `当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的模型权重或数据库文件`
+                  : state.spaceLargeFilter === "doc"
+                    ? `当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的文档或设计源文件`
+                    : `当前文件夹下未发现实际占用大于 ${escapeHtml(thresholdLabel)} 的单个文件`;
+
+      listSlot.innerHTML = `
         <div class="item-list">
           ${
             visibleLarge.length
@@ -5263,8 +5505,50 @@
             ? `<div class="load-more-row"><button class="btn" id="btn-space-more">展开更多大文件 (还有 ${filteredLarge.length - visibleLarge.length} 个)</button></div>`
             : ""
         }
-      </div>
-    `;
+      `;
+
+      applyRestoredRowHighlight(listSlot);
+      listSlot.querySelectorAll(".scan-row[data-ql-path]").forEach((row) => {
+        row.onclick = (e) => {
+          if (e.target && e.target.closest("button, input, a, summary, details")) return;
+          if (typeof row.focus === "function") row.focus({ preventScroll: true });
+        };
+      });
+      listSlot.querySelectorAll(".space-large-cb").forEach((cb) => {
+        cb.onchange = () => {
+          const f = visibleLarge[Number(cb.dataset.largeSel)];
+          if (!f || !f.can_trash) return;
+          if (cb.checked) state.spaceSelected.add(f.path);
+          else state.spaceSelected.delete(f.path);
+          syncBulkBtnLabel();
+          renderSpaceActionDock();
+        };
+      });
+      listSlot.querySelectorAll("[data-large-ql]").forEach((b) => {
+        b.onclick = (e) => {
+          e.stopPropagation();
+          const f = visibleLarge[Number(b.dataset.largeQl)];
+          if (f) quickLookByPath(f.path);
+        };
+      });
+      listSlot.querySelectorAll("[data-large-reveal]").forEach((b) => {
+        b.onclick = () => revealByPath(visibleLarge[Number(b.dataset.largeReveal)].path);
+      });
+      listSlot.querySelectorAll("[data-large-trash]").forEach((b) => {
+        b.onclick = () => {
+          const f = visibleLarge[Number(b.dataset.largeTrash)];
+          if (f) executeSpaceTrash([f]);
+        };
+      });
+      const moreLargeBtn = document.getElementById("btn-space-more");
+      if (moreLargeBtn) {
+        moreLargeBtn.onclick = () => {
+          state.spaceLargeLimit += PAGE_SIZE_LARGE_FILES;
+          renderSpaceLargeListOnly();
+        };
+      }
+      renderSpaceActionDock();
+    };
 
     bindSpaceCrumbBarEvents(container, curPath, { onSelectDir: (nextDir) => runSpaceScan(nextDir) });
     container.querySelectorAll("[data-crumb-idx]").forEach((b) => {
@@ -5285,63 +5569,74 @@
       };
     }
 
+    const bulkToggleBtn = document.getElementById("btn-large-toggle-select-all");
+    if (bulkToggleBtn) {
+      bulkToggleBtn.onclick = () => {
+        const selectable = currentFilteredLarge.filter((f) => f && f.can_trash);
+        if (!selectable.length) return;
+        const allSelected = selectable.every((f) => state.spaceSelected.has(f.path));
+        selectable.forEach((f) => {
+          if (allSelected) state.spaceSelected.delete(f.path);
+          else state.spaceSelected.add(f.path);
+        });
+        renderSpaceLargeListOnly();
+      };
+    }
+
     container.querySelectorAll("[data-large-filter]").forEach((btn) => {
       btn.onclick = () => {
         state.spaceLargeFilter = btn.dataset.largeFilter || "all";
         state.spaceLargeLimit = PAGE_SIZE_LARGE_FILES;
-        renderSpaceLargeFilesTab();
+        container.querySelectorAll("[data-large-filter]").forEach((b) => {
+          b.classList.toggle("active", b === btn);
+        });
+        renderSpaceLargeListOnly();
+      };
+    });
+    container.querySelectorAll("[data-large-age]").forEach((btn) => {
+      btn.onclick = () => {
+        state.spaceLargeAge = btn.dataset.largeAge || "all";
+        state.spaceLargeLimit = PAGE_SIZE_LARGE_FILES;
+        container.querySelectorAll("[data-large-age]").forEach((b) => {
+          b.classList.toggle("active", b === btn);
+        });
+        renderSpaceLargeListOnly();
       };
     });
     container.querySelectorAll("[data-large-sort]").forEach((btn) => {
       btn.onclick = () => {
         state.spaceLargeSort = btn.dataset.largeSort === "oldest" ? "oldest" : "size";
         state.spaceLargeLimit = PAGE_SIZE_LARGE_FILES;
-        renderSpaceLargeFilesTab();
-      };
-    });
-    syncAllSegIndicators(true);
-    applyRestoredRowHighlight(container);
-
-    container.querySelectorAll(".scan-row[data-ql-path]").forEach((row) => {
-      row.onclick = (e) => {
-        if (e.target && e.target.closest("button, input, a, summary, details")) return;
-        if (typeof row.focus === "function") row.focus({ preventScroll: true });
+        container.querySelectorAll("[data-large-sort]").forEach((b) => {
+          b.classList.toggle("active", b === btn);
+        });
+        syncAllSegIndicators(true);
+        renderSpaceLargeListOnly();
       };
     });
 
-    container.querySelectorAll(".space-large-cb").forEach((cb) => {
-      cb.onchange = () => {
-        const f = visibleLarge[Number(cb.dataset.largeSel)];
-        if (!f || !f.can_trash) return;
-        if (cb.checked) state.spaceSelected.add(f.path);
-        else state.spaceSelected.delete(f.path);
-        renderSpaceActionDock();
+    const largeSearchInput = document.getElementById("space-large-search");
+    if (largeSearchInput) {
+      let composing = false;
+      largeSearchInput.oncompositionstart = () => {
+        composing = true;
       };
-    });
-    container.querySelectorAll("[data-large-ql]").forEach((b) => {
-      b.onclick = (e) => {
-        e.stopPropagation();
-        const f = visibleLarge[Number(b.dataset.largeQl)];
-        if (f) quickLookByPath(f.path);
+      largeSearchInput.oncompositionend = () => {
+        composing = false;
+        state.spaceLargeQuery = largeSearchInput.value;
+        state.spaceLargeLimit = PAGE_SIZE_LARGE_FILES;
+        renderSpaceLargeListOnly();
       };
-    });
-    container.querySelectorAll("[data-large-reveal]").forEach((b) => {
-      b.onclick = () => revealByPath(visibleLarge[Number(b.dataset.largeReveal)].path);
-    });
-    container.querySelectorAll("[data-large-trash]").forEach((b) => {
-      b.onclick = () => {
-        const f = visibleLarge[Number(b.dataset.largeTrash)];
-        if (f) executeSpaceTrash([f]);
-      };
-    });
-    const moreLargeBtn = document.getElementById("btn-space-more");
-    if (moreLargeBtn) {
-      moreLargeBtn.onclick = () => {
-        state.spaceLargeLimit += PAGE_SIZE_LARGE_FILES;
-        renderSpaceLargeFilesTab();
+      largeSearchInput.oninput = () => {
+        if (composing) return;
+        state.spaceLargeQuery = largeSearchInput.value;
+        state.spaceLargeLimit = PAGE_SIZE_LARGE_FILES;
+        renderSpaceLargeListOnly();
       };
     }
-    renderSpaceActionDock();
+
+    syncAllSegIndicators(true);
+    renderSpaceLargeListOnly();
   }
 
   async function runSpaceScan(path, opts = {}) {
@@ -8905,7 +9200,7 @@
       if (state.view === "overview") renderOverview();
     };
 
-    const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.0.1");
+    const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.1.0");
     openModal(
       "偏好设置",
       bodyHtml,
@@ -9205,6 +9500,7 @@
       { id: "act-smart", group: "执行扫描", title: "一键全面体检（智能体检）", hint: "操作", icon: icons.sparkleHero, action: () => { switchView("overview"); setTimeout(() => runSmartScan(), 40); } },
       { id: "act-cleanup", group: "执行扫描", title: "开始扫描垃圾清理", aliases: "扫描垃圾与缓存", hint: "操作", icon: icons.search, action: () => { switchView("cleanup"); setTimeout(() => runCleanupScan(), 40); } },
       { id: "act-space-home", group: "执行扫描", title: "分析主目录空间占比", hint: "操作", icon: icons.home, action: () => { state.spaceSubTab = "lens"; switchView("space"); setTimeout(() => runSpaceScan("~"), 40); } },
+      { id: "act-space-pick", group: "执行扫描", title: "选择文件夹进行空间透视…", aliases: "打开文件夹 选取目录 空间分析", hint: "⌘O", icon: icons.folder, action: openFolderForSpaceScan },
       { id: "act-apps", group: "执行扫描", title: "扫描本机已安装应用（含芯片架构识别）", hint: "操作", icon: icons.search, action: () => { state.appsSubTab = "uninstall"; switchView("leftovers"); setTimeout(() => runAppsScan(), 40); } },
       { id: "act-la", group: "执行扫描", title: "检查开机自启项", hint: "操作", icon: icons.settings, action: () => { state.appsSubTab = "launch_agents"; switchView("leftovers"); setTimeout(() => runLaunchAgentsScan(), 40); } },
       { id: "act-net-diag", group: "执行扫描", title: "运行 3 秒四段式网络诊断", hint: "操作", icon: icons.wifi, action: () => { switchView("network"); setTimeout(() => runNetworkDiagnose(), 60); } },

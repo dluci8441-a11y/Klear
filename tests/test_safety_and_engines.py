@@ -5740,7 +5740,7 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
     version_file = ROOT_DIR / "VERSION"
     assert version_file.is_file()
     expected_version = version_file.read_text(encoding="utf-8").strip().lstrip("v")
-    assert expected_version == "1.0.2"
+    assert expected_version == "1.1.0"
 
     en_clean = re.sub(r"<!--.*?-->", "", en_src, flags=re.S)
     zh_clean = re.sub(r"<!--.*?-->", "", zh_src, flags=re.S)
@@ -6201,13 +6201,156 @@ def test_v102_safety_perf_and_ui_regressions(tmp_path: Path, monkeypatch) -> Non
     app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
     client = TestClient(app)
     r_ov = client.get("/api/overview", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
-    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.0.2"
+    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.1.0"
     r_hist = client.get("/api/history", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
     assert r_hist.status_code == 200
     for rec in r_hist.json()["items"]:
         for it in rec["items"]:
             if "LaunchAgents" in str(it.get("original_path") or ""):
                 assert it["can_restore"] is False
+
+
+def test_v110_native_dnd_dev_caches_and_large_filters(sandbox):
+    """Verify v1.1.0 native window/DnD bridge, expanded dev caches & read-only notices, and large-file filters."""
+    import tempfile
+    from desktop_app import DesktopBridge
+
+    home: Path = sandbox["home"]
+    guard = sandbox["guard"]
+
+    # 1. DesktopBridge.resolve_dropped_paths: dir, file -> parent, outside home, symlink escape, empty
+    bridge = DesktopBridge(session_token="t", guard=guard)
+    drop_dir = home / "Projects" / "DemoApp"
+    drop_dir.mkdir(parents=True)
+    drop_file = drop_dir / "README.md"
+    drop_file.write_text("hello", encoding="utf-8")
+
+    res_dir = bridge.resolve_dropped_paths([str(drop_dir) + "/"])
+    assert res_dir["ok"] is True
+    assert res_dir["target_dir"] == os.path.realpath(drop_dir)
+    assert res_dir["display_name"] == "DemoApp"
+    assert res_dir["resolved_from_file"] is False
+
+    res_file = bridge.resolve_dropped_paths([str(drop_file)])
+    assert res_file["ok"] is True
+    assert res_file["target_dir"] == os.path.realpath(drop_dir)
+    assert res_file["resolved_from_file"] is True
+    assert res_file["source_name"] == "README.md"
+
+    for outside in ("/System", "/Applications"):
+        if os.path.exists(outside):
+            res_out = bridge.resolve_dropped_paths([outside])
+            assert res_out["ok"] is False
+            assert res_out["target_dir"] == ""
+
+    outside_tmp = Path(tempfile.mkdtemp(prefix="klear_v110_outside_"))
+    try:
+        (outside_tmp / "secret.txt").write_text("x", encoding="utf-8")
+        sym_dir = home / "escape_dir"
+        sym_file = home / "escape_file"
+        sym_dir.symlink_to(outside_tmp)
+        sym_file.symlink_to(outside_tmp / "secret.txt")
+        assert bridge.resolve_dropped_paths([str(sym_dir)])["ok"] is False
+        assert bridge.resolve_dropped_paths([str(sym_file)])["ok"] is False
+    finally:
+        shutil.rmtree(outside_tmp, ignore_errors=True)
+
+    assert bridge.resolve_dropped_paths([])["ok"] is False
+    assert bridge.resolve_dropped_paths(["   ", ""])["ok"] is False
+
+    # 2. Native desktop window polish & menu contract
+    desktop_src = (ROOT_DIR / "desktop_app.py").read_text(encoding="utf-8")
+    for sym in (
+        "setTitlebarSeparatorStyle_",
+        "perform_titlebar_double_click",
+        "consume_dropped_paths",
+        "openSpaceFolder_",
+        "__klearOpenSpaceFolder",
+    ):
+        assert sym in desktop_src
+
+    # 3. Expanded dev caches (risk & default_checked) + strict non-sweep of tool binaries/settings
+    low_rels = (
+        "Library/Caches/CocoaPods",
+        "Library/Caches/org.swift.swiftpm",
+        "Library/Caches/com.apple.dt.XCBuild",
+        "Library/Caches/pypoetry",
+        "Library/Caches/JetBrains",
+        ".cargo/registry/cache",
+    )
+    med_rels = (
+        ".cargo/registry/src",
+        "go/pkg/mod/cache",
+    )
+    for rel in low_rels + med_rels:
+        d = home / rel
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "sample.bin").write_bytes(b"D" * 4096)
+
+    cargo_bin = home / ".cargo" / "bin"
+    cargo_bin.mkdir(parents=True, exist_ok=True)
+    (cargo_bin / "rustc").write_bytes(b"R" * 4096)
+    jb_support = home / "Library" / "Application Support" / "JetBrains" / "PyCharm2025.1"
+    jb_support.mkdir(parents=True, exist_ok=True)
+    (jb_support / "options.xml").write_bytes(b"J" * 4096)
+
+    # New read-only notices: Simulator Devices, watchOS DeviceSupport, Conda pkgs
+    sim_dev = home / "Library" / "Developer" / "CoreSimulator" / "Devices" / "UUID-1"
+    sim_dev.mkdir(parents=True)
+    (sim_dev / "device.plist").write_bytes(b"S" * 4096)
+    watch_sup = home / "Library" / "Developer" / "Xcode" / "watchOS DeviceSupport" / "11.0"
+    watch_sup.mkdir(parents=True)
+    (watch_sup / "Symbols.bin").write_bytes(b"W" * 4096)
+    conda_pkgs = home / ".conda" / "pkgs" / "numpy-2.0"
+    conda_pkgs.mkdir(parents=True)
+    (conda_pkgs / "pkg.tar.zst").write_bytes(b"C" * 4096)
+
+    scan_res = CleanupScanner(guard=guard).scan_all()
+    item_paths = {os.path.realpath(it.path): it for it in scan_res.items}
+
+    for rel in low_rels:
+        rp = os.path.realpath(home / rel)
+        assert rp in item_paths, f"Missing low-risk dev cache: {rel}"
+        assert item_paths[rp].risk_level == "low"
+        assert item_paths[rp].default_checked is True
+
+    for rel in med_rels:
+        rp = os.path.realpath(home / rel)
+        assert rp in item_paths, f"Missing medium-risk dev cache: {rel}"
+        assert item_paths[rp].risk_level == "medium"
+        assert item_paths[rp].default_checked is False
+
+    assert os.path.realpath(cargo_bin) not in item_paths
+    assert os.path.realpath(jb_support) not in item_paths
+    assert os.path.realpath(sim_dev.parent) not in item_paths
+    assert os.path.realpath(watch_sup.parent) not in item_paths
+    assert os.path.realpath(conda_pkgs.parent) not in item_paths
+
+    notice_by_path = {os.path.realpath(n["path"]): n for n in scan_res.read_only_notices}
+    assert os.path.realpath(sim_dev.parent) in notice_by_path
+    assert notice_by_path[os.path.realpath(sim_dev.parent)]["command"] == "xcrun simctl delete unavailable"
+    assert os.path.realpath(watch_sup.parent) in notice_by_path
+    assert os.path.realpath(conda_pkgs.parent) in notice_by_path
+    assert notice_by_path[os.path.realpath(conda_pkgs.parent)]["command"] == "conda clean --all"
+
+    # 4. Frontend contracts for DnD overlay, titlebar drag, large-file filters & ⌘O
+    index_src = (ROOT_DIR / "frontend" / "index.html").read_text(encoding="utf-8")
+    api_src = (ROOT_DIR / "frontend" / "js" / "api.js").read_text(encoding="utf-8")
+    app_src = (ROOT_DIR / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+
+    assert 'id="drop-overlay"' in index_src
+    assert 'class="topbar pywebview-drag-region"' in index_src
+    assert "consumeDroppedPaths" in api_src and "performTitlebarDoubleClick" in api_src
+    for sym in (
+        "consumeDroppedPaths",
+        "performTitlebarDoubleClick",
+        "spaceLargeAge",
+        "spaceLargeQuery",
+        'id="space-large-search"',
+        "LARGE_MODEL_DATA_EXTS",
+        "__klearOpenSpaceFolder",
+    ):
+        assert sym in app_src
 
 
 

@@ -527,6 +527,14 @@ DEV_AI_CACHE_REL_PATHS: tuple[str, ...] = (
     "Library/Caches/pnpm",
     "Library/Caches/huggingface",
     ".cache/huggingface",
+    "Library/Caches/CocoaPods",
+    "Library/Caches/org.swift.swiftpm",
+    "Library/Caches/com.apple.dt.XCBuild",
+    "Library/Caches/pypoetry",
+    "Library/Caches/JetBrains",
+    ".cargo/registry/cache",
+    ".cargo/registry/src",
+    "go/pkg/mod/cache",
 )
 
 # Explicit safe residual directories under HOME (updates / pure media caches; never drafts/models/chats)

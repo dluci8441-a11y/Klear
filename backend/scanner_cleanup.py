@@ -44,6 +44,8 @@ DEV_AI_MEDIUM_RISK_RELS: frozenset[str] = frozenset(
         "Library/Caches/pnpm",
         "Library/Caches/huggingface",
         ".cache/huggingface",
+        ".cargo/registry/src",
+        "go/pkg/mod/cache",
     }
 )
 
@@ -85,7 +87,7 @@ DEV_AI_DESCRIPTIONS: dict[str, tuple[str, str, str]] = {
     ),
     "Library/Caches/Homebrew": (
         "Homebrew 安装包缓存",
-        "存放 brew install/upgrade 下载的历史公式压缩包与 Bottles。",
+        "存放 brew install/upgrade 下载的历史公式压缩包与 Bottles（也可在终端运行 brew cleanup -s 清理）。",
         "已安装的命令行工具与软件不受影响，建议定期清理释放空间。",
     ),
     "Library/Caches/com.apple.dt.Xcode": (
@@ -182,6 +184,46 @@ DEV_AI_DESCRIPTIONS: dict[str, tuple[str, str, str]] = {
         "Bazel 构建缓存 (~/.cache/bazel)",
         "存放 Bazel 编译产生的本地构建对象缓存。",
         "清理后下次构建时按需重新生成，不影响项目源码。",
+    ),
+    "Library/Caches/CocoaPods": (
+        "CocoaPods 依赖下载缓存",
+        "存放 iOS / macOS 项目执行 pod install 缓存的 Spec 与源码压缩包。",
+        "不影响已有工程的 Pods 目录与代码，下次重新拉取依赖时按需缓存。",
+    ),
+    "Library/Caches/org.swift.swiftpm": (
+        "Swift Package Manager 下载缓存",
+        "存放 SwiftPM 拉取开源依赖仓库与二进制构件的本地缓存。",
+        "不影响源码或已解析工程，下次构建需要拉取远端包时自动重建。",
+    ),
+    "Library/Caches/com.apple.dt.XCBuild": (
+        "Xcode XCBuild 构建缓存",
+        "存放 Xcode 新构建系统产生的索引与编译临时缓存数据。",
+        "不影响工程源码、证书或归档，下次编译时自动重建。",
+    ),
+    "Library/Caches/pypoetry": (
+        "Python Poetry 包缓存",
+        "存放 Poetry 管理 Python 依赖时缓存的 wheel 与压缩包。",
+        "已安装的 Poetry 虚拟环境完全不受影响。",
+    ),
+    "Library/Caches/JetBrains": (
+        "JetBrains IDE 缓存与索引 (Caches)",
+        "存放 PyCharm / IntelliJ IDEA / WebStorm 等 IDE 的临时缓存与文件索引（绝不触碰 Application Support 插件与配置）。",
+        "不影响 IDE 设置、插件与项目源码，下次打开 IDE 时会自动重建索引。",
+    ),
+    ".cargo/registry/cache": (
+        "Rust Cargo crate 下载归档 (~/.cargo/registry/cache)",
+        "存放 cargo build 下载的压缩 crate 包文件（绝不触碰 ~/.cargo/bin 工具链）。",
+        "已编译产物与已安装命令不受影响，后续构建需要对应 crate 时自动下载。",
+    ),
+    ".cargo/registry/src": (
+        "Rust Cargo 已解压源码缓存 (~/.cargo/registry/src · 中风险)",
+        "存放 Cargo 解压后的 crate 源码副本，通常占用数百 MB 至数 GB（绝不触碰 ~/.cargo/bin）。",
+        "默认不勾选；清理后离线编译将不可用，联网编译时按需重新解压。",
+    ),
+    "go/pkg/mod/cache": (
+        "Go 模块下载缓存 (~/go/pkg/mod/cache · 中风险)",
+        "存放 go mod download 缓存的依赖 zip 归档（不触碰已安装二进制 ~/go/bin）。",
+        "默认不勾选；清理后重新拉取新模块需联网下载。",
     ),
 }
 
@@ -640,23 +682,48 @@ class CleanupScanner:
         self,
         cancel_event: threading.Event | None = None,
     ) -> list[dict[str, Any]]:
-        """Read-only scan of large Xcode DeviceSupport & Archives folders."""
-        specs = (
+        """Read-only scan of large Xcode DeviceSupport, Simulator Devices, and Archives folders."""
+        specs: tuple[tuple[Path, str, str, str, str], ...] = (
             (
                 self.home / "Library" / "Developer" / "Xcode" / "iOS DeviceSupport",
                 "Xcode 设备调试符号库 (iOS DeviceSupport)",
+                "Xcode 大型目录",
+                "",
                 "真机调试历史 iOS 版本的符号表黑洞目录，建议按旧版本号在「系统设置 -> 储存空间 -> 开发者」或访达中核对后清理。",
+            ),
+            (
+                self.home / "Library" / "Developer" / "Xcode" / "watchOS DeviceSupport",
+                "Xcode 手表调试符号库 (watchOS DeviceSupport)",
+                "Xcode 大型目录",
+                "",
+                "Apple Watch 真机调试历史系统的符号表缓存目录，建议按旧版本号在访达中核对后手动清理。",
+            ),
+            (
+                self.home / "Library" / "Developer" / "Xcode" / "visionOS DeviceSupport",
+                "Xcode 头显调试符号库 (visionOS DeviceSupport)",
+                "Xcode 大型目录",
+                "",
+                "Apple Vision Pro 调试历史系统的符号表缓存目录，建议按旧版本号在访达中核对后手动清理。",
+            ),
+            (
+                self.home / "Library" / "Developer" / "CoreSimulator" / "Devices",
+                "Xcode 模拟器设备实例 (CoreSimulator/Devices)",
+                "Xcode 模拟器",
+                "xcrun simctl delete unavailable",
+                "包含 iOS / watchOS / visionOS 模拟器的完整虚拟设备系统与 App 数据；盲目手动删除易破坏运行时索引，请使用官方命令清理已失效模拟器。",
             ),
             (
                 self.home / "Library" / "Developer" / "Xcode" / "Archives",
                 "Xcode 应用打包归档 (Archives)",
+                "Xcode 大型目录",
+                "",
                 "包含历史打包上传的 .xcarchive 与符号表 (.dSYM)，可能关系线上版本崩溃定位，仅作只读提醒，请通过 Xcode Organizer 管理删除。",
             ),
         )
-        targets: list[tuple[Path, str, str]] = []
-        for path_obj, title, tip in specs:
-            if path_obj.is_dir() and not path_obj.is_symlink():
-                targets.append((path_obj, title, tip))
+        targets: list[tuple[Path, str, str, str, str]] = []
+        for path_obj, title, kind_label, cmd, tip in specs:
+            if safe_stat_status(path_obj) == "dir":
+                targets.append((path_obj, title, kind_label, cmd, tip))
         if not targets:
             return []
 
@@ -668,7 +735,7 @@ class CleanupScanner:
             chunk_size=4,
         )
         notices: list[dict[str, Any]] = []
-        for path_obj, title, tip in targets:
+        for path_obj, title, kind_label, cmd, tip in targets:
             size_b = max(0, int(size_map.get(str(path_obj), 0)))
             if size_b < 1024:
                 continue
@@ -676,25 +743,79 @@ class CleanupScanner:
                 {
                     "id": _item_id("xcode_readonly", str(path_obj)),
                     "kind": "xcode_readonly",
-                    "kind_label": "Xcode 大型目录",
+                    "kind_label": kind_label,
                     "title": title,
                     "path": os.path.realpath(path_obj),
                     "size_bytes": size_b,
                     "size_human": format_bytes(size_b),
                     "meta": "",
-                    "command": "",
+                    "command": cmd,
                     "tip": tip,
                 }
             )
         return notices
 
+    def _scan_dev_readonly_notices(
+        self,
+        cancel_event: threading.Event | None = None,
+    ) -> list[dict[str, Any]]:
+        """Read-only scan of Conda package caches (hardlinked to envs; never auto-trashed)."""
+        conda_specs = (
+            (self.home / ".conda" / "pkgs", "Conda 包下载缓存 (~/.conda/pkgs)"),
+            (self.home / "miniconda3" / "pkgs", "Miniconda 包下载缓存 (~/miniconda3/pkgs)"),
+            (self.home / "anaconda3" / "pkgs", "Anaconda 包下载缓存 (~/anaconda3/pkgs)"),
+            (self.home / "miniforge3" / "pkgs", "Miniforge 包下载缓存 (~/miniforge3/pkgs)"),
+        )
+        targets: list[tuple[Path, str]] = []
+        seen_real: set[str] = set()
+        for path_obj, title in conda_specs:
+            if safe_stat_status(path_obj) != "dir":
+                continue
+            rp = os.path.realpath(path_obj)
+            if rp in seen_real:
+                continue
+            seen_real.add(rp)
+            targets.append((path_obj, title))
+        if not targets:
+            return []
+
+        size_map = batch_du_size_bytes(
+            [t[0] for t in targets],
+            cancel_event=cancel_event,
+            timeout=6.0,
+            max_workers=2,
+            chunk_size=4,
+        )
+        notices: list[dict[str, Any]] = []
+        for path_obj, title in targets:
+            size_b = max(0, int(size_map.get(str(path_obj), 0)))
+            if size_b < 1024:
+                continue
+            notices.append(
+                {
+                    "id": _item_id("conda_readonly", str(path_obj)),
+                    "kind": "conda_readonly",
+                    "kind_label": "Conda 包缓存",
+                    "title": title,
+                    "path": os.path.realpath(path_obj),
+                    "size_bytes": size_b,
+                    "size_human": format_bytes(size_b),
+                    "meta": "",
+                    "command": "conda clean --all",
+                    "tip": "Conda 包缓存通常与虚拟环境通过硬链接共享，直接拖入废纸篓难以释放真实体积且有损索引；请使用官方命令安全清理未被引用的包缓存。",
+                }
+            )
+        return notices
+
     def _scan_readonly_notices(self, cancel_event: threading.Event | None = None) -> tuple[list[dict[str, Any]], bool]:
-        """Collect all read-only large space notices (Docker VM, iOS backups, Xcode blackholes)."""
+        """Collect all read-only large space notices (Docker VM, iOS backups, Xcode & Conda blackholes)."""
         notices: list[dict[str, Any]] = []
         notices.extend(self._scan_docker_readonly_notice())
         ios_notices, ios_needs_fda = self._scan_ios_backup_readonly_notices(cancel_event=cancel_event)
         notices.extend(ios_notices)
         notices.extend(self._scan_xcode_blackhole_readonly_notices(cancel_event=cancel_event))
+        notices.extend(self._scan_dev_readonly_notices(cancel_event=cancel_event))
+        notices.sort(key=lambda n: int(n.get("size_bytes") or 0), reverse=True)
         return notices, ios_needs_fda
 
     def _scan_app_caches(self, cancel_event: threading.Event | None = None) -> list[CleanupItem]:

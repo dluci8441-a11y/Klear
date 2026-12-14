@@ -147,6 +147,36 @@ window.KlearAPI = {
     }
   },
 
+  async performTitlebarDoubleClick() {
+    if (
+      window.pywebview &&
+      window.pywebview.api &&
+      typeof window.pywebview.api.perform_titlebar_double_click === "function"
+    ) {
+      try {
+        return await window.pywebview.api.perform_titlebar_double_click();
+      } catch (_err) {
+        return false;
+      }
+    }
+    return false;
+  },
+
+  async consumeDroppedPaths() {
+    if (
+      window.pywebview &&
+      window.pywebview.api &&
+      typeof window.pywebview.api.consume_dropped_paths === "function"
+    ) {
+      try {
+        return await window.pywebview.api.consume_dropped_paths();
+      } catch (_err) {
+        return null;
+      }
+    }
+    return null;
+  },
+
   thumbnailUrl(path) {
     return `/api/preview/thumbnail?path=${encodeURIComponent(path)}`;
   },

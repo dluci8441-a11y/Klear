@@ -80,8 +80,8 @@
     <!-- Main Workspace -->
     <main class="main-area">
       <div class="main-drag-spacer pywebview-drag-region"></div>
-      <header class="topbar">
-        <div class="topbar-meta">
+      <header class="topbar pywebview-drag-region">
+        <div class="topbar-meta pywebview-drag-region">
           <h1 class="view-title" id="view-title">智能体检</h1>
           <p class="view-subtitle" id="view-subtitle">一键检测低风险缓存、硬盘余量与代理保护</p>
         </div>
@@ -96,6 +96,15 @@
 
       <div id="action-dock-slot" class="action-dock-slot hidden"></div>
     </main>
+
+    <!-- Finder Drag-and-Drop Overlay -->
+    <div class="drop-overlay hidden" id="drop-overlay" aria-hidden="true">
+      <div class="drop-overlay-card">
+        <div class="drop-overlay-icon" data-icon="folder"></div>
+        <div class="drop-overlay-title">松开鼠标，立即进行空间透视</div>
+        <div class="drop-overlay-sub">支持拖入当前用户主目录内的任意文件夹（拖入文件将自动分析其所在目录）</div>
+      </div>
+    </div>
   </div>
 
   <!-- Modal -->

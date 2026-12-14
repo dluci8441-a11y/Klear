@@ -481,6 +481,10 @@ html[data-theme="light"] .aurora-layer[data-aurora-view="network"] {
   transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1), padding 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+html.is-window-inactive .sidebar {
+  opacity: 0.78;
+}
+
 .app-shell.is-sidebar-collapsed .sidebar {
   width: 68px;
   padding: 0 10px 14px;
@@ -4422,13 +4426,46 @@ html[data-theme="dark"] .sticky-bar {
   flex: 0 0 192px;
 }
 
+.large-filter-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
 .large-controls-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+}
+
+.large-controls-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.large-age-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.large-search-input {
+  width: 210px;
+  max-width: 240px;
+  min-width: 160px;
+  flex: 0 1 210px;
+}
+
+html[data-density="compact"] .large-filter-toolbar {
+  gap: 6px;
+  margin-bottom: 9px;
 }
 
 .dup-strategy-bar {
@@ -5039,6 +5076,76 @@ input[type="checkbox"]:focus-visible {
   gap: 10px;
   flex-wrap: wrap;
   font-size: 12.2px;
+}
+
+/* Native Finder Drag-and-Drop Overlay */
+.drop-overlay {
+  position: fixed;
+  inset: 12px;
+  z-index: 140;
+  border-radius: 20px;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(245, 246, 250, 0.78);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 2px dashed var(--accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 24px 60px rgba(15, 23, 42, 0.16);
+  transition: opacity 0.16s ease;
+}
+
+html[data-theme="dark"] .drop-overlay {
+  background: rgba(22, 19, 43, 0.80);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 28px 72px rgba(0, 0, 0, 0.45);
+}
+
+.drop-overlay.hidden {
+  display: none;
+}
+
+.drop-overlay-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  max-width: 440px;
+  padding: 28px 34px;
+  border-radius: 18px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.drop-overlay-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.drop-overlay-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.drop-overlay-title {
+  font-size: 16.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.drop-overlay-sub {
+  font-size: 12.6px;
+  line-height: 1.5;
+  color: var(--text-secondary);
 }
 
 @media (prefers-reduced-motion: reduce) {
