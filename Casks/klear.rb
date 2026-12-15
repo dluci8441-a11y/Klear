@@ -1,9 +1,9 @@
 cask "klear" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "1.7.0"
-  sha256 arm:   "5b8ac6b12fdf0cedaf5942e1d6848ed22a01834b3579b146b01a378fe17e6af6",
-         intel: "6df0088906a818a7045c32c293c07b1a6f2fd7ee9a387aa01a9362164ab6e0f7"
+  version "1.7.1"
+  sha256 arm:   "4118815aedd0bfae555dceba99a8b6b884371bbd44af63ecfc43ae843c36e63e",
+         intel: "d8c8e68e58e0e39f045e8192c3154b205cb93e42f2cddcbb2b79c98ab5ffb5e3"
 
   url "https://github.com/dluci8441-a11y/Klear/releases/download/v#{version}/Klear-v#{version}-#{arch}.dmg"
   name "Klear"
