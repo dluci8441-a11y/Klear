@@ -190,6 +190,10 @@ class _AppCandidate:
     arch: str = "unknown"
     arch_label: str = ""
     is_intel_only: bool = False
+    install_source: str = "standalone"
+    install_source_label: str = "独立安装"
+    brew_cask_token: str | None = None
+    brew_uninstall_command: str = ""
 
 
 _CPU_TYPE_ARM64 = 0x0100000C
@@ -693,9 +697,101 @@ def batch_query_app_last_used(
 class AppScanner:
     """Scan installed macOS applications with zero cross-app collateral companion correlation."""
 
-    def __init__(self, guard: SafetyGuard, app_dirs: list[Path] | None = None):
+    def __init__(
+        self,
+        guard: SafetyGuard,
+        app_dirs: list[Path] | None = None,
+        caskroom_dirs: list[Path] | None = None,
+    ):
         self.guard = guard
         self.app_dirs = app_dirs
+        self.caskroom_dirs = caskroom_dirs
+
+    @staticmethod
+    def _build_homebrew_cask_map(caskroom_dirs: list[Path]) -> tuple[dict[str, str], list[str]]:
+        """Map installed Homebrew Cask .app bundle names/stems to cask tokens without invoking brew CLI."""
+        app_to_token: dict[str, str] = {}
+        caskroom_reals: list[str] = []
+        app_rb_re = re.compile(r"""(?:^|\s)app\s+["']([^"']+\.app)["']""", re.MULTILINE)
+        app_json_re = re.compile(r'"([^"\\]+\.app)"')
+
+        for cr_dir in caskroom_dirs:
+            if not cr_dir.exists() or not cr_dir.is_dir():
+                continue
+            caskroom_reals.append(os.path.realpath(cr_dir))
+            try:
+                token_entries = list(os.scandir(cr_dir))
+            except OSError:
+                continue
+            for tok_ent in token_entries:
+                if tok_ent.name.startswith(".") or not tok_ent.is_dir(follow_symlinks=False):
+                    continue
+                token = tok_ent.name
+                try:
+                    sub_entries = list(os.scandir(tok_ent.path))
+                except OSError:
+                    continue
+                for sub_ent in sub_entries:
+                    if not sub_ent.is_dir(follow_symlinks=False):
+                        continue
+                    if sub_ent.name == ".metadata":
+                        # Walk Caskroom/<token>/.metadata/<ver>/<ts>/Casks/<token>.{rb,json}
+                        for root, _dirs, files in os.walk(sub_ent.path):
+                            for fn in files:
+                                low_fn = fn.lower()
+                                if not (low_fn.endswith(".rb") or low_fn.endswith(".json")):
+                                    continue
+                                try:
+                                    txt = Path(os.path.join(root, fn)).read_text(encoding="utf-8", errors="ignore")[:32768]
+                                except OSError:
+                                    continue
+                                matches = app_rb_re.findall(txt) if low_fn.endswith(".rb") else app_json_re.findall(txt)
+                                for raw_app in matches:
+                                    base = os.path.basename(raw_app.strip()).lower()
+                                    if base.endswith(".app"):
+                                        app_to_token.setdefault(base, token)
+                                        app_to_token.setdefault(Path(base).stem.lower(), token)
+                    elif not sub_ent.name.startswith("."):
+                        try:
+                            for ver_ent in os.scandir(sub_ent.path):
+                                if ver_ent.name.lower().endswith(".app"):
+                                    base = ver_ent.name.lower()
+                                    app_to_token.setdefault(base, token)
+                                    app_to_token.setdefault(Path(base).stem.lower(), token)
+                        except OSError:
+                            continue
+        return app_to_token, caskroom_reals
+
+    @staticmethod
+    def _detect_app_install_source(
+        app_entry_path: str,
+        app_real_path: str,
+        stem: str,
+        cask_map: dict[str, str],
+        caskroom_reals: list[str],
+    ) -> tuple[str, str, str | None, str]:
+        """Classify app install origin as App Store, Homebrew Cask, or Standalone."""
+        if (Path(app_real_path) / "Contents" / "_MASReceipt" / "receipt").is_file():
+            return "app_store", "App Store", None, ""
+
+        for cr_real in caskroom_reals:
+            cr_prefix = cr_real.rstrip("/") + "/"
+            if app_real_path.startswith(cr_prefix):
+                rel = app_real_path[len(cr_prefix) :]
+                token = rel.split(os.sep)[0] if rel else ""
+                if token and not token.startswith("."):
+                    return "homebrew_cask", "Homebrew Cask", token, f"brew uninstall --cask {token}"
+
+        for key in (
+            Path(app_entry_path).name.lower(),
+            Path(app_real_path).name.lower(),
+            stem.lower(),
+        ):
+            token = cask_map.get(key)
+            if token:
+                return "homebrew_cask", "Homebrew Cask", token, f"brew uninstall --cask {token}"
+
+        return "standalone", "独立安装", None, ""
 
     @staticmethod
     def _build_exact_names(stem: str, meta: dict[str, str]) -> set[str]:
@@ -756,6 +852,12 @@ class AppScanner:
         progress_cb: Callable[[str, str, int, int], None] | None = None,
     ) -> InstalledAppsScanResponse:
         roots = self.app_dirs if self.app_dirs is not None else [Path(p) for p in self.guard.allowed_app_roots]
+        caskroom_dirs = (
+            self.caskroom_dirs
+            if self.caskroom_dirs is not None
+            else [Path("/opt/homebrew/Caskroom"), Path("/usr/local/Caskroom")]
+        )
+        cask_map, caskroom_reals = self._build_homebrew_cask_map(caskroom_dirs)
         if progress_cb is not None:
             progress_cb("正在索引系统资源库关联目录", "Library", 0, 0)
         lib_entries = _build_library_entries(self.guard.home_dir)
@@ -798,6 +900,9 @@ class AppScanner:
                 protect_reason = self.guard.is_protected_app_bundle(entry.path, real_str)
                 running_app = None if protect_reason else self.guard.detect_running_app_bundle(entry.path, real_str)
                 arch, arch_label, is_intel_only = detect_app_architecture(real_str, meta.get("executable", ""))
+                inst_src, inst_label, brew_tok, brew_cmd = self._detect_app_install_source(
+                    entry.path, real_str, stem, cask_map, caskroom_reals
+                )
 
                 candidates.append(
                     _AppCandidate(
@@ -817,6 +922,10 @@ class AppScanner:
                         arch=arch,
                         arch_label=arch_label,
                         is_intel_only=is_intel_only,
+                        install_source=inst_src,
+                        install_source_label=inst_label,
+                        brew_cask_token=brew_tok,
+                        brew_uninstall_command=brew_cmd,
                     )
                 )
                 if progress_cb is not None and len(candidates) % 5 == 0:
@@ -988,6 +1097,10 @@ class AppScanner:
                     arch=app.arch,
                     arch_label=app.arch_label,
                     is_intel_only=app.is_intel_only,
+                    install_source=app.install_source,
+                    install_source_label=app.install_source_label,
+                    brew_cask_token=app.brew_cask_token,
+                    brew_uninstall_command=app.brew_uninstall_command,
                     associated_items=associated_items,
                 )
             )

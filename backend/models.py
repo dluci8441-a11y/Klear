@@ -328,6 +328,10 @@ class InstalledAppItem(BaseModel):
     arch: str = "unknown"
     arch_label: str = ""
     is_intel_only: bool = False
+    install_source: Literal["app_store", "homebrew_cask", "standalone"] = "standalone"
+    install_source_label: str = "独立安装"
+    brew_cask_token: str | None = None
+    brew_uninstall_command: str = ""
     associated_items: list[AppAssociatedItem] = Field(default_factory=list)
 
 

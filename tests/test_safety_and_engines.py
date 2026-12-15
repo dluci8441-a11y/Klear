@@ -5790,7 +5790,7 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
     version_file = ROOT_DIR / "VERSION"
     assert version_file.is_file()
     expected_version = version_file.read_text(encoding="utf-8").strip().lstrip("v")
-    assert expected_version == "1.6.0"
+    assert expected_version == "1.7.0"
 
     en_clean = re.sub(r"<!--.*?-->", "", en_src, flags=re.S)
     zh_clean = re.sub(r"<!--.*?-->", "", zh_src, flags=re.S)
@@ -6260,7 +6260,7 @@ def test_v102_safety_perf_and_ui_regressions(tmp_path: Path, monkeypatch) -> Non
     app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
     client = TestClient(app)
     r_ov = client.get("/api/overview", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
-    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.6.0"
+    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.7.0"
     r_hist = client.get("/api/history", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
     assert r_hist.status_code == 200
     for rec in r_hist.json()["items"]:
@@ -7298,6 +7298,154 @@ def test_v160_external_volumes_and_container_xcode_readonly_notices(tmp_path):
     assert "## Klear v1.6.0 (macOS Apple Silicon & Intel)" in notes_16
     assert "External Volumes" in notes_16
     assert "OrbStack" in notes_16
+
+
+def test_v170_browser_profile_caches_app_sources_and_history_contracts(tmp_path):
+    """Verify v1.7.0 Chromium profile caches, app install source detection, and release notes."""
+    from backend.safety_guard import SafetyGuard
+    from backend.scanner_apps import AppScanner
+    from backend.scanner_cleanup import CleanupScanner
+    from backend.storage import StorageManager
+    from scripts.render_release_notes import render_release_notes
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    app_support = fake_home / "Library" / "Application Support"
+    chrome_default = app_support / "Google" / "Chrome" / "Default"
+    edge_profile = app_support / "Microsoft Edge" / "Profile 1"
+    vivaldi_default = app_support / "Vivaldi" / "Default"
+    for prof in (chrome_default, edge_profile, vivaldi_default):
+        prof.mkdir(parents=True, exist_ok=True)
+
+    # Safe Chromium technical caches (must be allowed & scanned)
+    for rel, size in [
+        ("Code Cache", 2048),
+        ("GPUCache", 1024),
+        ("GrShaderCache", 1024),
+        ("GraphiteDawnCache", 512),
+        ("DawnWebGPUCache", 512),
+        ("ShaderCache", 512),
+        ("Service Worker/ScriptCache", 1024),
+        ("Service Worker/CacheStorage", 4096),
+    ]:
+        p = chrome_default / rel
+        p.mkdir(parents=True, exist_ok=True)
+        (p / "blob.bin").write_bytes(b"x" * size)
+
+    # Edge & Vivaldi technical caches too
+    (edge_profile / "GPUCache").mkdir(parents=True, exist_ok=True)
+    (edge_profile / "GPUCache" / "shader.bin").write_bytes(b"e" * 1024)
+    (vivaldi_default / "Code Cache").mkdir(parents=True, exist_ok=True)
+    (vivaldi_default / "Code Cache" / "js.bin").write_bytes(b"v" * 1024)
+
+    # Strictly forbidden browser user-state paths
+    forbidden_paths = [
+        chrome_default,
+        chrome_default / "Cookies",
+        chrome_default / "Login Data",
+        chrome_default / "Local Storage",
+        chrome_default / "IndexedDB",
+        chrome_default / "Bookmarks",
+        chrome_default / "History",
+        chrome_default / "Extensions",
+        chrome_default / "Preferences",
+        chrome_default / "Service Worker" / "Database",
+    ]
+    for fp in forbidden_paths:
+        if fp != chrome_default:
+            fp.mkdir(parents=True, exist_ok=True)
+            (fp / "user_state.db").write_text("secret", encoding="utf-8")
+
+    storage = StorageManager(tmp_path / "data")
+    guard = SafetyGuard(home_dir=fake_home, storage=storage, running_processes_fn=lambda: [])
+
+    # Guard must allow technical caches under auto_cleanup and reject every forbidden state path
+    assert guard.is_allowed_browser_profile_cache_path(chrome_default / "Code Cache") is True
+    assert guard.is_allowed_browser_profile_cache_path(chrome_default / "Service Worker" / "CacheStorage") is True
+    assert guard.validate_for_trash(str(chrome_default / "Code Cache"), scope="auto_cleanup").allowed is True
+    for fp in forbidden_paths:
+        assert guard.is_allowed_browser_profile_cache_path(fp) is False
+        chk_fp = guard.validate_for_trash(str(fp), scope="auto_cleanup")
+        assert chk_fp.allowed is False
+
+    # CleanupScanner should surface safe browser technical caches & gate CacheStorage behind medium/unchecked
+    cleanup_scanner = CleanupScanner(guard)
+    items = cleanup_scanner._scan_browser_profile_caches()
+    by_path = {os.path.realpath(it.path): it for it in items}
+    code_cache_real = os.path.realpath(str(chrome_default / "Code Cache"))
+    sw_cache_real = os.path.realpath(str(chrome_default / "Service Worker" / "CacheStorage"))
+    assert code_cache_real in by_path
+    assert by_path[code_cache_real].risk_level == "low"
+    assert by_path[code_cache_real].default_checked is True
+    sw_cache = by_path[sw_cache_real]
+    assert sw_cache.risk_level == "medium"
+    assert sw_cache.default_checked is False
+    assert os.path.realpath(str(edge_profile / "GPUCache")) in by_path
+    assert os.path.realpath(str(vivaldi_default / "Code Cache")) in by_path
+    for fp in forbidden_paths:
+        assert os.path.realpath(str(fp)) not in by_path
+
+    # AppScanner install source detection (MAS / Homebrew Cask / Standalone)
+    apps_dir = tmp_path / "Applications"
+    apps_dir.mkdir()
+    caskroom = tmp_path / "Caskroom"
+    caskroom.mkdir()
+
+    mas_app = apps_dir / "MasDemo.app"
+    (mas_app / "Contents" / "_MASReceipt").mkdir(parents=True)
+    (mas_app / "Contents" / "Info.plist").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+        '<plist version="1.0"><dict>'
+        "<key>CFBundleName</key><string>MasDemo</string>"
+        "<key>CFBundleIdentifier</key><string>com.example.masdemo</string>"
+        "</dict></plist>",
+        encoding="utf-8",
+    )
+    (mas_app / "Contents" / "_MASReceipt" / "receipt").write_bytes(b"receipt")
+
+    cask_meta_dir = caskroom / "brew-demo" / ".metadata" / "1.2.3" / "20261215" / "Casks"
+    cask_meta_dir.mkdir(parents=True)
+    (cask_meta_dir / "brew-demo.rb").write_text('cask "brew-demo" do\n  app "BrewDemo.app"\nend\n', encoding="utf-8")
+    brew_target = caskroom / "brew-demo" / "1.2.3" / "BrewDemo.app"
+    (brew_target / "Contents").mkdir(parents=True)
+    (brew_target / "Contents" / "Info.plist").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+        '<plist version="1.0"><dict>'
+        "<key>CFBundleName</key><string>BrewDemo</string>"
+        "<key>CFBundleIdentifier</key><string>com.example.brewdemo</string>"
+        "</dict></plist>",
+        encoding="utf-8",
+    )
+    (apps_dir / "BrewDemo.app").symlink_to(brew_target)
+
+    standalone_app = apps_dir / "StandaloneDemo.app"
+    (standalone_app / "Contents").mkdir(parents=True)
+    (standalone_app / "Contents" / "Info.plist").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+        '<plist version="1.0"><dict>'
+        "<key>CFBundleName</key><string>StandaloneDemo</string>"
+        "<key>CFBundleIdentifier</key><string>com.example.standalone</string>"
+        "</dict></plist>",
+        encoding="utf-8",
+    )
+
+    app_scanner = AppScanner(guard, app_dirs=[apps_dir], caskroom_dirs=[caskroom])
+    scanned = app_scanner.scan_installed_apps()
+    by_name = {a.name: a for a in scanned.items}
+    assert by_name["MasDemo"].install_source == "app_store"
+    assert by_name["MasDemo"].brew_cask_token is None
+    assert by_name["BrewDemo"].install_source == "homebrew_cask"
+    assert by_name["BrewDemo"].brew_cask_token == "brew-demo"
+    assert by_name["BrewDemo"].brew_uninstall_command == "brew uninstall --cask brew-demo"
+    assert by_name["StandaloneDemo"].install_source == "standalone"
+
+    notes_17 = render_release_notes("v1.7.0", ROOT_DIR / "CHANGELOG.md")
+    assert "## Klear v1.7.0 (macOS Apple Silicon & Intel)" in notes_17
+    assert "Chromium" in notes_17
+    assert "Homebrew Cask" in notes_17
 
 
 

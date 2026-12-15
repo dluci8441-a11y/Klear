@@ -276,6 +276,7 @@ export async function openHistoryModal() {
       auto_cleanup: tr("安全缓存清理", "Junk & Caches"),
       proxy_log_cleanup: tr("代理日志清理", "Proxy Logs"),
       chat_cleanup: tr("聊天工具专清", "Chat Cleaner"),
+      ai_model_cleanup: tr("AI 模型专清", "AI Models Cleaner"),
       dev_artifact_cleanup: tr("项目构建专清", "Dev Artifacts"),
       leftover_cleanup: tr("已删软件残余", "App Leftovers"),
       app_uninstall: tr("软件完整卸载", "App Uninstaller"),
@@ -336,13 +337,13 @@ export async function openHistoryModal() {
       const restOnly = Boolean(state.historyRestorableOnly);
 
       if (!records.length) {
-        listSlot.innerHTML = `<div class="empty-state">暂无清理记录</div>`;
+        listSlot.innerHTML = `<div class="empty-state">${tr("暂无清理记录", "No cleanup receipts yet")}</div>`;
         return;
       }
 
       const matchedCards = records
         .map((h, hIdx) => {
-          const scopeLabel = scopeMap[h.scope] || "安全清理";
+          const scopeLabel = scopeMap[h.scope] || tr("安全清理", "Safe Cleanup");
           const recHay = normSearch(`${scopeLabel} ${h.receipt_id || ""} ${h.timestamp || ""}`);
           const batchMatches = q && recHay.includes(q);
           const allItems = (h.items || []).map((it, iIdx) => ({ it, iIdx }));
@@ -359,24 +360,26 @@ export async function openHistoryModal() {
             ({ it }) => !it.restored && it.can_restore && it.trash_path
           );
           const batchRestoreBtnHtml = restorablePairs.length
-            ? `<button class="btn btn-sm" data-hist-batch-restore="${hIdx}">${icons.undo} 整批一键还原 (${restorablePairs.length})</button>`
+            ? `<button class="btn btn-sm" data-hist-batch-restore="${hIdx}">${icons.undo} ${tr(`整批一键还原 (${restorablePairs.length})`, `Restore Batch (${restorablePairs.length})`)}</button>`
             : "";
 
           const itemsRowsHtml = visiblePairs
             .map(({ it, iIdx }) => {
               const orig = it.original_path || it.path || "";
-              let actionHtml = `<span class="badge badge-muted">早期记录</span>`;
+              let actionHtml = `<span class="badge badge-muted">${tr("早期记录", "Legacy Receipt")}</span>`;
               if (it.restored) {
-                actionHtml = `<span class="badge badge-green">已还原</span>`;
+                actionHtml = `<span class="badge badge-green">${tr("已还原", "Restored")}</span>`;
               } else if (it.can_restore && it.trash_path) {
                 actionHtml = `
-                  <button class="btn btn-sm" data-hist-restore="${hIdx}:${iIdx}">${icons.undo} 一键还原</button>
-                  <button class="icon-action-btn" data-hist-trash="${hIdx}:${iIdx}" title="在废纸篓中查看">${icons.folder} <span>废纸篓中查看</span></button>
+                  <button class="btn btn-sm" data-hist-restore="${hIdx}:${iIdx}">${icons.undo} ${tr("一键还原", "Restore")}</button>
+                  <button class="icon-action-btn" data-hist-trash="${hIdx}:${iIdx}" title="${tr("在废纸篓中查看", "Show in Trash")}">${icons.folder} <span>${tr("废纸篓中查看", "View in Trash")}</span></button>
                 `;
-              } else if (it.needs_fda || it.restore_available === false) {
-                actionHtml = `<button class="btn btn-sm" data-hist-open-fda="1" title="移入时缺少完全磁盘访问权限，请前往授权并重启 Klear 后再手动放回">需完全磁盘访问权限</button>`;
+              } else if (it.needs_fda) {
+                actionHtml = `<button class="btn btn-sm" data-hist-open-fda="1" title="${tr("移入时缺少完全磁盘访问权限，请前往授权并重启 Klear 后再手动放回", "Moved without Full Disk Access; grant FDA & relaunch Klear or restore via Finder Trash")}">${tr("需完全磁盘访问权限", "Needs Full Disk Access")}</button>`;
+              } else if (it.restore_available === false) {
+                actionHtml = `<span class="badge badge-muted" title="${tr("外接磁盘废纸篓或受限目标请直接在访达废纸篓中放回", "Put back via Finder Trash (external drive or protected destination)")}">${tr("外接盘废纸篓（请在访达放回）", "External Trash (Finder)")}</span>`;
               } else if (it.trash_path) {
-                actionHtml = `<span class="badge badge-muted">已不在废纸篓</span>`;
+                actionHtml = `<span class="badge badge-muted">${tr("已不在废纸篓", "Not in Trash")}</span>`;
               }
               return `
                 <div class="history-item-row">
@@ -396,7 +399,7 @@ export async function openHistoryModal() {
                 <strong>${escapeHtml(scopeLabel)} · #${escapeHtml(h.receipt_id)}</strong>
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                   ${batchRestoreBtnHtml}
-                  <span class="badge badge-green">${h.trashed_count} 项 · ${escapeHtml(h.reclaimed_human)}</span>
+                  <span class="badge badge-green">${escapeHtml(tr(`${h.trashed_count} 项 · ${h.reclaimed_human}`, `${h.trashed_count} items · ${h.reclaimed_human}`))}</span>
                 </div>
               </div>
               <div class="muted tabular" style="margin:2px 0 8px;">${escapeHtml(formatFriendlyTime(h.timestamp))}</div>

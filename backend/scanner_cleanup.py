@@ -23,7 +23,10 @@ from typing import Any
 from .models import CleanupItem, CleanupScanResponse
 from .proxy_registry import PROXY_LOG_CANDIDATE_DIRS
 from .safety_guard import (
+    BROWSER_APP_SUPPORT_PROFILE_ROOTS,
     BROWSER_CACHE_DIR_NAMES,
+    BROWSER_PROFILE_SAFE_LEAF_DIRS,
+    BROWSER_SW_SAFE_LEAF_DIRS,
     DEV_AI_CACHE_REL_PATHS,
     PROXY_CONFIG_KEYWORDS,
     SafetyGuard,
@@ -529,6 +532,7 @@ class CleanupScanner:
             lambda: self._scan_app_caches(cancel_event=cancel_event),
             lambda: self._scan_app_residuals(cancel_event=cancel_event),
             lambda: self._scan_browser_http_caches(cancel_event=cancel_event),
+            lambda: self._scan_browser_profile_caches(cancel_event=cancel_event),
             lambda: self._scan_user_logs(cancel_event=cancel_event),
             self._scan_proxy_logs,
             self._scan_old_installers,
@@ -1177,6 +1181,121 @@ class CleanupScanner:
                     risk_level="low",
                     after_delete="各类网站登录态、扩展分流规则完整保留，仅重新缓存网页图片/JS。",
                     default_checked=(not is_blocked),
+                    running_app=running,
+                    running_bundle_id=quit_bid,
+                    can_graceful_quit=can_quit,
+                    is_blocked=is_blocked,
+                    block_reason=block_reason,
+                    scope="auto_cleanup",
+                )
+            )
+        return results
+
+    def _scan_browser_profile_caches(self, cancel_event: threading.Event | None = None) -> list[CleanupItem]:
+        """Scan Chromium GPU/Code/Shader/ServiceWorker CacheStorage directories under strict allowlist."""
+        results: list[CleanupItem] = []
+        targets: list[tuple[str, Path, bool, str, Any]] = []
+
+        for browser_label, rel_root in BROWSER_APP_SUPPORT_PROFILE_ROOTS:
+            if cancel_event is not None and cancel_event.is_set():
+                raise ScanCancelledError("已停止当前扫描")
+            root = self.home / rel_root
+            if not root.is_dir() or root.is_symlink():
+                continue
+
+            found: list[tuple[Path, bool, str]] = []
+            try:
+                with os.scandir(root) as it:
+                    for entry in it:
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise ScanCancelledError("已停止当前扫描")
+                        if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                            continue
+                        low = entry.name.lower()
+                        if low in BROWSER_PROFILE_SAFE_LEAF_DIRS:
+                            found.append((Path(entry.path), False, entry.name))
+                            continue
+
+                        # Inspect profile folder (e.g. Default, Profile 1)
+                        try:
+                            with os.scandir(entry.path) as prof_it:
+                                for sub in prof_it:
+                                    if sub.is_symlink() or not sub.is_dir(follow_symlinks=False):
+                                        continue
+                                    sub_low = sub.name.lower()
+                                    if sub_low in BROWSER_PROFILE_SAFE_LEAF_DIRS:
+                                        found.append((Path(sub.path), False, f"{entry.name}/{sub.name}"))
+                                    elif sub_low == "service worker":
+                                        try:
+                                            with os.scandir(sub.path) as sw_it:
+                                                for sw_sub in sw_it:
+                                                    if sw_sub.is_symlink() or not sw_sub.is_dir(follow_symlinks=False):
+                                                        continue
+                                                    if sw_sub.name.lower() in BROWSER_SW_SAFE_LEAF_DIRS:
+                                                        found.append(
+                                                            (
+                                                                Path(sw_sub.path),
+                                                                True,
+                                                                f"{entry.name}/Service Worker/{sw_sub.name}",
+                                                            )
+                                                        )
+                                        except OSError:
+                                            continue
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+
+            for cdir, is_sw, sub_label in found:
+                chk = self.guard.validate_for_scan(str(cdir), scope="auto_cleanup")
+                if not chk.allowed:
+                    continue
+                targets.append((browser_label, cdir, is_sw, sub_label, chk))
+
+        if not targets:
+            return results
+
+        size_map = batch_du_size_bytes(
+            [cdir for _, cdir, _, _, _ in targets],
+            cancel_event=cancel_event,
+            timeout=6.0,
+            max_workers=4,
+            chunk_size=8,
+        )
+
+        for browser_label, cdir, is_sw, sub_label, chk in targets:
+            size_b = size_map.get(str(cdir), 0)
+            if size_b < 1024:
+                continue
+            running = chk.running_app or self.guard.detect_running_app_for_path(chk.real_path)
+            is_blocked = bool(running)
+            block_reason = (
+                f"检测到「{running or browser_label}」正在运行，已禁止清理并请先退出浏览器（已保护 Cookies/登录态/扩展）"
+                if is_blocked
+                else None
+            )
+            can_quit, quit_bid = self._resolve_quit_capability(
+                running or (browser_label if is_blocked else None), is_resident=False
+            )
+            if is_sw:
+                what_desc = f"{browser_label} PWA / 网页离线静态资源缓存（绝不触碰 Cookies、登录态、LocalStorage 与 Service Worker 数据库）。"
+                after_desc = "站点登录态、密码与扩展完整保留；常访问的 PWA 离线网页资源会在下次打开时重新缓存。"
+            else:
+                what_desc = f"{browser_label} 着色器与脚本编译技术缓存（绝不触碰 Cookies、密码、书签与扩展）。"
+                after_desc = "网站登录态、扩展分流规则完整保留，仅按需重建 GPU/JS 编译缓存。"
+            results.append(
+                CleanupItem(
+                    id=_item_id("app_cache", chk.real_path),
+                    category="app_cache",
+                    category_label="用户应用缓存",
+                    name=f"{browser_label} 技术缓存 ({sub_label})",
+                    path=chk.real_path,
+                    size_bytes=size_b,
+                    size_human=format_bytes(size_b),
+                    what_is_it=what_desc,
+                    risk_level="medium" if is_sw else "low",
+                    after_delete=after_desc,
+                    default_checked=(False if is_sw else (not is_blocked)),
                     running_app=running,
                     running_bundle_id=quit_bid,
                     can_graceful_quit=can_quit,

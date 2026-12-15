@@ -438,9 +438,44 @@ BROWSER_CACHE_DIR_NAMES: frozenset[str] = frozenset(
         "cache",
         "code cache",
         "gpucache",
+        "grshadercache",
+        "graphitedawncache",
+        "dawngraphitecache",
+        "shadercache",
         "cache2",
         "shader cache",
         "dawnwebgpucache",
+        "cachestorage",
+        "scriptcache",
+    }
+)
+
+# Chromium browser Application Support roots whose strictly non-state leaf caches may be cleared
+BROWSER_APP_SUPPORT_PROFILE_ROOTS: tuple[tuple[str, str], ...] = (
+    ("Google Chrome", "Library/Application Support/Google/Chrome"),
+    ("Microsoft Edge", "Library/Application Support/Microsoft Edge"),
+    ("Arc", "Library/Application Support/Arc/User Data"),
+    ("Brave Browser", "Library/Application Support/BraveSoftware/Brave-Browser"),
+    ("Chromium", "Library/Application Support/Chromium"),
+    ("Vivaldi", "Library/Application Support/Vivaldi"),
+)
+
+BROWSER_PROFILE_SAFE_LEAF_DIRS: frozenset[str] = frozenset(
+    {
+        "code cache",
+        "gpucache",
+        "grshadercache",
+        "graphitedawncache",
+        "dawngraphitecache",
+        "dawnwebgpucache",
+        "shadercache",
+    }
+)
+
+BROWSER_SW_SAFE_LEAF_DIRS: frozenset[str] = frozenset(
+    {
+        "cachestorage",
+        "scriptcache",
     }
 )
 
@@ -458,6 +493,7 @@ BROWSER_PROCESS_HINTS: tuple[
         ("brave browser", "brave"),
         "Brave Browser",
     ),
+    (("vivaldi", "com.vivaldi.vivaldi"), ("vivaldi",), "Vivaldi"),
     (("firefox", "org.mozilla.firefox"), ("firefox",), "Firefox"),
     (("safari", "com.apple.safari"), ("safari",), "Safari"),
 )
@@ -1862,6 +1898,8 @@ class SafetyGuard:
             "com.brave.browser",
             "org.mozilla.firefox",
             "com.apple.safari",
+            "vivaldi",
+            "com.vivaldi.vivaldi",
         }
         in_browser_tree = any(seg in exact_browser_segments for seg in parts_lower)
         if not in_browser_tree:
@@ -1875,6 +1913,38 @@ class SafetyGuard:
                 return f"浏览器登录态/扩展/书签数据（{seg}）受保护，严禁清理"
 
         return None
+
+    def is_allowed_browser_profile_cache_path(self, real_path: str | Path) -> bool:
+        """Allow ONLY strictly non-state Chromium GPU/Code/ServiceWorker CacheStorage leaf directories."""
+        real_path_str = os.path.realpath(str(real_path))
+        rel = self._rel_to_home(real_path_str)
+        if not rel:
+            return False
+        parts_low = [p.lower() for p in Path(rel).parts]
+        for seg in parts_low:
+            if seg in BROWSER_PROTECTED_PATH_PARTS or seg.endswith(".sqlite") or seg.endswith(".db"):
+                return False
+
+        for _, root_rel in BROWSER_APP_SUPPORT_PROFILE_ROOTS:
+            root_real = os.path.realpath(self.home_dir / root_rel)
+            if not self._is_strictly_under(real_path_str, root_real):
+                continue
+            try:
+                sub_rel = os.path.relpath(real_path_str, root_real)
+            except ValueError:
+                return False
+            sub_parts = [p.lower() for p in Path(sub_rel).parts]
+            if len(sub_parts) == 1 and sub_parts[0] in BROWSER_PROFILE_SAFE_LEAF_DIRS:
+                return True
+            if len(sub_parts) == 2 and sub_parts[1] in BROWSER_PROFILE_SAFE_LEAF_DIRS:
+                return True
+            if (
+                len(sub_parts) == 3
+                and sub_parts[1] == "service worker"
+                and sub_parts[2] in BROWSER_SW_SAFE_LEAF_DIRS
+            ):
+                return True
+        return False
 
     @staticmethod
     def _extract_app_bundle_stems(pcmd: str) -> set[str]:
@@ -2570,6 +2640,9 @@ class SafetyGuard:
                 return None
 
             if self._is_strictly_under(real_path, self._dot_cache_root):
+                return None
+
+            if self.is_allowed_browser_profile_cache_path(real_path):
                 return None
 
             if self._is_strictly_under(real_path, self._downloads_root):

@@ -22,6 +22,7 @@ import {
   syncAllSegIndicators,
   triggerViewEnter,
   enhanceSearchClearButton,
+  copyPlainText,
 } from "./ui.js";
 import { tr, localizeDynamicText } from "./i18n.js";
 import { confirmTrashItems, excludeByPath, revealByPath, showCombinedReceipt } from "./actions.js";
@@ -384,6 +385,13 @@ export function openAppUninstallModal(app) {
 
   function buildModalBodyHtml() {
     const selCount = allParts.filter((p) => selSet.has(p.path)).length;
+    const brewBannerHtml =
+      app.install_source === "homebrew_cask" && app.brew_uninstall_command
+        ? `<div class="banner banner-info" style="justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:8px;">
+             <span>${tr("此软件由 Homebrew Cask 安装，建议搭配命令行卸载以防 <code>brew upgrade</code> 自动装回：", "Installed via Homebrew Cask — run CLI uninstall so <code>brew upgrade</code> won't reinstall it:")} <code class="mono">${escapeHtml(app.brew_uninstall_command)}</code></span>
+             <button type="button" class="btn btn-sm" id="btn-modal-copy-brew-uninstall">${icons.copy} ${tr("复制命令", "Copy Cmd")}</button>
+           </div>`
+        : "";
     return `
       <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:10px; border-bottom:1px solid var(--border); flex-wrap:wrap;">
         <div style="display:flex; align-items:center; gap:12px; min-width:0;">
@@ -391,20 +399,27 @@ export function openAppUninstallModal(app) {
           <div style="min-width:0;">
             <div style="font-size:15px; font-weight:700;">${escapeHtml(app.display_name)} ${
       app.version ? `<span class="badge badge-muted">v${escapeHtml(app.version)}</span>` : ""
+    }${
+      app.install_source === "app_store"
+        ? ` <span class="badge badge-blue">App Store</span>`
+        : app.install_source === "homebrew_cask"
+          ? ` <span class="badge badge-green">Homebrew Cask</span>`
+          : ""
     }</div>
-            <div class="muted tabular">总占用 ${escapeHtml(app.total_size_human)}（本体 ${escapeHtml(app.app_size_human)} + 精准关联 ${escapeHtml(app.associated_size_human)}）</div>
+            <div class="muted tabular">${tr(`总占用 ${escapeHtml(app.total_size_human)}（本体 ${escapeHtml(app.app_size_human)} + 精准关联 ${escapeHtml(app.associated_size_human)}）`, `Total ${escapeHtml(app.total_size_human)} (App ${escapeHtml(app.app_size_human)} + Companion ${escapeHtml(app.associated_size_human)})`)}</div>
           </div>
         </div>
         <div style="display:flex; gap:6px;">
-          <button class="btn btn-sm" id="app-modal-sel-all">全选 (${allParts.length})</button>
-          <button class="btn btn-sm" id="app-modal-sel-none">取消全选</button>
+          <button class="btn btn-sm" id="app-modal-sel-all">${tr(`全选 (${allParts.length})`, `Select All (${allParts.length})`)}</button>
+          <button class="btn btn-sm" id="app-modal-sel-none">${tr("取消全选", "Unselect All")}</button>
         </div>
       </div>
+      ${brewBannerHtml}
       ${
         app.is_running
-          ? `<div class="banner banner-danger" style="justify-content:space-between; flex-wrap:wrap; gap:8px;"><span>检测到「${escapeHtml(app.running_app || app.display_name)}」正在运行，请先完全退出软件后再卸载。</span>${
+          ? `<div class="banner banner-danger" style="justify-content:space-between; flex-wrap:wrap; gap:8px;"><span>${tr(`检测到「${escapeHtml(app.running_app || app.display_name)}」正在运行，请先完全退出软件后再卸载。`, `"${escapeHtml(app.running_app || app.display_name)}" is running — quit it first before uninstalling.`)}</span>${
               !app.is_protected && app.can_graceful_quit
-                ? `<button class="btn btn-sm" id="btn-modal-quit-app">优雅退出并刷新</button>`
+                ? `<button class="btn btn-sm" id="btn-modal-quit-app">${tr("优雅退出并刷新", "Quit & Refresh")}</button>`
                 : ""
             }</div>`
           : ""
@@ -500,6 +515,17 @@ export function openAppUninstallModal(app) {
     document.querySelectorAll(".modal-app-reveal").forEach((btn) => {
       btn.onclick = () => revealByPath(btn.dataset.mpath);
     });
+    const copyBrewBtn = document.getElementById("btn-modal-copy-brew-uninstall");
+    if (copyBrewBtn && app.brew_uninstall_command) {
+      copyBrewBtn.onclick = async () => {
+        const ok = await copyPlainText(app.brew_uninstall_command);
+        showToast(
+          ok
+            ? tr(`已复制：${app.brew_uninstall_command}`, `Copied: ${app.brew_uninstall_command}`)
+            : app.brew_uninstall_command
+        );
+      };
+    }
     const modalQuitBtn = document.getElementById("btn-modal-quit-app");
     if (modalQuitBtn) {
       modalQuitBtn.onclick = () => {
@@ -523,7 +549,7 @@ export function openAppUninstallModal(app) {
     updateFooter();
   }
 
-  openModal(`卸载软件 · ${app.display_name}`, "", "", "modal-uninstall");
+  openModal(tr(`卸载软件 · ${app.display_name}`, `Uninstall · ${app.display_name}`), "", "", "modal-uninstall");
   renderModalContent();
 }
 
@@ -607,7 +633,9 @@ export function renderUninstallTab() {
       return (
         normSearch(a.display_name).includes(q) ||
         normSearch(a.name).includes(q) ||
-        normSearch(a.bundle_id).includes(q)
+        normSearch(a.bundle_id).includes(q) ||
+        normSearch(a.install_source_label).includes(q) ||
+        normSearch(a.brew_cask_token).includes(q)
       );
     });
 
@@ -635,34 +663,42 @@ export function renderUninstallTab() {
           : icons.appBox;
 
         const archBadgeHtml = app.is_intel_only
-          ? `<span class="badge badge-yellow" title="仅含 x86_64/i386 指令集，在 Apple Silicon 上需通过 Rosetta 2 转译运行">Intel (Rosetta)</span>`
+          ? `<span class="badge badge-yellow" title="${tr("仅含 x86_64/i386 指令集，在 Apple Silicon 上需通过 Rosetta 2 转译运行", "x86_64/i386 binary running via Rosetta 2 on Apple Silicon")}">Intel (Rosetta)</span>`
           : app.arch_label
-            ? `<span class="badge badge-muted">${escapeHtml(app.arch_label)}</span>`
+            ? `<span class="badge badge-muted">${escapeHtml(localizeDynamicText(app.arch_label))}</span>`
             : "";
+
+        const sourceBadgeHtml =
+          app.install_source === "app_store"
+            ? `<span class="badge badge-blue">App Store</span>`
+            : app.install_source === "homebrew_cask"
+              ? `<span class="badge badge-green" title="${escapeHtml(app.brew_uninstall_command || "Homebrew Cask")}">Homebrew Cask</span>`
+              : "";
 
         const badgesHtml = [
           app.version ? `<span class="badge badge-muted">v${escapeHtml(app.version)}</span>` : "",
+          sourceBadgeHtml,
           archBadgeHtml,
-          app.is_shortcut ? `<span class="badge badge-muted">快捷方式组件</span>` : "",
+          app.is_shortcut ? `<span class="badge badge-muted">${tr("快捷方式组件", "Shortcut")}</span>` : "",
           app.is_unused_90d && !app.is_protected
-            ? `<span class="badge badge-yellow">超 90 天未用</span>`
+            ? `<span class="badge badge-yellow">${tr("超 90 天未用", "90d+ Unused")}</span>`
             : "",
           app.is_protected
-            ? `<span class="badge badge-muted">${icons.lock} 系统/代理保护</span>`
+            ? `<span class="badge badge-muted">${icons.lock} ${tr("系统/代理保护", "Protected")}</span>`
             : app.is_running
-              ? `<span class="badge badge-red"><span class="status-dot dot-red"></span> 运行中 · 请先退出</span>`
+              ? `<span class="badge badge-red"><span class="status-dot dot-red"></span> ${tr("运行中 · 请先退出", "Running")}</span>`
               : app.associated_items.length > 0
-                ? `<span class="badge badge-blue">含 ${app.associated_items.length} 项精确关联数据</span>`
-                : `<span class="badge badge-muted">仅主程序本体</span>`,
+                ? `<span class="badge badge-blue">${tr(`含 ${app.associated_items.length} 项精确关联数据`, `${app.associated_items.length} companion items`)}</span>`
+                : `<span class="badge badge-muted">${tr("仅主程序本体", "Bundle only")}</span>`,
         ].join("");
 
         const rightActionHtml = app.is_protected
-          ? `<button class="btn btn-sm" disabled title="${escapeHtml(app.protect_reason || "受保护不可卸载")}">${icons.lock} 已保护</button>`
+          ? `<button class="btn btn-sm" disabled title="${escapeHtml(localizeDynamicText(app.protect_reason || "") || tr("受保护不可卸载", "Protected"))}">${icons.lock} ${tr("已保护", "Protected")}</button>`
           : app.is_running
             ? app.can_graceful_quit
-              ? `<button class="btn btn-sm" data-quit-app-uninstall="1" data-quit-bid="${escapeHtml(app.bundle_id || "")}" data-quit-name="${escapeHtml(app.running_app || app.display_name)}">优雅退出并刷新</button>`
-              : `<button class="btn btn-sm" disabled title="请先退出运行中的软件">运行中</button>`
-            : `<button class="btn btn-sm btn-uninstall-soft" data-app-open-modal="${escapeHtml(app.id)}">卸载…</button>`;
+              ? `<button class="btn btn-sm" data-quit-app-uninstall="1" data-quit-bid="${escapeHtml(app.bundle_id || "")}" data-quit-name="${escapeHtml(app.running_app || app.display_name)}">${tr("优雅退出并刷新", "Quit & Refresh")}</button>`
+              : `<button class="btn btn-sm" disabled title="${tr("请先退出运行中的软件", "Quit app first")}">${tr("运行中", "Running")}</button>`
+            : `<button class="btn btn-sm btn-uninstall-soft" data-app-open-modal="${escapeHtml(app.id)}">${tr("卸载…", "Uninstall…")}</button>`;
 
         return `
           <div class="app-item-card ${app.is_protected ? "is-protected" : ""}" tabindex="0" data-ql-path="${escapeHtml(app.app_path)}" data-item-path="${escapeHtml(app.app_path)}">

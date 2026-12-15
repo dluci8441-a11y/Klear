@@ -293,6 +293,7 @@ const DYN_EXACT_EN = new Map([
   ["通用二进制 (Universal)", "Universal"],
   ["Apple 芯片原生", "Apple Silicon"],
   ["仅 Intel (Rosetta)", "Intel Only (Rosetta)"],
+  ["独立安装", "Standalone"],
   ["Time Machine 本地快照", "Time Machine Local Snapshot"],
   ["系统更新/内部还原点", "macOS Update / System Snapshot"],
   ["系统在更新或备份前自动留下的还原点，通常系统会在空间紧张时自动释放；如急需腾出空间可手动清理", "macOS saves these automatic restore points before updates or backups. They are purged automatically when space runs low, or you can thin them manually below."],

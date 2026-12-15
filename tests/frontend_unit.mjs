@@ -324,6 +324,7 @@ const knownIds = [
   "modal-card",
   "modal-title",
   "modal-body",
+  "modal-footer",
   "modal-close",
   "cmdk-backdrop",
   "cmdk-input",
@@ -365,9 +366,11 @@ globalThis.window = {
   KlearAPI: {
     isDesktop: () => false,
     thumbnailUrl: (p) => `/api/preview/thumbnail?path=${encodeURIComponent(p)}`,
+    appIconUrl: (p) => `/api/apps/icon?path=${encodeURIComponent(p)}`,
     savePreferences: async (p) => p,
     flushDns: async () => ({ message: "DNS flushed" }),
     selectFolder: async () => null,
+    getHistory: async () => ({ records: [] }),
   },
   KlearIcons: new Proxy({}, { get: (_t, prop) => `<svg data-icon="${String(prop)}"></svg>` }),
   KlearEmblems: { render: () => "<div></div>" },
@@ -402,6 +405,8 @@ const overview = await import(pathToFileURL(path.join(modDir, "overview.js")).hr
 const cleanup = await import(pathToFileURL(path.join(modDir, "cleanup.js")).href);
 const overlays = await import(pathToFileURL(path.join(modDir, "overlays.js")).href);
 const network = await import(pathToFileURL(path.join(modDir, "network.js")).href);
+const apps = await import(pathToFileURL(path.join(modDir, "apps.js")).href);
+const actions = await import(pathToFileURL(path.join(modDir, "actions.js")).href);
 
 function resetState() {
   state.view = "overview";
@@ -805,4 +810,94 @@ test("space module renders external drives and i18n translates v1.6 read-only la
   const simHtml = globalThis.document.getElementById("view-container").innerHTML;
   assert.ok(simHtml.includes("Similar Photos (2)") && simHtml.includes("Best quality marked green"));
   assert.ok(!simHtml.includes("画质最佳项") && !simHtml.includes("保留此张"));
+});
+
+test("8. v1.7.0 app install sources, brew uninstall banner, and history modal localization", async () => {
+  state.lang = "en";
+  state.appsFilter = "all";
+  state.appsSearch = "";
+  const fakeApps = [
+    {
+      id: "app-raycast",
+      name: "Raycast",
+      display_name: "Raycast",
+      app_path: "/Applications/Raycast.app",
+      bundle_id: "com.raycast.macos",
+      version: "1.80.0",
+      app_size_bytes: 100 * 1024 * 1024,
+      app_size_human: "100.0 MB",
+      associated_size_human: "20.0 MB",
+      total_size_bytes: 120 * 1024 * 1024,
+      total_size_human: "120.0 MB",
+      associated_items: [],
+      is_running: false,
+      is_protected: false,
+      is_unused_90d: false,
+      is_intel_only: false,
+      install_source: "homebrew_cask",
+      install_source_label: "Homebrew Cask",
+      brew_cask_token: "raycast",
+      brew_uninstall_command: "brew uninstall --cask raycast",
+    },
+    {
+      id: "app-xcode",
+      name: "Xcode",
+      display_name: "Xcode",
+      app_path: "/Applications/Xcode.app",
+      bundle_id: "com.apple.dt.Xcode",
+      version: "16.0",
+      app_size_bytes: 1024 * 1024 * 1024,
+      app_size_human: "1.00 GB",
+      associated_size_human: "0 B",
+      total_size_bytes: 1024 * 1024 * 1024,
+      total_size_human: "1.00 GB",
+      associated_items: [],
+      is_running: false,
+      is_protected: false,
+      is_unused_90d: false,
+      is_intel_only: false,
+      install_source: "app_store",
+      install_source_label: "App Store",
+      brew_cask_token: "",
+      brew_uninstall_command: "",
+    },
+  ];
+  state.appsData = { items: fakeApps, apps_count: 2, total_size_human: "1.12 GB" };
+  apps.renderUninstallTab();
+  const listHtml = globalThis.document.getElementById("app-list-slot").innerHTML;
+  assert.ok(listHtml.includes("Homebrew Cask"));
+  assert.ok(listHtml.includes("App Store"));
+
+  apps.openAppUninstallModal(fakeApps[0]);
+  const modalHtml = globalThis.document.getElementById("modal-body").innerHTML;
+  assert.ok(modalHtml.includes("brew uninstall --cask raycast"));
+  assert.ok(modalHtml.includes("btn-modal-copy-brew-uninstall"));
+
+  globalThis.window.KlearAPI.getHistory = async () => ({
+    items: [
+      {
+        receipt_id: "hist-1",
+        timestamp: "2026-12-15T12:00:00+08:00",
+        scope: "ai_model_cleanup",
+        trashed_count: 1,
+        reclaimed_bytes: 2400000000,
+        reclaimed_human: "2.40 GB",
+        items: [
+          {
+            name: "model.gguf",
+            original_path: "/Volumes/WorkSSD/LLM/model.gguf",
+            size_human: "2.40 GB",
+            restore_available: false,
+            needs_fda: false,
+          },
+        ],
+      },
+    ],
+  });
+  await actions.openHistoryModal();
+  const histHtml = globalThis.document.getElementById("history-list-slot").innerHTML;
+  assert.ok(histHtml.includes("AI Models Cleaner"));
+  assert.ok(histHtml.includes("External Trash (Finder)"));
+  assert.ok(histHtml.includes("1 items · 2.40 GB"));
+  assert.ok(!histHtml.includes("外接盘废纸篓"));
 });

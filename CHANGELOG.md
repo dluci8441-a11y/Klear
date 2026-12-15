@@ -6,6 +6,22 @@ The format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ---
 
+## [1.7.0] - 2026-12-15
+
+### Added
+- **Deep Chromium Technical Cache Cleanup (Strict Login-State Lock)**:
+  - Safely detects and clears `Code Cache`, `GPUCache`, `GrShaderCache`, `GraphiteDawnCache`, `DawnWebGPUCache`, `ShaderCache`, and `Service Worker/{CacheStorage,ScriptCache}` across **Google Chrome**, **Microsoft Edge**, **Arc**, **Brave Browser**, **Chromium**, and **Vivaldi** under `~/Library/Application Support`.
+  - `Service Worker/{CacheStorage,ScriptCache}` entries default to `medium` risk (unchecked by default); `Cookies`, `Login Data`, `Local Storage`, `IndexedDB`, `Bookmarks`, `History`, `Extensions`, `Preferences`, `Service Worker/Database`, and profile roots remain hard-locked.
+- **App Install Source Detection & Homebrew Cask Uninstall Guidance**:
+  - Classifies installed apps cleanly (zero subprocesses) into **App Store** (`_MASReceipt/receipt`), **Homebrew Cask** (reading local Caskroom app bundles & `.metadata` recipes), or **Standalone** (`独立安装`).
+  - Displays source badges in Applications and provides a 1-click `brew uninstall --cask <token>` copy banner inside the uninstall modal so Homebrew-managed apps are not automatically reinstalled on the next `brew upgrade`.
+
+### Changed
+- **Cleanup History Modal Accuracy & Full English Parity**:
+  - Properly distinguishes external-volume Trash receipts from missing Full Disk Access (FDA), adds `ai_model_cleanup` labeling, and localizes all remaining History & Application Uninstaller modal strings.
+
+---
+
 ## [1.6.0] - 2026-12-15
 
 ### Added
