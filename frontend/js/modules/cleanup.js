@@ -1,5 +1,5 @@
 /* Junk & Cache Cleanup view and 8-app Chat Cleaner modal. */
-import { api, icons, state, VIEW_META, PAGE_SIZE_ITEMS, normSearch } from "./state.js";
+import { api, icons, state, PAGE_SIZE_ITEMS, normSearch } from "./state.js";
 import {
   escapeHtml,
   copyPlainText,
@@ -25,7 +25,7 @@ import {
   bindShiftRangeSelect,
   enhanceSearchClearButton,
 } from "./ui.js";
-import { tr, localizeDynamicText } from "./i18n.js";
+import { tr, localizeDynamicText, getViewMeta } from "./i18n.js";
 import { confirmTrashItems, excludeByPath, revealByPath, showCombinedReceipt, openImageLightbox } from "./actions.js";
 import { openDevArtifactsModal } from "./dev_artifacts.js";
 import { openAIModelsModal } from "./ai_models.js";
@@ -645,7 +645,7 @@ export function renderCleanupView() {
   const container = document.getElementById("view-container");
   const subtitleEl = document.getElementById("view-subtitle");
   if (!state.cleanupData) {
-    if (subtitleEl) subtitleEl.textContent = VIEW_META.cleanup.subtitle;
+    if (subtitleEl) subtitleEl.textContent = getViewMeta("cleanup").subtitle;
     actions.innerHTML = "";
     renderActionDock("");
     if (state.cleanupScanning) {

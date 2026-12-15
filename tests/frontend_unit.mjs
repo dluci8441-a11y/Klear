@@ -399,6 +399,7 @@ const ui = await import(pathToFileURL(path.join(modDir, "ui.js")).href);
 const space = await import(pathToFileURL(path.join(modDir, "space.js")).href);
 const duplicates = await import(pathToFileURL(path.join(modDir, "duplicates.js")).href);
 const overview = await import(pathToFileURL(path.join(modDir, "overview.js")).href);
+const cleanup = await import(pathToFileURL(path.join(modDir, "cleanup.js")).href);
 const overlays = await import(pathToFileURL(path.join(modDir, "overlays.js")).href);
 const network = await import(pathToFileURL(path.join(modDir, "network.js")).href);
 
@@ -456,6 +457,14 @@ test("i18n resolves system/explicit languages and translates dynamic phrases", (
   assert.equal(i18n.resolveEffectiveLanguage("en"), "en");
   assert.equal(i18n.resolveEffectiveLanguage("zh-CN"), "zh-CN");
   assert.equal(i18n.resolveEffectiveLanguage("system"), "zh-CN");
+
+  // Regression guard: Junk Cleanup idle view uses localized subtitle (never hardcoded Chinese)
+  state.prefs.language = "en";
+  state.cleanupData = null;
+  cleanup.renderCleanupView();
+  const subText = globalThis.document.getElementById("view-subtitle").textContent;
+  assert.match(subText, /Safety first/);
+  assert.equal(/[\u4e00-\u9fff]/.test(subText), false);
 });
 
 // ---------------------------------------------------------------------------
