@@ -143,7 +143,7 @@ export function renderDevArtifactsModalContent(restoreScrollTop = null) {
                   const checked = !it.is_blocked && state.devArtifactsSelected.has(it.path);
                   const ageText = tr(`${Math.round(it.modified_days_ago || 0)} 天未改`, `${Math.round(it.modified_days_ago || 0)}d idle`);
                   const leftCtrl = it.is_blocked
-                    ? `<span class="space-lock-cell" title="${escapeHtml(it.block_reason || tr("受保护", "Protected"))}" aria-label="${tr("受保护", "Protected")}">${icons.lock}</span>`
+                    ? `<span class="space-lock-cell" title="${escapeHtml(localizeDynamicText(it.block_reason || "") || tr("受保护", "Protected"))}" aria-label="${tr("受保护", "Protected")}">${icons.lock}</span>`
                     : `<input type="checkbox" class="dev-art-cb" data-devidx="${idx}" ${checked ? "checked" : ""} aria-label="${tr("选择", "Select")} ${escapeHtml(it.project_name)}/${escapeHtml(it.artifact_type)}" />`;
                   return `
                     <div class="scan-row dev-artifact-row ${it.is_blocked ? "blocked" : ""}" data-item-path="${escapeHtml(it.path)}">
@@ -231,6 +231,8 @@ export function renderDevArtifactsModalContent(restoreScrollTop = null) {
     const trashBtn = document.getElementById("btn-dev-trash");
     if (trashBtn) {
       trashBtn.onclick = () => {
+        const scrollerEl = modalBody.querySelector(".chat-modal-scroll");
+        const savedScroll = scrollerEl ? scrollerEl.scrollTop : 0;
         confirmTrashItems(
           selectedItems.map((it) => ({
             name: `${it.project_name}/${it.artifact_type}`,
@@ -244,15 +246,16 @@ export function renderDevArtifactsModalContent(restoreScrollTop = null) {
               "dev_artifact_cleanup"
             );
             return async () => {
-              closeModal({ skipOnClose: true });
-              invalidateAfterDataMutation({ invalidateSpace: true, invalidateOverview: true });
+              closeModal({ skipRestoreParent: true });
+              invalidateAfterDataMutation({ invalidateSpace: true, invalidateOverview: true, invalidateDevArtifacts: true });
               state.devArtifactsData = null;
               state.devArtifactsSelected.clear();
               showCombinedReceipt([receipt], () => {
                 openDevArtifactsModal();
               });
             };
-          }
+          },
+          { restoreParent: () => openDevArtifactsModal() || void savedScroll }
         );
       };
     }
@@ -315,7 +318,7 @@ export function renderDevArtifactsModalContent(restoreScrollTop = null) {
 
 export function openDevArtifactsModal() {
   state.devModalOpen = true;
-  openModal(tr("项目构建专清", "Developer Project Artifacts"), "", "", "modal-chat", {
+  openModal(tr("项目构建专清", "Developer Project Artifacts"), "", "", "modal-dev-artifacts", {
     onClose: () => {
       state.devModalOpen = false;
       if (state.devScanController) {

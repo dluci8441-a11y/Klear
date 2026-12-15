@@ -9,7 +9,7 @@ Thank you for helping improve Klear! Every contribution must respect Klear's cor
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements-desktop.txt pytest httpx
+pip install -r requirements-desktop.txt -r requirements-dev.txt pytest httpx
 ```
 
 Run in browser mode or native desktop window:
@@ -29,11 +29,8 @@ Run all checks locally before submitting:
 bash -n build_app.sh scripts/build_dmg.sh start.command
 
 # 2. Frontend JS syntax & CSS brace balance
-node --check frontend/js/api.js
-node --check frontend/js/icons.js
-node --check frontend/js/emblems.js
-node --check frontend/js/charts.js
-node --check frontend/js/app.js
+for f in frontend/js/*.js frontend/js/modules/*.js; do node --check "$f" || exit 1; done
+node --test tests/frontend_unit.mjs
 .venv/bin/python -c 's=open("frontend/css/style.css").read(); assert s.count("{")==s.count("}"); print("CSS braces:", s.count("{"))'
 
 # 3. Full safety, red-team & engine test suite

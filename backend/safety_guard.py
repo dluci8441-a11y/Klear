@@ -307,6 +307,8 @@ BROWSER_PROFILE_SUBDIRS: frozenset[str] = frozenset(
         "bravesoftware",
         "microsoft edge",
         "arc",
+        "chromium",
+        "vivaldi",
         "firefox",
         "zen",
     }
@@ -376,8 +378,10 @@ APP_QUIT_ALIASES: dict[str, tuple[str, ...]] = {
     "discord": ("com.hnc.discord", "discord"),
     "google chrome": ("com.google.chrome", "google chrome", "chrome"),
     "chrome": ("com.google.chrome", "google chrome", "chrome"),
+    "chromium": ("org.chromium.chromium", "chromium"),
     "microsoft edge": ("com.microsoft.edgemac", "microsoft edge"),
     "arc": ("company.thebrowser.browser", "arc"),
+    "vivaldi": ("com.vivaldi.vivaldi", "vivaldi"),
     "brave browser": ("com.brave.browser", "brave browser", "brave"),
     "firefox": ("org.mozilla.firefox", "firefox"),
 }
@@ -493,6 +497,7 @@ BROWSER_PROCESS_HINTS: tuple[
         ("brave browser", "brave"),
         "Brave Browser",
     ),
+    (("chromium", "org.chromium.chromium"), ("chromium",), "Chromium"),
     (("vivaldi", "com.vivaldi.vivaldi"), ("vivaldi",), "Vivaldi"),
     (("firefox", "org.mozilla.firefox"), ("firefox",), "Firefox"),
     (("safari", "com.apple.safari"), ("safari",), "Safari"),
@@ -1242,20 +1247,25 @@ class SafetyGuard:
         prefix = r_norm.rstrip("/") + "/"
         return c_norm.startswith(prefix)
 
-    def _rel_to_home(self, real_path: str) -> str | None:
-        real_nfd = unicodedata.normalize("NFD", real_path)
-        home_nfd = unicodedata.normalize("NFD", str(self.home_dir))
+    @staticmethod
+    def _rel_under_root(real_path: str, root_real: str) -> str | None:
+        """Case-insensitive & NFD-normalized relative path under root_real (safe against APFS case drift)."""
+        real_nfd = unicodedata.normalize("NFD", str(real_path))
+        root_nfd = unicodedata.normalize("NFD", str(root_real))
         real_norm = real_nfd.casefold()
-        home_norm = home_nfd.casefold()
-        if real_norm == home_norm:
+        root_norm = root_nfd.casefold()
+        if real_norm == root_norm:
             return ""
-        prefix = home_norm.rstrip("/") + "/"
+        prefix = root_norm.rstrip("/") + "/"
         if real_norm.startswith(prefix):
-            home_parts = Path(home_nfd).parts
+            root_parts = Path(root_nfd).parts
             real_parts = Path(real_nfd).parts
-            rel_parts = real_parts[len(home_parts) :]
+            rel_parts = real_parts[len(root_parts) :]
             return os.path.join(*rel_parts) if rel_parts else ""
         return None
+
+    def _rel_to_home(self, real_path: str) -> str | None:
+        return self._rel_under_root(real_path, str(self.home_dir))
 
     def _is_system_or_tm_volume(self, vol_dir: Path) -> bool:
         """Return True if vol_dir is a macOS boot/system volume, Time Machine backup, symlink, or unmounted stub."""
@@ -1336,12 +1346,7 @@ class SafetyGuard:
 
     def resolve_external_volume_root(self, real_path: str) -> str | None:
         """Return safe external volume mount root if real_path sits at or inside an external drive."""
-        if not self._is_strictly_under(real_path, str(self.volumes_root)):
-            return None
-        try:
-            rel = os.path.relpath(real_path, str(self.volumes_root))
-        except ValueError:
-            return None
+        rel = self._rel_under_root(real_path, str(self.volumes_root))
         if not rel or rel == "." or rel.startswith(".."):
             return None
         vol_name = rel.split(os.sep)[0]
@@ -1927,12 +1932,9 @@ class SafetyGuard:
 
         for _, root_rel in BROWSER_APP_SUPPORT_PROFILE_ROOTS:
             root_real = os.path.realpath(self.home_dir / root_rel)
-            if not self._is_strictly_under(real_path_str, root_real):
+            sub_rel = self._rel_under_root(real_path_str, root_real)
+            if not sub_rel:
                 continue
-            try:
-                sub_rel = os.path.relpath(real_path_str, root_real)
-            except ValueError:
-                return False
             sub_parts = [p.lower() for p in Path(sub_rel).parts]
             if len(sub_parts) == 1 and sub_parts[0] in BROWSER_PROFILE_SAFE_LEAF_DIRS:
                 return True
@@ -2481,15 +2483,22 @@ class SafetyGuard:
     def is_high_risk_protected(self, real_path: str, scope: ScanScope) -> str | None:
         """Enforce high-risk protections for .git, Docker/VM images, .app bundles, dylibs, and hidden config roots."""
         rel = self._rel_to_home(real_path)
+        is_home = True
         if rel is None or not rel:
-            return None
+            ext_root = self.resolve_external_volume_root(real_path)
+            if not ext_root:
+                return None
+            rel = self._rel_under_root(real_path, ext_root)
+            if not rel:
+                return None
+            is_home = False
 
         parts = Path(rel).parts
         parts_lower = [p.lower() for p in parts]
         name_low = parts_lower[-1] if parts_lower else ""
         ext = Path(real_path).suffix.lower()
 
-        if parts_lower and parts_lower[0] == ".trash":
+        if is_home and parts_lower and parts_lower[0] == ".trash":
             return "macOS 废纸篓目录（已安全移入但尚未彻底释放空间，确认无误后请在访达中清空废纸篓）"
 
         if ".git" in parts_lower:
@@ -2507,10 +2516,11 @@ class SafetyGuard:
         ):
             return "虚拟机磁盘镜像受保护，请通过对应虚拟机客户端管理清理"
 
-        if any(seg.endswith(".app") for seg in parts_lower[:-1]):
+        is_dev_node_modules_app = scope == "dev_artifact_cleanup" and "node_modules" in parts_lower[:-1]
+        if not is_dev_node_modules_app and any(seg.endswith(".app") for seg in parts_lower[:-1]):
             return "位于 .app 应用包内部的文件受保护，删除会破坏应用签名导致软件闪退"
 
-        if scope == "launch_agent_cleanup":
+        if is_home and scope == "launch_agent_cleanup":
             user_agents_root = os.path.realpath(self.home_dir / "Library" / "LaunchAgents")
             if os.path.realpath(Path(real_path).parent) != user_agents_root or not real_path.lower().endswith(".plist"):
                 return "开机自启清理仅允许用户目录 ~/Library/LaunchAgents 下的 .plist 文件（系统全局启动项禁止移除）"
@@ -2523,7 +2533,7 @@ class SafetyGuard:
             if ext == ".dylib" or any(seg.endswith(".framework") for seg in parts_lower):
                 return "运行库/框架文件（.dylib/.framework）受高危锁定，请通过「访达定位」人工核对"
 
-            if parts_lower and parts_lower[0].startswith(".") and ext in (
+            if is_home and parts_lower and parts_lower[0].startswith(".") and ext in (
                 ".sqlite",
                 ".sqlite3",
                 ".db",
@@ -2532,10 +2542,10 @@ class SafetyGuard:
             ):
                 return "隐藏配置目录下的活跃数据库文件受高危锁定，请先通过「访达定位」人工核对"
 
-            if len(parts) == 1 and parts[0].startswith(".") and Path(real_path).is_dir():
+            if is_home and len(parts) == 1 and parts[0].startswith(".") and Path(real_path).is_dir():
                 return "主目录隐藏配置根目录禁止整目录一键移入废纸篓，请点击下钻查看具体子文件后再处理"
 
-        if scope in ("leftover_cleanup", "auto_cleanup", "app_uninstall"):
+        if is_home and scope in ("leftover_cleanup", "auto_cleanup", "app_uninstall"):
             native_err = self.is_macos_native_user_system_path(real_path)
             if native_err:
                 return native_err
@@ -3071,8 +3081,10 @@ class SafetyGuard:
     def is_protected_app_bundle(self, raw_path: str, real_path: str) -> str | None:
         """Protect Apple system apps, Klear itself, symlinks, and proxy/VPN clients."""
         expanded = os.path.abspath(os.path.expanduser(raw_path))
-        if os.path.islink(expanded) or real_path == "/System" or real_path.startswith("/System/"):
+        if real_path == "/System" or real_path.startswith("/System/"):
             return "Apple 系统应用受保护，不可卸载"
+        if os.path.islink(expanded):
+            return "软链接应用受保护（如由 Homebrew Cask 安装，请使用 brew uninstall --cask 卸载）"
 
         meta = self._read_app_plist_meta(real_path)
         bid_low = meta["bundle_id"].lower()
@@ -3359,8 +3371,15 @@ class SafetyGuard:
                         try:
                             if entry.is_symlink():
                                 target = os.path.realpath(entry.path)
-                                if self._is_absolute_forbidden(target):
-                                    yield entry.name
+                                if scope == "dev_artifact_cleanup":
+                                    # Trashing a venv/node_modules only moves the symlink itself, not host interpreters;
+                                    # only guard symlinks pointing inside sensitive HOME subdirs (e.g. ~/.ssh).
+                                    if self._is_under(target, str(self.home_dir)) and self._is_absolute_forbidden(target):
+                                        yield entry.name
+                                else:
+                                    allow_ext = scope in ("manual_space", "manual_duplicate")
+                                    if self._is_absolute_forbidden(target, allow_external_volume=allow_ext):
+                                        yield entry.name
                                 continue
                             e_real = os.path.realpath(entry.path)
                             if excl_norms:
@@ -3708,9 +3727,16 @@ class SafetyGuard:
         """Reveal a path in Finder using `open -R` after verifying it is under HOME, an allowed .app, or an external volume."""
         expanded = os.path.abspath(os.path.expanduser(raw_path))
         real_path = os.path.realpath(expanded)
+        is_symlinked_app = (
+            os.path.islink(expanded)
+            and expanded.lower().endswith(".app")
+            and os.path.isdir(real_path)
+            and _norm_str(os.path.realpath(Path(expanded).parent)) in self.allowed_app_roots_norms
+        )
         if not (
             self._is_under(real_path, str(self.home_dir))
             or self.is_allowed_top_level_app_bundle(real_path)
+            or is_symlinked_app
             or self.is_allowed_space_path(real_path)
         ):
             return False, "仅允许在访达中定位当前用户目录、应用程序或外接磁盘内的安全路径"

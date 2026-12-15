@@ -18,11 +18,11 @@ import { revealByPath } from "./actions.js";
 export async function loadNetworkView() {
   const epoch = state.viewEpoch;
   const actions = document.getElementById("topbar-actions");
-  actions.innerHTML = `<button class="btn" id="btn-net-refresh" disabled><span class="btn-spinner"></span> 刷新中...</button>`;
+  actions.innerHTML = `<button class="btn" id="btn-net-refresh" disabled><span class="btn-spinner"></span> ${tr("刷新中...", "Refreshing...")}</button>`;
 
   renderSkeletonCards(document.getElementById("view-container"), {
-    title: "正在检测网络与代理环境…",
-    subtitle: "检查代理保护锁、虚拟网卡状态、系统时钟偏差与本地端口监听",
+    title: tr("正在检测网络与代理环境…", "Inspecting Network & Proxy Guard…"),
+    subtitle: tr("检查代理保护锁、虚拟网卡状态、系统时钟偏差与本地端口监听", "Checking proxy locks, TUN interfaces, clock drift & listening ports"),
     count: 3,
     variant: "network",
   });
@@ -40,7 +40,7 @@ export async function loadNetworkView() {
     document.getElementById("view-container").innerHTML = `<div class="banner banner-danger">${escapeHtml(err.message)}</div>`;
   } finally {
     if (epoch === state.viewEpoch && state.view === "network") {
-      actions.innerHTML = `<button class="btn" id="btn-net-refresh">${icons.refresh} 刷新状态</button>`;
+      actions.innerHTML = `<button class="btn" id="btn-net-refresh">${icons.refresh} ${tr("刷新状态", "Refresh")}</button>`;
       document.getElementById("btn-net-refresh").onclick = loadNetworkView;
     }
   }
@@ -67,15 +67,15 @@ export function filterListeningPorts(ports, query) {
 
 export function renderNetworkPortsListHtml(filteredPorts) {
   if (!filteredPorts.length) {
-    return `<div class="muted" style="padding:10px 4px;">没有匹配的活跃监听端口</div>`;
+    return `<div class="muted" style="padding:10px 4px;">${tr("没有匹配的活跃监听端口", "No matching listening ports")}</div>`;
   }
   return filteredPorts
     .map((p, idx) => {
       const portLabel = p.port != null ? `:${p.port}` : (p.address || "-");
       const scopeBadge =
         p.bind_scope === "all"
-          ? `<span class="badge badge-yellow" title="对局域网所有接口开放监听">局域网 *</span>`
-          : `<span class="badge badge-muted" title="仅本机回环访问">仅本机</span>`;
+          ? `<span class="badge badge-yellow" title="${tr("对局域网所有接口开放监听", "Listening on all interfaces")}">${tr("局域网 *", "LAN *")}</span>`
+          : `<span class="badge badge-muted" title="${tr("仅本机回环访问", "Loopback only")}">${tr("仅本机", "Local")}</span>`;
       const proxyBadge = p.proxy_tag
         ? `<span class="badge badge-green">${escapeHtml(p.proxy_tag)}</span>`
         : "";
@@ -83,14 +83,14 @@ export function renderNetworkPortsListHtml(filteredPorts) {
       const actionsHtml = `
         ${
           p.can_reveal && p.reveal_path
-            ? `<button class="icon-action-btn" data-port-reveal="${idx}" title="在访达中定位程序">${icons.folder} <span>定位</span></button>`
+            ? `<button class="icon-action-btn" data-port-reveal="${idx}" title="${tr("在访达中定位程序", "Reveal binary in Finder")}">${icons.folder} <span>${tr("定位", "Reveal")}</span></button>`
             : ""
         }
         ${
           p.can_graceful_quit
-            ? `<button class="icon-action-btn" data-port-quit="${idx}" title="优雅退出应用（无强制强杀）"><span>优雅退出</span></button>`
+            ? `<button class="icon-action-btn" data-port-quit="${idx}" title="${tr("优雅退出应用（无强制强杀）", "Quit app gracefully")}"><span>${tr("优雅退出", "Quit")}</span></button>`
             : p.is_protected
-              ? `<span class="badge badge-muted">系统/代理锁定</span>`
+              ? `<span class="badge badge-muted">${tr("系统/代理锁定", "Protected")}</span>`
               : ""
         }
       `;
@@ -147,11 +147,11 @@ export function renderNetworkView() {
          <div style="display:flex; align-items:center; gap:9px;">
            <span class="status-dot dot-red"></span>
            <div>
-             <strong>检测到系统代理开关残留，可能导致无法上网！</strong>
-             <div>${n.dead_proxy.dead_endpoints.map((d) => escapeHtml(d.reason)).join("；")}</div>
+             <strong>${tr("检测到系统代理开关残留，可能导致无法上网！", "Stale system proxy switch detected — may block web traffic!")}</strong>
+             <div>${n.dead_proxy.dead_endpoints.map((d) => escapeHtml(localizeDynamicText(d.reason))).join(tr("；", "; "))}</div>
            </div>
          </div>
-         <button class="btn btn-danger" id="btn-fix-dead-proxy">一键安全关闭残留代理</button>
+         <button class="btn btn-danger" id="btn-fix-dead-proxy">${tr("一键安全关闭残留代理", "Disable Stale Proxy")}</button>
        </div>`
     : "";
 
@@ -163,7 +163,7 @@ export function renderNetworkView() {
   ];
   const dg = state.diagData;
   const stages = (dg && dg.stages) || defaultStages;
-  const conc = dg && (dg.conclusion || { level: "green", headline: (dg.summary_hints && dg.summary_hints[0]) || "诊断完成", action_hint: "" });
+  const conc = dg && (dg.conclusion || { level: "green", headline: (dg.summary_hints && dg.summary_hints[0]) || tr("诊断完成", "Diagnostics Complete"), action_hint: "" });
 
   let diagSummaryBanner = "";
   if (state.diagLoading) {
@@ -171,7 +171,7 @@ export function renderNetworkView() {
       <div class="banner banner-info">
         <div style="display:flex; align-items:center; gap:9px;">
           <span class="status-dot dot-blue"></span>
-          <span><strong>正在并发进行四段式轻量排查…</strong>（仅发送数 KB 探测包，预计 1~3 秒完成）</span>
+          <span>${tr("<strong>正在并发进行四段式轻量排查…</strong>（仅发送数 KB 探测包，预计 1~3 秒完成）", "<strong>Running 4-stage lightweight probes…</strong> (~1–3s)")}</span>
         </div>
       </div>
     `;
@@ -195,27 +195,27 @@ export function renderNetworkView() {
   const probeRes = state.netProbeResult;
   let probeResultHtml = "";
   if (state.netProbeLoading) {
-    probeResultHtml = `<div class="domain-probe-result"><span class="btn-spinner"></span> <span>正在探测 <strong>${escapeHtml(state.netProbeDomain)}</strong>（DNS + 直连 + 代理分流）…</span></div>`;
+    probeResultHtml = `<div class="domain-probe-result"><span class="btn-spinner"></span> <span>${tr(`正在探测 <strong>${escapeHtml(state.netProbeDomain)}</strong>（DNS + 直连 + 代理分流）…`, `Probing <strong>${escapeHtml(state.netProbeDomain)}</strong> (DNS + Direct + Proxy)…`)}</span></div>`;
   } else if (probeRes) {
     if (probeRes.error) {
-      probeResultHtml = `<div class="domain-probe-result is-error"><span class="badge badge-red">输入拦截</span> <span>${escapeHtml(probeRes.error)}</span></div>`;
+      probeResultHtml = `<div class="domain-probe-result is-error"><span class="badge badge-red">${tr("输入拦截", "Blocked Input")}</span> <span>${escapeHtml(localizeDynamicText(probeRes.error))}</span></div>`;
     } else {
       const dnsInfo = probeRes.dns || {};
       const directInfo = probeRes.direct || {};
       const proxyInfo = probeRes.proxy || {};
       const dnsChip = dnsInfo.ok
         ? `<span class="badge badge-green tabular">DNS ${dnsInfo.latency_ms} ms (${escapeHtml((dnsInfo.ips && dnsInfo.ips[0]) || "")})</span>`
-        : `<span class="badge badge-red">DNS 解析失败</span>`;
+        : `<span class="badge badge-red">${tr("DNS 解析失败", "DNS Failed")}</span>`;
       const directChip = directInfo.blocked
-        ? `<span class="badge badge-red">直连已拦截：${escapeHtml(directInfo.error || "内网保护")}</span>`
+        ? `<span class="badge badge-red">${tr("直连已拦截：", "Direct Blocked: ")}${escapeHtml(localizeDynamicText(directInfo.error || "内网保护"))}</span>`
         : directInfo.ok
-          ? `<span class="badge badge-green tabular">${directInfo.via_tun_fake_ip ? "TUN 接管" : "直连"} HTTP ${directInfo.status_code} · ${directInfo.latency_ms} ms</span>`
-          : `<span class="badge badge-yellow">直连超时${directInfo.latency_ms ? ` (${directInfo.latency_ms} ms)` : ""}</span>`;
+          ? `<span class="badge badge-green tabular">${directInfo.via_tun_fake_ip ? tr("TUN 接管", "TUN") : tr("直连", "Direct")} HTTP ${directInfo.status_code} · ${directInfo.latency_ms} ms</span>`
+          : `<span class="badge badge-yellow">${tr("直连超时", "Direct Timeout")}${directInfo.latency_ms ? ` (${directInfo.latency_ms} ms)` : ""}</span>`;
       const proxyChip = proxyInfo.enabled
         ? proxyInfo.ok
-          ? `<span class="badge badge-green tabular">代理 (${escapeHtml(proxyInfo.endpoint || "")}) HTTP ${proxyInfo.status_code} · ${proxyInfo.latency_ms} ms</span>`
-          : `<span class="badge badge-red">代理异常 (${escapeHtml(proxyInfo.endpoint || "")})${proxyInfo.status_code ? ` · HTTP ${proxyInfo.status_code}` : ""}</span>`
-        : `<span class="badge badge-muted">未开系统代理</span>`;
+          ? `<span class="badge badge-green tabular">${tr("代理", "Proxy")} (${escapeHtml(proxyInfo.endpoint || "")}) HTTP ${proxyInfo.status_code} · ${proxyInfo.latency_ms} ms</span>`
+          : `<span class="badge badge-red">${tr("代理异常", "Proxy Error")} (${escapeHtml(proxyInfo.endpoint || "")})${proxyInfo.status_code ? ` · HTTP ${proxyInfo.status_code}` : ""}</span>`
+        : `<span class="badge badge-muted">${tr("未开系统代理", "No System Proxy")}</span>`;
       probeResultHtml = `
         <div class="domain-probe-result" id="net-domain-result">
           <strong class="mono">${escapeHtml(probeRes.domain)}</strong>
@@ -296,31 +296,31 @@ export function renderNetworkView() {
           (c) => `
             <button class="proxy-capsule ${state.diagActiveClientId === c.id ? "is-active" : ""}" data-proxy-capsule="${escapeHtml(c.id)}">
               <span class="status-dot ${c.is_running ? "dot-green" : "dot-muted"}"></span>
-              <span>${escapeHtml(c.name)}（${c.is_running ? "运行中" : "已锁定"}）</span>
+              <span>${escapeHtml(localizeDynamicText(c.name))}（${c.is_running ? tr("运行中", "Running") : tr("已锁定", "Locked")}）</span>
             </button>
           `
         )
         .join("")
-    : `<span class="badge badge-green">全局代理配置锁定保护中</span>`;
+    : `<span class="badge badge-green">${tr("全局代理配置锁定保护中", "All Proxy Configs Protected")}</span>`;
 
   const proxyStripHtml = `
     <div class="card proxy-capsule-bar">
       <div class="proxy-capsule-group">
-        <span class="card-title" style="font-size:13.3px;">${icons.shield} 已锁定保护：</span>
+        <span class="card-title" style="font-size:13.3px;">${icons.shield} ${tr("已锁定保护：", "Locked & Protected:")}</span>
         ${proxyCapsulesHtml}
-        ${n.detected_proxy_clients.length ? `<span class="muted">点击胶囊查看路径</span>` : ""}
+        ${n.detected_proxy_clients.length ? `<span class="muted">${tr("点击胶囊查看路径", "Click pill for paths")}</span>` : ""}
       </div>
       <span class="badge ${n.dead_proxy.is_dead_proxy ? "badge-red" : "badge-green"}">
         <span class="status-dot ${n.dead_proxy.is_dead_proxy ? "dot-red" : "dot-green"}"></span>
-        ${n.dead_proxy.is_dead_proxy ? "检测到失效代理残留" : "无残留失效代理"}
+        ${n.dead_proxy.is_dead_proxy ? tr("检测到失效代理残留", "Stale Proxy Switch") : tr("无残留失效代理", "No Stale Proxy")}
       </span>
       ${
         activeClient
           ? `<div class="proxy-capsule-detail" style="width:100%;">
                <div class="scan-title-line">
-                 <strong>${escapeHtml(activeClient.name)}</strong>
-                 <span class="badge badge-green">${escapeHtml(activeClient.protection_status)}</span>
-                 <span class="muted tabular">活跃端口：${activeClient.listening_ports.length ? activeClient.listening_ports.join(", ") : "无活跃端口"}</span>
+                 <strong>${escapeHtml(localizeDynamicText(activeClient.name))}</strong>
+                 <span class="badge badge-green">${escapeHtml(localizeDynamicText(activeClient.protection_status))}</span>
+                 <span class="muted tabular">${tr("活跃端口：", "Ports: ")}${activeClient.listening_ports.length ? activeClient.listening_ports.join(", ") : tr("无活跃端口", "None")}</span>
                </div>
                <div class="tech-details-body mono">${activeClient.protected_paths.map(escapeHtml).join("<br/>")}</div>
              </div>`
@@ -329,16 +329,16 @@ export function renderNetworkView() {
     </div>
   `;
 
-  let timeBadge = `<span class="badge badge-muted">未校验</span>`;
+  let timeBadge = `<span class="badge badge-muted">${tr("未校验", "Unchecked")}</span>`;
   let timeBoxClass = "";
   if (t && t.checked) {
     if (t.status === "normal") {
-      timeBadge = `<span class="badge badge-green"><span class="status-dot dot-green"></span> 误差 ${t.abs_drift_seconds}s · 正常</span>`;
+      timeBadge = `<span class="badge badge-green"><span class="status-dot dot-green"></span> ${tr(`误差 ${t.abs_drift_seconds}s · 正常`, `Drift ${t.abs_drift_seconds}s · Normal`)}</span>`;
     } else if (t.status === "warning") {
-      timeBadge = `<span class="badge badge-yellow"><span class="status-dot dot-yellow"></span> 误差 ${t.abs_drift_seconds}s · 偏高</span>`;
+      timeBadge = `<span class="badge badge-yellow"><span class="status-dot dot-yellow"></span> ${tr(`误差 ${t.abs_drift_seconds}s · 偏高`, `Drift ${t.abs_drift_seconds}s · Elevated`)}</span>`;
       timeBoxClass = "border-color: var(--yellow);";
     } else {
-      timeBadge = `<span class="badge badge-red"><span class="status-dot dot-red"></span> 误差 ${t.abs_drift_seconds}s · 告警</span>`;
+      timeBadge = `<span class="badge badge-red"><span class="status-dot dot-red"></span> ${tr(`误差 ${t.abs_drift_seconds}s · 告警`, `Drift ${t.abs_drift_seconds}s · Alert`)}</span>`;
       timeBoxClass = "border-color: var(--red);";
     }
   }
@@ -352,39 +352,39 @@ export function renderNetworkView() {
         !n.proxy.socks_enabled)
   );
   const bypassBadge = bypass.is_healthy
-    ? `<span class="badge badge-green"><span class="status-dot dot-green"></span> 内网直连规则完整</span>`
+    ? `<span class="badge badge-green"><span class="status-dot dot-green"></span> ${tr("内网直连规则完整", "LAN Bypass Complete")}</span>`
     : isTunOnlyBypass
-    ? `<span class="badge badge-blue"><span class="status-dot dot-blue"></span> 虚拟网卡接管中 · 规则待用</span>`
-    : `<span class="badge badge-yellow"><span class="status-dot dot-yellow"></span> 缺失 ${bypass.missing.length} 项内网直连</span>`;
+    ? `<span class="badge badge-blue"><span class="status-dot dot-blue"></span> ${tr("虚拟网卡接管中 · 规则待用", "TUN Active · Rules Standby")}</span>`
+    : `<span class="badge badge-yellow"><span class="status-dot dot-yellow"></span> ${tr(`缺失 ${bypass.missing.length} 项内网直连`, `Missing ${bypass.missing.length} LAN Bypass`)}</span>`;
 
   const lan = n.lan_overview || {};
   const lanStripHtml = lan.local_ip
     ? `
       <div class="lan-overview-strip" id="net-lan-strip">
-        <span><strong>${escapeHtml(lan.interface_label || "活跃网卡")}</strong>${lan.wifi_ssid ? ` (${escapeHtml(lan.wifi_ssid)})` : ""}</span>
-        <span class="mono">本机 IP ${escapeHtml(lan.local_ip)}</span>
-        ${lan.gateway ? `<span class="mono muted">网关 ${escapeHtml(lan.gateway)}</span>` : ""}
-        <button class="btn btn-sm" id="btn-copy-lan-ip" title="复制本机局域网 IP">${icons.copy} 复制 IP</button>
+        <span><strong>${escapeHtml(localizeDynamicText(lan.interface_label || "") || tr("活跃网卡", "Active Interface"))}</strong>${lan.wifi_ssid ? ` (${escapeHtml(lan.wifi_ssid)})` : ""}</span>
+        <span class="mono">${tr("本机 IP", "Local IP")} ${escapeHtml(lan.local_ip)}</span>
+        ${lan.gateway ? `<span class="mono muted">${tr("网关", "Gateway")} ${escapeHtml(lan.gateway)}</span>` : ""}
+        <button class="btn btn-sm" id="btn-copy-lan-ip" title="${tr("复制本机局域网 IP", "Copy Local LAN IP")}">${icons.copy} ${tr("复制 IP", "Copy IP")}</button>
       </div>
     `
-    : `<div class="lan-overview-strip muted" id="net-lan-strip">暂未获取到活跃局域网 IPv4 地址</div>`;
+    : `<div class="lan-overview-strip muted" id="net-lan-strip">${tr("暂未获取到活跃局域网 IPv4 地址", "No active LAN IPv4 address")}</div>`;
 
   const connRowsHtml = isTunOnlyBypass
     ? `
         <div class="kv-list">
-          <div class="kv-item"><span>当前模式</span><strong>虚拟网卡接管</strong></div>
-          <div class="kv-item"><span>内网绕过说明</span><span>仅切换为系统代理时生效</span></div>
+          <div class="kv-item"><span>${tr("当前模式", "Mode")}</span><strong>${tr("虚拟网卡接管", "TUN / Virtual Interface")}</strong></div>
+          <div class="kv-item"><span>${tr("内网绕过说明", "Bypass Note")}</span><span>${tr("仅切换为系统代理时生效", "Applies only when System Proxy is active")}</span></div>
         </div>
         ${lanStripHtml}
       `
     : `
         <div class="kv-list">
           <div class="kv-item"><span>${tr("当前模式", "Mode")}</span><strong>${escapeHtml(localizeDynamicText(n.mode_summary))}</strong></div>
-          <div class="kv-item"><span>网页代理</span><span class="mono">${
-            n.proxy.http_enabled ? `${escapeHtml(n.proxy.http_host)}:${n.proxy.http_port}` : "关闭"
+          <div class="kv-item"><span>${tr("网页代理", "Web Proxy")}</span><span class="mono">${
+            n.proxy.http_enabled ? `${escapeHtml(n.proxy.http_host)}:${n.proxy.http_port}` : tr("关闭", "Off")
           }</span></div>
-          <div class="kv-item"><span>通用代理 (SOCKS)</span><span class="mono">${
-            n.proxy.socks_enabled ? `${escapeHtml(n.proxy.socks_host)}:${n.proxy.socks_port}` : "关闭"
+          <div class="kv-item"><span>${tr("通用代理 (SOCKS)", "SOCKS Proxy")}</span><span class="mono">${
+            n.proxy.socks_enabled ? `${escapeHtml(n.proxy.socks_host)}:${n.proxy.socks_port}` : tr("关闭", "Off")
           }</span></div>
         </div>
         ${lanStripHtml}
@@ -405,7 +405,7 @@ export function renderNetworkView() {
           t && t.checked ? tr(`误差 ${t.abs_drift_seconds} 秒`, `Drift ${t.abs_drift_seconds}s`) : tr("暂未校验", "Not Checked")
         }</div>
         <div class="kv-list net-clock-kv">
-          <div class="kv-item"><span>${tr("状态结论", "Status")}</span><strong>${escapeHtml(t ? t.status_label : tr("等待检测网络时钟", "Waiting to check"))}</strong></div>
+          <div class="kv-item"><span>${tr("状态结论", "Status")}</span><strong>${escapeHtml(t ? localizeDynamicText(t.status_label) : tr("等待检测网络时钟", "Waiting to check"))}</strong></div>
           <div class="kv-item"><span>${tr("参考时钟源", "Reference")}</span><span class="mono">${escapeHtml((t && t.source) || "time.apple.com")}</span></div>
           <div class="kv-item"><span>${tr("本机时间", "Local Time")}</span><span class="mono tabular">${escapeHtml((t && t.local_time) || "-")}</span></div>
         </div>
@@ -423,27 +423,27 @@ export function renderNetworkView() {
 
       <div class="card">
         <div class="card-header">
-          <span class="card-title">连接模式与快速修复</span>
+          <span class="card-title">${tr("连接模式与快速修复", "Connection Mode & Quick Fixes")}</span>
           ${bypassBadge}
         </div>
         ${connRowsHtml}
-        <p class="muted" style="margin-top:8px;">切换代理节点后如网页偶发卡顿或内网地址被劫持，可直接刷新域名缓存或补充内网直连规则。</p>
+        <p class="muted" style="margin-top:8px;">${tr("切换代理节点后如网页偶发卡顿或内网地址被劫持，可直接刷新域名缓存或补充内网直连规则。", "Flush DNS cache or restore LAN bypass exceptions if sites stall after switching nodes.")}</p>
         <details class="tech-details">
-          <summary>查看技术细节</summary>
-          <div class="tech-details-body mono">绕过列表：${
-            bypass.current.length ? escapeHtml(bypass.current.join(", ")) : "（为空）"
+          <summary>${tr("查看技术细节", "Technical Details")}</summary>
+          <div class="tech-details-body mono">${tr("绕过列表：", "Bypass List: ")}${
+            bypass.current.length ? escapeHtml(bypass.current.join(", ")) : tr("（为空）", "(Empty)")
           }${
             n.interfaces.utun_interfaces.length
-              ? `<br/>虚拟接口：${n.interfaces.utun_interfaces.map((u) => escapeHtml(`${u.name}(${u.ipv4.join(",")})`)).join(" ")}`
+              ? `<br/>${tr("虚拟接口：", "Virtual Interfaces: ")}${n.interfaces.utun_interfaces.map((u) => escapeHtml(`${u.name}(${u.ipv4.join(",")})`)).join(" ")}`
               : ""
-          }<br/>DNS 刷新命令：${escapeHtml(n.dns_flush_command)}</div>
+          }<br/>${tr("DNS 刷新命令：", "DNS Flush: ")}${escapeHtml(n.dns_flush_command)}</div>
         </details>
         <div class="card-footer-actions">
-          <button class="btn btn-primary btn-sm" id="btn-flush-dns">刷新系统域名缓存</button>
+          <button class="btn btn-primary btn-sm" id="btn-flush-dns">${tr("刷新系统域名缓存", "Flush DNS Cache")}</button>
           ${
             bypass.is_healthy
               ? ""
-              : `<button class="btn btn-sm" id="btn-fix-bypass">${isTunOnlyBypass ? "预先补充内网绕过" : "一键补充内网绕过"}</button>`
+              : `<button class="btn btn-sm" id="btn-fix-bypass">${isTunOnlyBypass ? tr("预先补充内网绕过", "Pre-add LAN Bypass") : tr("一键补充内网绕过", "Fix LAN Bypass")}</button>`
           }
         </div>
       </div>
@@ -471,8 +471,8 @@ export function renderNetworkView() {
     const filtered = filterListeningPorts(n.listening_ports, state.netPortQuery);
     if (portCountEl) {
       portCountEl.textContent = state.netPortQuery
-        ? `匹配 ${filtered.length} / ${n.listening_ports.length} 个端口`
-        : `共 ${filtered.length} 个活跃监听`;
+        ? tr(`匹配 ${filtered.length} / ${n.listening_ports.length} 个端口`, `${filtered.length} / ${n.listening_ports.length} matching`)
+        : tr(`共 ${filtered.length} 个活跃监听`, `${filtered.length} active`);
     }
     if (portsListEl) {
       portsListEl.innerHTML = renderNetworkPortsListHtml(filtered);
@@ -502,7 +502,7 @@ export function renderNetworkView() {
   const triggerDomainProbe = async (rawDom) => {
     const targetDom = String(rawDom || "").trim();
     if (!targetDom) {
-      showToast("请输入要检测的公网域名");
+      showToast(tr("请输入要检测的公网域名", "Enter a domain to probe"));
       return;
     }
     const epoch = state.viewEpoch;
@@ -524,7 +524,7 @@ export function renderNetworkView() {
       state.netProbeResult = res;
     } catch (err) {
       if ((err && err.isAbort) || myProbeSeq !== runtime.netProbeSeq || epoch !== state.viewEpoch || state.view !== "network") return;
-      state.netProbeResult = { domain: targetDom, error: (err && err.message) || "域名探测失败" };
+      state.netProbeResult = { domain: targetDom, error: (err && err.message) || tr("域名探测失败", "Domain probe failed") };
     } finally {
       if (myProbeSeq === runtime.netProbeSeq) {
         state.netProbeLoading = false;
@@ -559,7 +559,7 @@ export function renderNetworkView() {
       const ip = n.lan_overview && n.lan_overview.local_ip;
       if (!ip) return;
       const ok = await copyPlainText(ip);
-      showToast(ok ? `已复制局域网 IP：${ip}` : `局域网 IP：${ip}`);
+      showToast(ok ? tr(`已复制局域网 IP：${ip}`, `Copied LAN IP: ${ip}`) : `${tr("局域网 IP：", "LAN IP: ")}${ip}`);
     };
   }
 
@@ -582,7 +582,7 @@ export function renderNetworkView() {
           await loadNetworkView();
         }
       } catch (e) {
-        showToast((e && e.message) || "修复代理失败");
+        showToast((e && e.message) || tr("修复代理失败", "Failed to disable stale proxy"));
       }
     };
   }
@@ -598,7 +598,7 @@ export function renderNetworkView() {
           await loadNetworkView();
         }
       } catch (e) {
-        showToast((e && e.message) || "修复绕过列表失败");
+        showToast((e && e.message) || tr("修复绕过列表失败", "Failed to update bypass list"));
       }
     };
   }
@@ -610,9 +610,9 @@ export function renderNetworkView() {
       if (epoch !== state.viewEpoch || state.view !== "network") return;
       state.timeData = tRes;
       renderNetworkView();
-      showToast("系统时间已重新检测");
+      showToast(tr("系统时间已重新检测", "System clock checked"));
     } catch (e) {
-      showToast((e && e.message) || "系统时间检测失败");
+      showToast((e && e.message) || tr("系统时间检测失败", "Clock check failed"));
     }
   };
 
@@ -626,7 +626,7 @@ export function renderNetworkView() {
       state.timeData = tRes;
       renderNetworkView();
     } catch (e) {
-      showToast((e && e.message) || "系统时间校准失败");
+      showToast((e && e.message) || tr("系统时间校准失败", "Clock sync failed"));
     }
   };
 

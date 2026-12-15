@@ -567,7 +567,7 @@ async function switchView(view) {
   state.viewEpoch += 1;
   const epoch = state.viewEpoch;
 
-  if (state.activeScan || state.chatScanController) {
+  if (state.activeScan || state.chatScanController || state.devScanController || state.aiModelsScanController) {
     cancelActiveScan(true).catch(() => {});
   }
   if (state.smartScanState === "scanning") {

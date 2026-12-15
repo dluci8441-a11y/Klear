@@ -606,6 +606,8 @@ def _install_macos_menu(window: Any = None, lang: str = "zh-CN") -> list[str]:
                     or "Settings" in str(it.title() or "")
                 ):
                     it.setTitle_(pref_title)
+                    it.setTarget_(_MENU_TARGET_REF)
+                    it.setAction_("openPreferences:")
                     has_pref = True
                     break
             if not has_pref:
@@ -1429,6 +1431,12 @@ def main() -> int:
     if win_kwargs["x"] is not None and win_kwargs["y"] is not None:
         create_kwargs["x"] = win_kwargs["x"]
         create_kwargs["y"] = win_kwargs["y"]
+        try:
+            screens_list = getattr(webview, "screens", None) or []
+            if screens_list:
+                create_kwargs["screen"] = screens_list[0]
+        except Exception:
+            pass
     window = webview.create_window(**create_kwargs)
     bridge.attach_window(window)
     try:
@@ -1443,6 +1451,12 @@ def main() -> int:
         nonlocal bounds_persisted
         if _persist_window_bounds(window, storage=shared_storage):
             bounds_persisted = True
+        try:
+            close_ql = getattr(server.app.state, "close_quicklook", None)
+            if callable(close_ql):
+                close_ql()
+        except Exception:
+            pass
 
     def _on_closed() -> None:
         nonlocal bounds_persisted

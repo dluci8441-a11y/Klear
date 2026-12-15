@@ -63,8 +63,8 @@ fi
 # shellcheck disable=SC1091
 source .venv/bin/activate
 
-if ! python -c "import fastapi, uvicorn, send2trash, psutil, PIL" >/dev/null 2>&1; then
-  echo "[Klear] 正在安装核心依赖 (fastapi, uvicorn, send2trash, psutil, Pillow)..."
+if ! python -c "import fastapi, uvicorn, send2trash, psutil" >/dev/null 2>&1; then
+  echo "[Klear] 正在安装核心依赖 (fastapi, uvicorn, send2trash, psutil)..."
   python -m pip install --upgrade pip >/dev/null 2>&1 || true
   python -m pip install -r requirements.txt
 fi

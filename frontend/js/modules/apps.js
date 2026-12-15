@@ -57,8 +57,8 @@ export function renderAppsTopbarActions(extraHtml = "") {
     state.viewEpoch += 1;
     if (state.activeScan) cancelActiveScan(true, state.activeScan.scanId).catch(() => {});
     state.appsSubTab = nextTab;
-    triggerViewEnter(document.getElementById("apps-subview"));
     renderAppsView();
+    triggerViewEnter(document.getElementById("apps-subview"));
   };
   const uBtn = document.getElementById("apps-tab-uninstall");
   if (uBtn) uBtn.onclick = () => switchAppsSubTab("uninstall");
@@ -107,21 +107,21 @@ export function renderLaunchAgentsTab() {
         { icon: icons.featLock, text: tr("Apple 系统、输入法、安全守护及代理后台服务全程锁定", "Apple system, input method & proxy agents remain locked") },
       ],
       ctaId: "btn-start-la-inline",
-      ctaLabel: "检查",
-      ctaAria: "检查开机自启项",
+      ctaLabel: tr("检查", "Scan"),
+      ctaAria: tr("检查开机自启项", "Scan Launch Agents"),
     });
     bindStageParallax(subview);
     document.getElementById("btn-start-la-inline").onclick = runLaunchAgentsScan;
     return;
   }
 
-  renderAppsTopbarActions(`<button class="btn" id="btn-refresh-la">${icons.refresh} 重新扫描</button>`);
+  renderAppsTopbarActions(`<button class="btn" id="btn-refresh-la">${icons.refresh} ${tr("重新扫描", "Rescan")}</button>`);
   document.getElementById("btn-refresh-la").onclick = runLaunchAgentsScan;
   if (stickyBar) stickyBar.classList.remove("is-empty");
 
   const d = state.launchAgentsData;
   if (stickyMeta) {
-    stickyMeta.innerHTML = `用户级 <strong>${d.user_count}</strong> 个 · 孤立残留 <strong>${d.orphaned_count}</strong> 个`;
+    stickyMeta.innerHTML = tr(`用户级 <strong>${d.user_count}</strong> 个 · 孤立残留 <strong>${d.orphaned_count}</strong> 个`, `User <strong>${d.user_count}</strong> · Orphaned <strong>${d.orphaned_count}</strong>`);
   }
   const selItems = d.items.filter((x) => state.launchAgentsSelected.has(x.plist_path) && x.can_trash);
 
@@ -129,7 +129,7 @@ export function renderLaunchAgentsTab() {
     <div class="banner ${d.orphaned_count > 0 ? "banner-warn" : "banner-success"}">
       <div style="display:flex; align-items:center; gap:9px;">
         <span class="status-dot ${d.orphaned_count > 0 ? "dot-yellow" : "dot-green"}"></span>
-        <span>共检测用户自启项 <strong>${d.user_count}</strong> 个、全局系统只读参考 <strong>${d.system_count}</strong> 个 · 发现孤立失效自启残留 <strong>${d.orphaned_count}</strong> 个</span>
+        <span>${tr(`共检测用户自启项 <strong>${d.user_count}</strong> 个、全局系统只读参考 <strong>${d.system_count}</strong> 个 · 发现孤立失效自启残留 <strong>${d.orphaned_count}</strong> 个`, `User LaunchAgents: <strong>${d.user_count}</strong> · System Read-Only: <strong>${d.system_count}</strong> · Orphaned: <strong>${d.orphaned_count}</strong>`)}</span>
       </div>
     </div>
     <div class="item-list">
@@ -140,14 +140,14 @@ export function renderLaunchAgentsTab() {
                 const checked = state.launchAgentsSelected.has(item.plist_path) && item.can_trash;
                 const scopeBadge =
                   item.scope_level === "system_global"
-                    ? `<span class="badge badge-muted">${icons.lock} 系统全局 · 只读参考</span>`
+                    ? `<span class="badge badge-muted">${icons.lock} ${tr("系统全局 · 只读参考", "System Global · Read-Only")}</span>`
                     : item.is_protected
-                      ? `<span class="badge badge-green">${icons.lock} 系统/代理保护</span>`
+                      ? `<span class="badge badge-green">${icons.lock} ${tr("系统/代理保护", "System / Proxy Locked")}</span>`
                       : item.is_orphaned
-                        ? `<span class="badge badge-yellow">原软件已删 · 孤立残留</span>`
+                        ? `<span class="badge badge-yellow">${tr("原软件已删 · 孤立残留", "Orphaned · App Removed")}</span>`
                         : item.run_at_load
-                          ? `<span class="badge badge-blue">开机自动运行</span>`
-                          : `<span class="badge badge-muted">按需后台唤醒</span>`;
+                          ? `<span class="badge badge-blue">${tr("开机自动运行", "Run At Load")}</span>`
+                          : `<span class="badge badge-muted">${tr("按需后台唤醒", "On-Demand Agent")}</span>`;
                 return `
                   <div class="scan-row ${!item.can_trash ? "blocked" : ""}" data-item-path="${escapeHtml(item.plist_path)}">
                     <div class="scan-left">
@@ -159,15 +159,15 @@ export function renderLaunchAgentsTab() {
                           ${scopeBadge}
                           ${
                             item.is_disabled
-                              ? `<span class="badge badge-yellow">已无损停用 · 原配置保留</span>`
+                              ? `<span class="badge badge-yellow">${tr("已无损停用 · 原配置保留", "Disabled · Config Kept")}</span>`
                               : ""
                           }
                         </div>
                         <div class="path-crumb" title="${escapeHtml(item.plist_path)}">${escapeHtml(formatPathBreadcrumb(item.plist_path))}</div>
-                        <div class="scan-explain">${escapeHtml(item.explain)}</div>
+                        <div class="scan-explain">${escapeHtml(localizeDynamicText(item.explain))}</div>
                         ${
                           item.program_path
-                            ? `<details class="tech-details"><summary>查看指向程序与路径</summary><div class="tech-details-body mono">配置：${escapeHtml(item.plist_path)}<br/>目标程序：${escapeHtml(item.program_path)}（${item.program_exists ? "存在" : "已不存在"}）</div></details>`
+                            ? `<details class="tech-details"><summary>${tr("查看指向程序与路径", "Show Executable & Plist Path")}</summary><div class="tech-details-body mono">${tr("配置：", "Plist: ")}${escapeHtml(item.plist_path)}<br/>${tr("目标程序：", "Program: ")}${escapeHtml(item.program_path)}（${item.program_exists ? tr("存在", "Exists") : tr("已不存在", "Missing")}）</div></details>`
                             : ""
                         }
                       </div>
@@ -179,24 +179,24 @@ export function renderLaunchAgentsTab() {
                               state.laTogglingPath === item.plist_path ? "disabled" : ""
                             }>${
                               state.laTogglingPath === item.plist_path
-                                ? "处理中..."
+                                ? tr("处理中...", "Working...")
                                 : item.is_disabled
-                                  ? `${icons.play} 一键恢复`
-                                  : `${icons.pause} 无损停用`
+                                  ? `${icons.play} ${tr("一键恢复", "Re-enable")}`
+                                  : `${icons.pause} ${tr("无损停用", "Disable")}`
                             }</button>`
                           : ""
                       }
                       ${
                         item.scope_level === "user"
-                          ? `<button class="icon-action-btn" data-la-reveal="${idx}" title="在访达中定位">${icons.folder} <span>定位</span></button>`
-                          : `<span class="muted">只读</span>`
+                          ? `<button class="icon-action-btn" data-la-reveal="${idx}" title="${tr("在访达中定位", "Reveal in Finder")}">${icons.folder} <span>${tr("定位", "Reveal")}</span></button>`
+                          : `<span class="muted">${tr("只读", "Read-only")}</span>`
                       }
                     </div>
                   </div>
                 `;
               })
               .join("")
-          : `<div class="card empty-state">未发现用户或系统级的第三方开机自启配置。</div>`
+          : `<div class="card empty-state">${tr("未发现用户或系统级的第三方开机自启配置。", "No third-party LaunchAgents detected.")}</div>`
       }
     </div>
   `;
@@ -206,16 +206,16 @@ export function renderLaunchAgentsTab() {
     renderActionDock(`
       <div class="dock-summary">
         <span class="status-dot ${nextSelItems.length > 0 ? "dot-yellow" : "dot-muted"}"></span>
-        <span>已选 <strong>${nextSelItems.length}</strong> 项自启配置 · 移除前将自动停用对应后台任务</span>
+        <span>${tr(`已选 <strong>${nextSelItems.length}</strong> 项自启配置 · 移除前将自动停用对应后台任务`, `Selected <strong>${nextSelItems.length}</strong> agent(s) · Unloads cleanly before Trash`)}</span>
       </div>
       <div class="dock-actions">
         ${
           d.orphaned_count > 0
-            ? `<button class="btn btn-sm" id="btn-la-select-orphans">仅选孤立失效项 (${d.orphaned_count})</button>`
+            ? `<button class="btn btn-sm" id="btn-la-select-orphans">${tr(`仅选孤立失效项 (${d.orphaned_count})`, `Select Orphaned (${d.orphaned_count})`)}</button>`
             : ""
         }
-        <button class="btn btn-sm" id="btn-la-clear" ${nextSelItems.length === 0 ? "disabled" : ""}>清空选择</button>
-        <button class="btn btn-danger" id="btn-la-trash" ${nextSelItems.length === 0 ? "disabled" : ""}>${icons.trash} 安全停用并移入废纸篓 (${nextSelItems.length})</button>
+        <button class="btn btn-sm" id="btn-la-clear" ${nextSelItems.length === 0 ? "disabled" : ""}>${tr("清空选择", "Clear")}</button>
+        <button class="btn btn-danger" id="btn-la-trash" ${nextSelItems.length === 0 ? "disabled" : ""}>${icons.trash} ${tr(`安全停用并移入废纸篓 (${nextSelItems.length})`, `Disable & Trash (${nextSelItems.length})`)}</button>
       </div>
     `);
     const orphanBtn = document.getElementById("btn-la-select-orphans");
@@ -289,13 +289,13 @@ export function renderLaunchAgentsTab() {
         const res = await api.toggleLaunchAgent(it.plist_path, action);
         it.is_disabled = Boolean(res.is_disabled);
         it.explain = it.is_disabled
-          ? "已无损停用（原配置文件完好保留，不随系统加载）；需要时可随时一键恢复。"
+          ? tr("已无损停用（原配置文件完好保留，不随系统加载）；需要时可随时一键恢复。", "Disabled safely (plist preserved, won't run on login); re-enable anytime.")
           : it.run_at_load
-            ? "开机登录后自动启动；支持「无损停用」随时恢复，也可在确认后移入废纸篓。"
-            : "随软件按需唤醒的后台服务；支持无损停用，仅在彻底弃用时才建议移入废纸篓。";
-        showToast(res.message || (it.is_disabled ? "已无损停用" : "已恢复启用"));
+            ? tr("开机登录后自动启动；支持「无损停用」随时恢复，也可在确认后移入废纸篓。", "Starts automatically on login; disable safely or move to Trash.")
+            : tr("随软件按需唤醒的后台服务；支持无损停用，仅在彻底弃用时才建议移入废纸篓。", "On-demand background agent; disable safely or Trash if no longer needed.");
+        showToast(res.message || (it.is_disabled ? tr("已无损停用", "Disabled") : tr("已恢复启用", "Re-enabled")));
       } catch (err) {
-        showToast((err && err.message) || "切换自启状态失败");
+        showToast((err && err.message) || tr("切换自启状态失败", "Failed to toggle LaunchAgent"));
       } finally {
         state.laTogglingPath = null;
         if (state.view === "leftovers" && state.appsSubTab === "launch_agents") {
@@ -313,23 +313,23 @@ export async function runLaunchAgentsScan() {
   hideAppsScanningChrome();
   renderActionDock("");
   renderScanningOrb(
-    "正在检查开机自启与后台项...",
-    "排查原软件已删但仍残留的自启配置，严格保护苹果系统与代理服务",
+    tr("正在检查开机自启与后台项...", "Checking Login & Launch Agents..."),
+    tr("排查原软件已删但仍残留的自启配置，严格保护苹果系统与代理服务", "Finding orphaned agents while protecting Apple & proxy services"),
     async () => {
       await cancelActiveScan(true, token.scanId);
       if (epoch !== state.viewEpoch || state.view !== "leftovers" || state.appsSubTab !== "launch_agents") {
         return;
       }
       renderLaunchAgentsTab();
-      showToast("已停止当前检查");
+      showToast(tr("已停止当前检查", "Check stopped"));
     },
     target,
     {
       emblemKey: "apps",
       stages: [
-        "正在扫描用户级 LaunchAgents 配置清单",
-        "正在校验对应主程序路径与代理锁定规则",
-        "正在识别孤立残留与可无损停用项",
+        tr("正在扫描用户级 LaunchAgents 配置清单", "Scanning ~/Library/LaunchAgents"),
+        tr("正在校验对应主程序路径与代理锁定规则", "Verifying executable paths & proxy locks"),
+        tr("正在识别孤立残留与可无损停用项", "Identifying orphaned & toggleable agents"),
       ],
     }
   );
@@ -369,12 +369,12 @@ export function openAppUninstallModal(app) {
   if (!app || app.is_protected) return;
   const allParts = [
     {
-      name: `${app.name}.app（主程序本体）`,
-      location_type: "应用程序",
+      name: `${app.name}.app (${tr("主程序本体", "App Bundle")})`,
+      location_type: tr("应用程序", "Applications"),
       path: app.app_path,
       size_bytes: app.app_size_bytes,
       size_human: app.app_size_human,
-      explain: "软件主程序执行包本身，移入废纸篓后可随时还原",
+      explain: tr("软件主程序执行包本身，移入废纸篓后可随时还原", "Main application bundle; moves cleanly to macOS Trash"),
     },
     ...app.associated_items,
   ];
@@ -475,14 +475,15 @@ export function openAppUninstallModal(app) {
             "app_uninstall"
           );
           return async () => {
-            closeModal();
+            closeModal({ skipRestoreParent: true });
             const trashed = (receipt.results || [])
               .filter((x) => x.status === "trashed")
               .map((x) => x.real_path || x.path);
             await animateRemovedRows(trashed);
             showCombinedReceipt([receipt], runAppsScan);
           };
-        }
+        },
+        { restoreParent: () => openAppUninstallModal(app) }
       );
     };
   }
@@ -534,7 +535,11 @@ export function openAppUninstallModal(app) {
           appName: app.running_app || app.display_name,
           onExited: async () => {
             closeModal();
+            const ep = state.viewEpoch;
             await runAppsScan();
+            if (ep !== state.viewEpoch || state.view !== "leftovers" || state.appsSubTab !== "uninstall") {
+              return;
+            }
             const updated =
               state.appsData &&
               Array.isArray(state.appsData.items) &&
@@ -641,14 +646,14 @@ export function renderUninstallTab() {
 
     if (!filtered.length) {
       const emptyMsg = q
-        ? `未找到匹配「${escapeHtml(state.appsSearch)}」的应用程序`
+        ? tr(`未找到匹配「${escapeHtml(state.appsSearch)}」的应用程序`, `No apps matching "${escapeHtml(state.appsSearch)}"`)
         : state.appsFilter === "unused_90d"
-          ? "当前没有可确认超过 90 天未使用的应用（未索引或从未打开的软件均保守归为未知，避免误判）"
+          ? tr("当前没有可确认超过 90 天未使用的应用（未索引或从未打开的软件均保守归为未知，避免误判）", "No confirmed 90d+ unused apps (unindexed apps are kept safe)")
           : state.appsFilter === "large_500m"
-            ? "当前没有总占用超过 500 MB 的应用程序"
+            ? tr("当前没有总占用超过 500 MB 的应用程序", "No apps over 500 MB found")
             : state.appsFilter === "intel"
-              ? "未检测到仅支持 Intel (Rosetta) 架构的旧应用，本机软件生态非常现代"
-              : "未检测到可展示的应用程序";
+              ? tr("未检测到仅支持 Intel (Rosetta) 架构的旧应用，本机软件生态非常现代", "No Intel-only (Rosetta) apps detected")
+              : tr("未检测到可展示的应用程序", "No applications found");
       slot.innerHTML = `<div class="card empty-state">${emptyMsg}</div>`;
       return;
     }
@@ -711,8 +716,8 @@ export function renderUninstallTab() {
                     ${badgesHtml}
                   </div>
                   <div class="muted tabular" style="margin-top:2px;">
-                    本体 ${app.app_size_human}${app.associated_size_bytes > 0 ? ` + 关联数据 ${app.associated_size_human}` : ""}${
-          app.last_used_label ? ` · ${escapeHtml(app.last_used_label)}` : ""
+                    ${tr(`本体 ${app.app_size_human}`, `App ${app.app_size_human}`)}${app.associated_size_bytes > 0 ? tr(` + 关联数据 ${app.associated_size_human}`, ` + Companion ${app.associated_size_human}`) : ""}${
+          app.last_used_label ? ` · ${escapeHtml(localizeDynamicText(app.last_used_label))}` : ""
         }${
           app.bundle_id ? ` · <span style="opacity:0.78;">${escapeHtml(app.bundle_id)}</span>` : ""
         }
@@ -730,7 +735,7 @@ export function renderUninstallTab() {
       .join("") +
       (hasMoreApps
         ? `<div style="display:flex; justify-content:center; padding-top:6px;">
-             <button type="button" class="btn btn-sm" id="btn-apps-load-more">显示更多应用程序（剩余 ${filtered.length - visibleApps.length} 款）</button>
+             <button type="button" class="btn btn-sm" id="btn-apps-load-more">${tr(`显示更多应用程序（剩余 ${filtered.length - visibleApps.length} 款）`, `Show More Apps (${filtered.length - visibleApps.length} more)`)}</button>
            </div>`
         : "");
 
@@ -805,24 +810,24 @@ export async function runAppsScan() {
   hideAppsScanningChrome();
   renderActionDock("");
   renderScanningOrb(
-    "正在分析已安装软件及配套数据...",
-    "自动关联应用支持目录、缓存与沙盒容器体积，绝不触碰系统应用与代理软件",
+    tr("正在分析已安装软件及配套数据...", "Analyzing Installed Apps & Companion Data..."),
+    tr("自动关联应用支持目录、缓存与沙盒容器体积，绝不触碰系统应用与代理软件", "Mapping support folders & containers while protecting system & proxy apps"),
     async () => {
       await cancelActiveScan(true, token.scanId);
       if (epoch !== state.viewEpoch || state.view !== "leftovers" || state.appsSubTab !== "uninstall") {
         return;
       }
       renderUninstallTab();
-      showToast("已停止当前应用扫描");
+      showToast(tr("已停止当前应用扫描", "App scan stopped"));
     },
     target,
     {
       emblemKey: "apps",
       scanId: token.scanId,
       stages: [
-        "正在扫描应用程序目录与软件配置清单",
-        "正在纯只读识别机器芯片架构",
-        "正在关联软件偏好、容器与支持文件真实占用",
+        tr("正在扫描应用程序目录与软件配置清单", "Scanning Applications & bundle metadata"),
+        tr("正在纯只读识别机器芯片架构", "Detecting Mach-O architecture (ARM64 / Universal / Intel)"),
+        tr("正在关联软件偏好、容器与支持文件真实占用", "Correlating companion Library folders"),
       ],
     }
   );
@@ -886,7 +891,7 @@ export function renderLeftoversView() {
 
   const d = state.leftoverData;
   if (stickyMeta) {
-    stickyMeta.innerHTML = `已对照 <strong>${d.installed_apps_count}</strong> 款软件`;
+    stickyMeta.innerHTML = tr(`已对照 <strong>${d.installed_apps_count}</strong> 款软件`, `Checked <strong>${d.installed_apps_count}</strong> apps`);
   }
   const selectedItems = d.items.filter((i) => state.leftoverSelected.has(i.path) && !i.is_blocked);
   const selCount = selectedItems.length;
@@ -910,7 +915,7 @@ export function renderLeftoversView() {
         : "";
     const inactiveTag =
       item.days_inactive > 0
-        ? `<span class="badge badge-muted">已有 ${item.days_inactive} 天未使用</span>`
+        ? `<span class="badge badge-muted">${tr(`已有 ${item.days_inactive} 天未使用`, `Unused ${item.days_inactive}d`)}</span>`
         : "";
     return `
       <div class="scan-row ${item.is_blocked ? "blocked" : ""}" tabindex="0" data-ql-path="${escapeHtml(item.path)}" data-item-path="${escapeHtml(item.path)}">
@@ -923,12 +928,12 @@ export function renderLeftoversView() {
               <span>${escapeHtml(primaryTitle)}</span>
               ${subIdTag}
               ${inactiveTag}
-              <span class="badge badge-blue">${escapeHtml(item.location_type)}</span>
+              <span class="badge badge-blue">${escapeHtml(localizeDynamicText(item.location_type))}</span>
             </div>
             <div class="path-crumb" title="${escapeHtml(item.path)}">${escapeHtml(formatPathBreadcrumb(item.path))}</div>
-            <div class="scan-explain">${escapeHtml(joinExplain(item.what_is_it, item.after_delete))}</div>
+            <div class="scan-explain">${escapeHtml(joinExplain(localizeDynamicText(item.what_is_it), localizeDynamicText(item.after_delete)))}</div>
             <details class="tech-details">
-              <summary>查看完整路径</summary>
+              <summary>${tr("查看完整路径", "Show Full Path")}</summary>
               <div class="tech-details-body mono">${escapeHtml(item.path)}</div>
             </details>
           </div>
@@ -936,8 +941,8 @@ export function renderLeftoversView() {
         <div class="scan-right">
           <div class="size-tag">${item.size_human}</div>
           <div class="row-actions">
-            <button class="icon-action-btn" data-l-reveal="${idx}" title="在访达中定位">${icons.folder} <span>定位</span></button>
-            <button class="icon-action-btn" data-l-exclude="${idx}" title="永久排除">${icons.ban} <span>排除</span></button>
+            <button class="icon-action-btn" data-l-reveal="${idx}" title="${tr("在访达中定位", "Reveal in Finder")}">${icons.folder} <span>${tr("定位", "Reveal")}</span></button>
+            <button class="icon-action-btn" data-l-exclude="${idx}" title="${tr("永久排除", "Exclude")}">${icons.ban} <span>${tr("排除", "Exclude")}</span></button>
           </div>
         </div>
       </div>
@@ -948,8 +953,8 @@ export function renderLeftoversView() {
     ? `
       <details class="uncertain-drawer">
         <summary class="uncertain-drawer-summary">
-          <span>更多不确定项（共 <strong class="tabular">${lowList.length}</strong> 项 · 体积 ${formatSize(lowBytes)} · 一般无需清理）</span>
-          <span class="muted">点击展开核对 ▾</span>
+          <span>${tr(`更多不确定项（共 <strong class="tabular">${lowList.length}</strong> 项 · 体积 ${formatSize(lowBytes)} · 一般无需清理）`, `Low-Confidence Items (<strong class="tabular">${lowList.length}</strong> · ${formatSize(lowBytes)} · Usually keep)`)}</span>
+          <span class="muted">${tr("点击展开核对 ▾", "Expand ▾")}</span>
         </summary>
         <div class="item-list">
           ${lowList.map(renderLeftoverRow).join("")}
@@ -962,19 +967,19 @@ export function renderLeftoversView() {
     <div class="banner banner-warn">
       <div style="display:flex; align-items:center; gap:9px;">
         <span class="status-dot dot-yellow"></span>
-        <span>已对照 <strong class="tabular">${d.installed_apps_count}</strong> 个已安装软件（近 14 天活跃及未知沙盒已自动隐藏）· 确认残留 <strong class="tabular">${highList.length}</strong> 项 (${formatSize(highBytes)}) · 默认全不勾选，请先核对</span>
+        <span>${tr(`已对照 <strong class="tabular">${d.installed_apps_count}</strong> 个已安装软件（近 14 天活跃及未知沙盒已自动隐藏）· 确认残留 <strong class="tabular">${highList.length}</strong> 项 (${formatSize(highBytes)}) · 默认全不勾选，请先核对`, `Compared <strong class="tabular">${d.installed_apps_count}</strong> installed apps · Found <strong class="tabular">${highList.length}</strong> leftover items (${formatSize(highBytes)}) · Unchecked by default`)}</span>
       </div>
     </div>
     <div class="item-list">
       ${
         visibleHigh.length
           ? visibleHigh.map(renderLeftoverRow).join("")
-          : `<div class="card empty-state">未发现大体积高确信度的已卸载软件残留，当前环境较干净。</div>`
+          : `<div class="card empty-state">${tr("未发现大体积高确信度的已卸载软件残留，当前环境较干净。", "No high-confidence leftovers from uninstalled apps found.")}</div>`
       }
     </div>
     ${
       hasMoreHigh
-        ? `<div class="load-more-row"><button class="btn" id="btn-leftover-more">展开更多 (还有 ${highList.length - visibleHigh.length} 项)</button></div>`
+        ? `<div class="load-more-row"><button class="btn" id="btn-leftover-more">${tr(`展开更多 (还有 ${highList.length - visibleHigh.length} 项)`, `Show More (${highList.length - visibleHigh.length} more)`)}</button></div>`
         : ""
     }
     ${lowDrawerHtml}
@@ -987,11 +992,11 @@ export function renderLeftoversView() {
     renderActionDock(`
       <div class="dock-summary">
         <span class="status-dot ${nextSelCount > 0 ? "dot-yellow" : "dot-muted"}"></span>
-        <span>已选 <strong>${nextSelCount}</strong> 项残余 · 预计移入废纸篓 <strong>${formatSize(nextSelBytes)}</strong></span>
+        <span>${tr(`已选 <strong>${nextSelCount}</strong> 项残余 · 预计移入废纸篓 <strong>${formatSize(nextSelBytes)}</strong>`, `Selected <strong>${nextSelCount}</strong> leftover(s) · Trash <strong>${formatSize(nextSelBytes)}</strong>`)}</span>
       </div>
       <div class="dock-actions">
-        <button class="btn btn-sm" id="btn-leftovers-clear" ${nextSelCount === 0 ? "disabled" : ""}>清空选择</button>
-        <button class="btn btn-danger" id="btn-trash-leftovers" ${nextSelCount === 0 ? "disabled" : ""}>${icons.trash} 移入废纸篓 (${nextSelCount})</button>
+        <button class="btn btn-sm" id="btn-leftovers-clear" ${nextSelCount === 0 ? "disabled" : ""}>${tr("清空选择", "Clear")}</button>
+        <button class="btn btn-danger" id="btn-trash-leftovers" ${nextSelCount === 0 ? "disabled" : ""}>${icons.trash} ${tr(`移入废纸篓 (${nextSelCount})`, `Move to Trash (${nextSelCount})`)}</button>
       </div>
     `);
     const clearLeftBtn = document.getElementById("btn-leftovers-clear");
@@ -1058,23 +1063,23 @@ export async function runLeftoverScan() {
   hideAppsScanningChrome();
   renderActionDock("");
   renderScanningOrb(
-    "正在对照已安装软件列表...",
-    "严格排除系统组件与全部代理软件，只列举孤立遗留数据",
+    tr("正在对照已安装软件列表...", "Matching Against Installed Apps..."),
+    tr("严格排除系统组件与全部代理软件，只列举孤立遗留数据", "Protects system components & proxies; flags orphaned folders only"),
     async () => {
       await cancelActiveScan(true, token.scanId);
       if (epoch !== state.viewEpoch || state.view !== "leftovers" || state.appsSubTab !== "leftovers") {
         return;
       }
       renderLeftoversView();
-      showToast("已停止当前比对");
+      showToast(tr("已停止当前比对", "Scan stopped"));
     },
     target,
     {
       emblemKey: "apps",
       stages: [
-        "正在盘点当前所有已安装应用 Bundle ID",
-        "正在交叉比对支持目录与沙盒容器",
-        "正在按活跃度过滤并锁定系统及代理配置",
+        tr("正在盘点当前所有已安装应用 Bundle ID", "Indexing installed app Bundle IDs"),
+        tr("正在交叉比对支持目录与沙盒容器", "Comparing ~/Library support & containers"),
+        tr("正在按活跃度过滤并锁定系统及代理配置", "Filtering recent activity & locking proxies"),
       ],
     }
   );

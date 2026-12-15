@@ -89,14 +89,7 @@ class DevArtifactsScanner:
             cur_dir, depth = queue.popleft()
             visited_dirs += 1
             if progress_cb and (visited_dirs == 1 or visited_dirs % 25 == 0):
-                progress_cb(
-                    {
-                        "phase": "正在检索工程构建产物",
-                        "current_item": str(cur_dir),
-                        "files_scanned": len(candidates),
-                        "bytes_scanned": 0,
-                    }
-                )
+                progress_cb("正在检索工程构建产物", str(cur_dir), len(candidates), 0)
             try:
                 with os.scandir(cur_dir) as it:
                     for entry in it:
@@ -121,7 +114,7 @@ class DevArtifactsScanner:
                             if depth == 0 and os.path.realpath(cur_dir) == home_real and name_low in _SKIP_ROOT_SEGMENTS:
                                 skipped_count += 1
                                 continue
-                            if name_low == ".git" or name_low in ("library", ".trash"):
+                            if name_low == ".git" or name_low == ".trash" or (depth == 0 and name_low == "library"):
                                 skipped_count += 1
                                 continue
 
@@ -216,14 +209,7 @@ class DevArtifactsScanner:
 
         items.sort(key=lambda x: (-int(x.size_bytes), x.path))
         if progress_cb:
-            progress_cb(
-                {
-                    "phase": "已完成工程构建产物整理",
-                    "current_item": "",
-                    "files_scanned": len(items),
-                    "bytes_scanned": total_bytes,
-                }
-            )
+            progress_cb("已完成工程构建产物整理", "", len(items), total_bytes)
 
         return DevArtifactsScanResponse(
             scanned_at=datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),

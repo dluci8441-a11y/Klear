@@ -471,7 +471,7 @@ export async function loadExternalVolumesAsync(force = false) {
     if (epoch === state.viewEpoch && state.view === "space" && !state.activeScan) {
       const curPath =
         state.spaceSubTab === "dup"
-          ? state.dupTargetPath || "~/Downloads"
+          ? (state.dupMode === "similar" ? state.simTargetPath : state.dupTargetPath) || "~/Downloads"
           : state.spacePath || "~";
       const idleStrip = document.getElementById("space-idle-target-strip");
       if (idleStrip && !state.spaceData && state.spaceSubTab === "lens" && prevJson !== nextJson) {
@@ -1805,6 +1805,9 @@ export async function runSpaceScan(path, opts = {}) {
   if (opts && opts.useCache) {
     const cached = getCachedSpaceScan(path, minLargeMb);
     if (cached) {
+      if (state.activeScan) {
+        cancelActiveScan(true, state.activeScan.scanId).catch(() => {});
+      }
       applySpaceSuccess(cached);
       return;
     }

@@ -685,7 +685,7 @@
       </div>
 
       <div class="hero-badges">
-        <span class="badge version" id="badge-version">v1.7.0</span>
+        <span class="badge version" id="badge-version">v1.7.1</span>
         <span class="badge green" data-i18n="badge_license">GPLv3 Open Source</span>
         <span class="badge" data-i18n="badge_platform">macOS 12+ · Apple Silicon &amp; Intel</span>
       </div>
@@ -696,11 +696,11 @@
       </p>
 
       <div class="dl-panel">
-        <a id="btn-dl-arm64" class="btn-dl" href="https://github.com/dluci8441-a11y/Klear/releases/download/v1.7.0/Klear-v1.7.0-arm64.dmg">
+        <a id="btn-dl-arm64" class="btn-dl" href="https://github.com/dluci8441-a11y/Klear/releases/download/v1.7.1/Klear-v1.7.1-arm64.dmg">
           <span data-i18n="dl_arm64">Download for Apple Silicon</span>
           <span class="rec-tag" id="tag-arm64" style="display:none;" data-i18n="rec_mac">Recommended</span>
         </a>
-        <a id="btn-dl-x86" class="btn-dl" href="https://github.com/dluci8441-a11y/Klear/releases/download/v1.7.0/Klear-v1.7.0-x86_64.dmg">
+        <a id="btn-dl-x86" class="btn-dl" href="https://github.com/dluci8441-a11y/Klear/releases/download/v1.7.1/Klear-v1.7.1-x86_64.dmg">
           <span data-i18n="dl_x86">Download for Intel Mac</span>
           <span class="rec-tag" id="tag-x86" style="display:none;" data-i18n="rec_mac">Recommended</span>
         </a>
@@ -773,7 +773,7 @@ brew install --cask klear</pre>
     <!-- 5 Modules -->
     <section id="modules">
       <div class="section-head">
-        <h2 data-i18n="modules_title">Five Focused Modules in v1.7.0</h2>
+        <h2 data-i18n="modules_title">Five Focused Modules in v1.7.1</h2>
         <p data-i18n="modules_sub">Built for developers, creators, and everyday Mac users who want clarity without bloat.</p>
       </div>
       <div class="modules-grid">
@@ -790,7 +790,7 @@ brew install --cask klear</pre>
         <article class="glass-card span-2">
           <div class="card-icon">🧹</div>
           <h3 data-i18n="m2_title">Junk, Containers/Xcode, 8-App Chat &amp; Local AI Models</h3>
-          <p data-i18n="m2_desc">Safely clears app/HTTP/Apple Mail Downloads caches and dev caches, with read-only CLI guidance for OrbStack, Colima, Podman, Lima, UTM, Docker &amp; Xcode Simulator runtimes. Includes 8-app Chat Cleaner (locking SQLite/MMKV/LevelDB) and per-model AI Models Cleaner (HuggingFace/MLX, LM Studio, ModelScope, Ollama rm).</p>
+          <p data-i18n="m2_desc">Safely clears app/HTTP/Chromium &amp; Apple Mail Downloads caches and dev caches, with read-only CLI guidance for OrbStack, Colima, Podman, Lima, UTM, Docker &amp; Xcode Simulator runtimes. Includes 8-app Chat Cleaner (locking SQLite/MMKV/LevelDB) and per-model AI Models Cleaner (HuggingFace/MLX, LM Studio, ModelScope, Ollama rm).</p>
           <div class="tag-row">
             <span class="mini-tag">OrbStack · Colima · Podman · UTM</span>
             <span class="mini-tag">HuggingFace · LM Studio · Ollama</span>
@@ -924,7 +924,7 @@ brew install --cask klear</pre>
           cap_space: "Dual-ring sunburst, clickable file type bar, external drives, and instant folder history cache.",
           cap_ai: "Per-model HuggingFace/MLX, LM Studio, ModelScope & Ollama CLI breakdown.",
           cap_cleanup: "Mist Light appearance with Junk Cleanup, 8-app Chat Cleaner, and Container/Xcode read-only notices.",
-          modules_title: "Five Focused Modules in v1.7.0",
+          modules_title: "Five Focused Modules in v1.7.1",
           modules_sub: "Built for developers, creators, and everyday Mac users who want clarity without bloat.",
           m1_title: "Smart Scan",
           m1_desc: "Unified 4-stage check of caches, Trash footprint, network & proxy health, and hardware status with a 2×2 review wall.",
@@ -992,7 +992,7 @@ brew install --cask klear</pre>
           cap_space: "双环旭日图、可点击文件类型占比条、安全外接磁盘与毫秒级目录缓存。",
           cap_ai: "按单模型粒度盘点 HuggingFace / MLX、LM Studio、ModelScope 与 Ollama 命令行专清。",
           cap_cleanup: "微雾浅白外观，集合垃圾清理、8 款聊天工具专清与容器/Xcode 运行时只读拆解。",
-          modules_title: "v1.7.0 五大核心模块",
+          modules_title: "v1.7.1 五大核心模块",
           modules_sub: "兼顾普通 Mac 用户与重度开发者，体积轻巧但能力扎实。",
           m1_title: "智能体检",
           m1_desc: "4 阶段一键扫描缓存垃圾、废纸篓占用、网络代理状态与硬件健康，展示 2×2 可解释结果墙。",
@@ -1027,7 +1027,7 @@ brew install --cask klear</pre>
       const state = {
         lang: localStorage.getItem("klear_site_lang") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en"),
         theme: localStorage.getItem("klear_site_theme") || "dark",
-        version: "v1.7.0",
+        version: "v1.7.1",
         arch: "unknown",
         captionKey: "cap_overview"
       };
@@ -1105,7 +1105,7 @@ brew install --cask klear</pre>
           x86Tag.style.display = "none";
           hint.textContent = t.arch_arm64;
         } else {
-          armBtn.classList.add("recommended");
+          armBtn.classList.remove("recommended");
           x86Btn.classList.remove("recommended");
           armTag.style.display = "none";
           x86Tag.style.display = "none";
@@ -1168,7 +1168,7 @@ brew install --cask klear</pre>
       applyTheme(state.theme);
       applyLang(state.lang);
 
-      // Non-blocking live version check with silent fallback to v1.7.0
+      // Non-blocking live version check with silent fallback to v1.7.1
       fetch("https://api.github.com/repos/dluci8441-a11y/Klear/releases/latest")
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {

@@ -217,6 +217,24 @@ export function applyStaticI18nToDOM() {
     }
   }
 
+  const navList = document.getElementById("nav-list");
+  if (navList && typeof navList.setAttribute === "function") {
+    navList.setAttribute("aria-label", lang === "en" ? "Primary Navigation" : "主导航");
+  }
+  const sidebarDock = q(".sidebar-tool-dock");
+  if (sidebarDock && typeof sidebarDock.setAttribute === "function") {
+    sidebarDock.setAttribute("aria-label", lang === "en" ? "Utilities" : "常用工具");
+  }
+  const cmdkDialog = document.getElementById("cmdk-backdrop");
+  if (cmdkDialog && typeof cmdkDialog.setAttribute === "function") {
+    cmdkDialog.setAttribute("aria-label", lang === "en" ? "Quick Command Palette" : "快速命令面板");
+  }
+  const fdaBtn = document.getElementById("btn-fda-settings");
+  if (fdaBtn && typeof fdaBtn.setAttribute === "function") {
+    fdaBtn.setAttribute("title", lang === "en" ? "Open Full Disk Access Settings" : "打开完全磁盘访问权限设置");
+  }
+  const openFda = q("[data-action='open-fda']");
+  if (openFda) openFda.textContent = lang === "en" ? "Grant Access…" : "前往授权…";
   const modalClose = document.getElementById("modal-close");
   if (modalClose && typeof modalClose.setAttribute === "function") {
     modalClose.setAttribute("aria-label", t("modal.close"));
@@ -294,6 +312,30 @@ const DYN_EXACT_EN = new Map([
   ["Apple 芯片原生", "Apple Silicon"],
   ["仅 Intel (Rosetta)", "Intel Only (Rosetta)"],
   ["独立安装", "Standalone"],
+  ["主程序本体", "App Bundle"],
+  ["应用程序", "Applications"],
+  ["微信", "WeChat"],
+  ["企业微信", "WeCom"],
+  ["飞书", "Lark / Feishu"],
+  ["钉钉", "DingTalk"],
+  ["正在读取已安装应用", "Scanning installed applications"],
+  ["正在盘点本地 AI 模型权重", "Scanning local AI model weights"],
+  ["正在扫描工程构建产物", "Scanning developer artifacts"],
+  ["正在检索工程构建产物", "Scanning developer artifacts"],
+  ["已完成工程构建产物整理", "Developer artifacts scan complete"],
+  ["正在识别本地 AI 模型目录", "Scanning local AI model folders"],
+  ["正在解析 Ollama 本地模型清单", "Parsing Ollama manifests"],
+  ["已完成本地 AI 模型盘点", "AI model inventory complete"],
+  ["正在扫描大文件与目录体积", "Scanning directory sizes"],
+  ["正在统计目录体积", "Measuring folder footprint"],
+  ["正在检索重复文件", "Scanning duplicate files"],
+  ["正在扫描常规垃圾与缓存", "Scanning junk & caches"],
+  ["系统/代理锁定", "System / Proxy Locked"],
+  ["只读", "Read-only"],
+  ["正常（已校准）", "Normal (Synced)"],
+  ["时钟略微偏差", "Slight Clock Drift"],
+  ["时钟偏差较大", "Large Clock Skew"],
+  ["全部就绪", "All Ready"],
   ["Time Machine 本地快照", "Time Machine Local Snapshot"],
   ["系统更新/内部还原点", "macOS Update / System Snapshot"],
   ["系统在更新或备份前自动留下的还原点，通常系统会在空间紧张时自动释放；如急需腾出空间可手动清理", "macOS saves these automatic restore points before updates or backups. They are purged automatically when space runs low, or you can thin them manually below."],
@@ -322,6 +364,15 @@ const DYN_REPLACE_EN = [
   [/(\d+) 分钟/g, "$1m"],
   [/(\d+) 核/g, "$1 Cores"],
   [/耗时 (\d+(?:\.\d+)?)s/g, "$1s"],
+  [/软链接应用受保护.*/g, "Symlinked app protected (use `brew uninstall --cask` if managed by Homebrew)"],
+  [/Apple 系统应用受保护，不可卸载/g, "Apple system app is protected and cannot be uninstalled"],
+  [/Klear 自身受保护，不可卸载/g, "Klear itself is protected"],
+  [/检测到「([^」]+)」正在运行，已禁止清理.*/g, "$1 is running — quit the app before cleaning"],
+  [/已自动排除其他厂商软件.*/g, "Shared vendor directories are automatically excluded."],
+  [/软件主程序执行包本身，移入废纸篓后可随时还原/g, "Main application bundle; moves cleanly to macOS Trash"],
+  [/^最近 (\d+) 天使用过$/g, "Used $1d ago"],
+  [/^(\d+) 天前使用过$/g, "Used $1d ago"],
+  [/^今天使用过$/g, "Used today"],
 ];
 
 export function localizeDynamicText(text) {
@@ -334,4 +385,8 @@ export function localizeDynamicText(text) {
     out = out.replace(pat, rep);
   }
   return out;
+}
+
+if (typeof window !== "undefined") {
+  window.KlearLocalizeDynamicText = localizeDynamicText;
 }

@@ -250,9 +250,12 @@ window.KlearCharts = {
         const w = Math.max(3, Math.round((entry.size_bytes / maxBytes) * 100));
         const color = idx < 10 ? SUNBURST_PALETTE[idx % SUNBURST_PALETTE.length] : "#8E8E93";
         const isChecked = Boolean(selectedSet && entry.can_trash && selectedSet.has(entry.path));
+        const lockReason = window.KlearLocalizeDynamicText
+          ? window.KlearLocalizeDynamicText(entry.block_reason || "")
+          : entry.block_reason || "";
         const leadControl = entry.can_trash
           ? `<input type="checkbox" class="space-cb" data-space-sel="${idx}" ${isChecked ? "checked" : ""} aria-label="${en ? "Select" : "选择"} ${escapeHtml(entry.name)}" />`
-          : `<span class="space-lock-cell" title="${escapeHtml(entry.block_reason || (en ? "Protected by system or privacy rules" : "受系统或隐私保护"))}" aria-label="${en ? "Protected" : "受保护"}">${icons.lock || ""}</span>`;
+          : `<span class="space-lock-cell" title="${escapeHtml(lockReason || (en ? "Protected by system or privacy rules" : "受系统或隐私保护"))}" aria-label="${en ? "Protected" : "受保护"}">${icons.lock || ""}</span>`;
         const qlAttr = !entry.is_dir ? ` data-ql-path="${escapeHtml(entry.path)}"` : "";
         return `
           <div class="scan-row space-row" tabindex="0"${qlAttr} data-sunburst-idx="${idx < 10 ? idx : -1}" data-space-idx="${idx}" data-is-dir="${entry.is_dir ? "1" : "0"}" data-can-trash="${entry.can_trash ? "1" : "0"}" data-item-path="${escapeHtml(entry.path)}" style="align-items:center; padding:9px 14px;">
@@ -286,7 +289,7 @@ window.KlearCharts = {
                 ${
                   entry.can_trash
                     ? `<button class="icon-action-btn danger" data-space-trash="${idx}" title="${en ? "Move to Trash" : "移入废纸篓"}">${icons.trash || ""} <span>${en ? "Move to Trash" : "移入废纸篓"}</span></button>`
-                    : `<span class="badge badge-muted" title="${escapeHtml(entry.block_reason || (en ? "Protected" : "受保护"))}">${en ? "Protected" : "受保护"}</span>`
+                    : `<span class="badge badge-muted" title="${escapeHtml(lockReason || (en ? "Protected" : "受保护"))}">${en ? "Protected" : "受保护"}</span>`
                 }
               </div>
             </div>
@@ -322,9 +325,9 @@ window.KlearCharts = {
     const strokeCol = lastDelta > 0 ? "var(--yellow)" : "var(--green)";
     const gradId = compact ? "klearTrendSparkCompact" : "klearTrendSparkWide";
     const en = _isEnChart();
-    const aria = en
+    const aria = opts.ariaLabel || (en
       ? `Storage trend over ${recentPoints.length} snapshots`
-      : `最近 ${recentPoints.length} 次记录的存储趋势曲线`;
+      : `最近 ${recentPoints.length} 次记录的存储趋势曲线`);
 
     return `
       <svg class="trend-spark-svg ${compact ? "is-compact" : "is-wide"}" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(aria)}">

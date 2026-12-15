@@ -6,7 +6,7 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT_DIR"
 
 APP_BUNDLE="${1:-$ROOT_DIR/dist/Klear.app}"
-DEFAULT_VER="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo 1.0.1)"
+DEFAULT_VER="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION" 2>/dev/null || echo 1.7.1)"
 RAW_VERSION="${2:-${KLEAR_VERSION:-v${DEFAULT_VER#v}}}"
 ARCH="${3:-${KLEAR_ARCH:-$(uname -m)}}"
 

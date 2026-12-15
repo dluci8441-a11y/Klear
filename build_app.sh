@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
 MAKE_DMG=0
-DEFAULT_VER="$(tr -d '[:space:]' < "$SCRIPT_DIR/VERSION" 2>/dev/null || echo 1.0.2)"
+DEFAULT_VER="$(tr -d '[:space:]' < "$SCRIPT_DIR/VERSION" 2>/dev/null || echo 1.7.1)"
 RAW_VERSION="${KLEAR_VERSION:-$DEFAULT_VER}"
 VERSION_EXPLICIT=0
 TARGET_ARCH="${KLEAR_ARCH:-$(uname -m)}"

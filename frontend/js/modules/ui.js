@@ -183,21 +183,21 @@ export async function handleGracefulQuit(btn, { bundleId, appName, onExited }) {
   if (!btn || btn.disabled) return;
   const prevHtml = btn.innerHTML;
   btn.disabled = true;
-  btn.innerHTML = `<span class="btn-spinner"></span> 正在请求退出...`;
+  btn.innerHTML = `<span class="btn-spinner"></span> ${tr("正在请求退出...", "Quitting...")}`;
   try {
     const res = await api.quitApp(bundleId || null, appName || null);
     if (res && res.exited) {
-      showToast(res.message || "已安全退出，正在刷新...");
+      showToast(res.message || tr("已安全退出，正在刷新...", "App closed. Refreshing..."));
       if (typeof onExited === "function") await onExited();
     } else {
       showToast(
-        (res && res.message) || "已发送安全退出请求，该软件可能有未保存的窗口，请先处理后再刷新"
+        (res && res.message) || tr("已发送安全退出请求，该软件可能有未保存的窗口，请先处理后再刷新", "Quit signal sent; save any open windows and refresh")
       );
       btn.disabled = false;
       btn.innerHTML = prevHtml;
     }
   } catch (err) {
-    showToast((err && err.message) || "未能发送安全退出请求");
+    showToast((err && err.message) || tr("未能发送安全退出请求", "Failed to send quit request"));
     btn.disabled = false;
     btn.innerHTML = prevHtml;
   }
@@ -444,7 +444,7 @@ export function showToast(msg, opts = {}) {
       if (btn.disabled) return;
       btn.disabled = true;
       if (timer) clearTimeout(timer);
-      btn.innerHTML = `<span class="btn-spinner"></span> 还原中...`;
+      btn.innerHTML = `<span class="btn-spinner"></span> ${tr("还原中...", "Restoring...")}`;
       try {
         await opts.onAction();
       } finally {
@@ -663,7 +663,7 @@ export function formatPathBreadcrumb(fullPath) {
 export function joinExplain(primary, secondary) {
   const a = String(primary || "").trim().replace(/[。；;·\s]+$/u, "");
   const b = String(secondary || "").trim();
-  if (a && b) return `${a}；${b}`;
+  if (a && b) return `${a}${tr("；", "; ")}${b}`;
   return a || b;
 }
 
@@ -750,6 +750,28 @@ export async function cancelActiveScan(notifyServer = true, onlyScanId = null) {
     state.chatScanId = null;
     state.chatLoading = false;
   }
+  const cancelledDevScanId = state.devScanId;
+  if (state.devScanController) {
+    try {
+      state.devScanController.abort();
+    } catch (_err) {
+      // Ignore abort error
+    }
+    state.devScanController = null;
+    state.devScanId = null;
+    state.devArtifactsLoading = false;
+  }
+  const cancelledAiScanId = state.aiModelsScanId;
+  if (state.aiModelsScanController) {
+    try {
+      state.aiModelsScanController.abort();
+    } catch (_err) {
+      // Ignore abort error
+    }
+    state.aiModelsScanController = null;
+    state.aiModelsScanId = null;
+    state.aiModelsLoading = false;
+  }
   state.cleanupScanning = false;
   if (notifyServer) {
     if (cancelledScanId) {
@@ -757,6 +779,12 @@ export async function cancelActiveScan(notifyServer = true, onlyScanId = null) {
     }
     if (cancelledChatScanId && cancelledChatScanId !== cancelledScanId) {
       await api.cancelScan(cancelledChatScanId);
+    }
+    if (cancelledDevScanId && cancelledDevScanId !== cancelledScanId) {
+      await api.cancelScan(cancelledDevScanId);
+    }
+    if (cancelledAiScanId && cancelledAiScanId !== cancelledScanId) {
+      await api.cancelScan(cancelledAiScanId);
     }
   }
 }
@@ -860,7 +888,7 @@ export function renderImmersiveStageHtml({
   features = [],
   extraHtml = "",
   ctaId = "",
-  ctaLabel = "扫描",
+  ctaLabel = tr("扫描", "Scan"),
   ctaAria = "",
   ctaSubLabel = "",
   footnoteHtml = "",
@@ -1040,12 +1068,16 @@ export function renderScanningOrb(title, subtitle, onCancel, targetEl = null, op
         if (!curStageEl || !state.activeScan || state.activeScan.scanId !== scanId) return;
         if (p && p.found && (p.phase || Number(p.files_scanned) > 0)) {
           hasLiveServerProgress = true;
-          const itemTxt = p.current_item ? `：${p.current_item}` : "";
+          const phaseTxt = localizeDynamicText(p.phase || stages[0]);
+          const itemTxt = p.current_item ? `${tr("：", ": ")}${p.current_item}` : "";
           const countTxt =
             Number(p.files_scanned) > 0
-              ? `（已扫 ${Number(p.files_scanned).toLocaleString()} 项${Number(p.bytes_scanned) > 0 ? ` · ${p.bytes_human || formatSize(p.bytes_scanned)}` : ""}）`
+              ? tr(
+                  `（已扫 ${Number(p.files_scanned).toLocaleString()} 项${Number(p.bytes_scanned) > 0 ? ` · ${p.bytes_human || formatSize(p.bytes_scanned)}` : ""}）`,
+                  ` (${Number(p.files_scanned).toLocaleString()} items${Number(p.bytes_scanned) > 0 ? ` · ${p.bytes_human || formatSize(p.bytes_scanned)}` : ""})`
+                )
               : "";
-          curStageEl.textContent = `${p.phase || stages[0]}${itemTxt}${countTxt}`;
+          curStageEl.textContent = `${phaseTxt}${itemTxt}${countTxt}`;
         }
         if (p && p.found === true && p.done === true && runtime.activeScanProgressPollTimer !== null) {
           clearInterval(runtime.activeScanProgressPollTimer);
@@ -1080,7 +1112,7 @@ export function renderSkeletonCards(
         </div>
         ${
           onCancel
-            ? `<button class="btn btn-sm" id="btn-stop-scan">${icons.stop} 停止扫描</button>`
+            ? `<button class="btn btn-sm" id="btn-stop-scan">${icons.stop} ${tr("停止扫描", "Stop Scan")}</button>`
             : ""
         }
       </div>
@@ -1203,6 +1235,8 @@ export function invalidateAfterDataMutation({
   invalidateApps = false,
   invalidateLeftovers = false,
   invalidateLaunchAgents = false,
+  invalidateDevArtifacts = false,
+  invalidateAiModels = false,
 } = {}) {
   if (invalidateOverview) {
     state.overview = null;
@@ -1238,6 +1272,14 @@ export function invalidateAfterDataMutation({
   if (invalidateLaunchAgents) {
     state.launchAgentsData = null;
     state.launchAgentsSelected.clear();
+  }
+  if (invalidateDevArtifacts) {
+    state.devArtifactsData = null;
+    state.devArtifactsSelected.clear();
+  }
+  if (invalidateAiModels) {
+    state.aiModelsData = null;
+    state.aiModelsSelected.clear();
   }
 }
 

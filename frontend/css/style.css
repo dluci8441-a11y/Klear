@@ -3113,9 +3113,12 @@ html[data-theme="dark"] .sunburst-slice {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
 }
 
 .modal-body {
+  flex: 1;
+  min-height: 0;
   padding: 16px 18px;
   overflow-y: auto;
   display: flex;
@@ -3129,6 +3132,7 @@ html[data-theme="dark"] .sunburst-slice {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .icon-close {
@@ -3992,24 +3996,34 @@ html[data-theme="dark"] .sticky-bar {
   overflow-y: auto;
 }
 
-.modal-card.modal-chat {
+.modal-card.modal-chat,
+.modal-card.modal-dev-artifacts,
+.modal-card.modal-ai-models {
   max-width: 780px;
   height: min(84vh, 720px);
   max-height: 84vh;
 }
 
 .modal-card.modal-chat .modal-header,
-.modal-card.modal-chat .modal-footer {
+.modal-card.modal-chat .modal-footer,
+.modal-card.modal-dev-artifacts .modal-header,
+.modal-card.modal-dev-artifacts .modal-footer,
+.modal-card.modal-ai-models .modal-header,
+.modal-card.modal-ai-models .modal-footer {
   flex-shrink: 0;
 }
 
-.modal-card.modal-chat .modal-footer {
+.modal-card.modal-chat .modal-footer,
+.modal-card.modal-dev-artifacts .modal-footer,
+.modal-card.modal-ai-models .modal-footer {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
 }
 
-.modal-card.modal-chat .modal-body {
+.modal-card.modal-chat .modal-body,
+.modal-card.modal-dev-artifacts .modal-body,
+.modal-card.modal-ai-models .modal-body {
   flex: 1;
   min-height: 0;
   padding: 0;
@@ -5192,6 +5206,7 @@ html[data-theme="dark"] .drop-overlay {
   text-overflow: ellipsis;
 }
 
+.cmdk-kbd,
 .sidebar-cmdk-kbd {
   font-size: 10.5px;
   font-weight: 600;
@@ -5215,6 +5230,7 @@ html[data-theme="light"] .sidebar-cmdk-btn:hover {
   color: var(--text-primary);
 }
 
+html[data-theme="light"] .cmdk-kbd,
 html[data-theme="light"] .sidebar-cmdk-kbd {
   background: rgba(15, 23, 42, 0.05);
   border-color: rgba(15, 23, 42, 0.10);
@@ -5229,6 +5245,7 @@ html[data-theme="light"] .sidebar-cmdk-kbd {
 }
 
 .app-shell.is-sidebar-collapsed .sidebar-cmdk-label,
+.app-shell.is-sidebar-collapsed .cmdk-kbd,
 .app-shell.is-sidebar-collapsed .sidebar-cmdk-kbd {
   display: none;
 }

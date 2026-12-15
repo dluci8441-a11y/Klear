@@ -251,13 +251,13 @@ export function buildCommandPaletteItems() {
     { id: "nav-la", group: grpNav, title: tr("前往：开机自启项体检", "Go to: Login & Startup Items"), aliases: "应用管理 自启 后台 launch agents", hint: tr("应用", "Apps"), icon: icons.settings, action: () => { state.appsSubTab = "launch_agents"; appHooks.switchView("leftovers"); } },
     { id: "nav-network", group: grpNav, title: tr("前往：网络诊断", "Go to: Network Diagnostics"), aliases: "网络与代理 代理 端口 测速 network proxy", hint: "⌘5", icon: icons.wifi, action: () => appHooks.switchView("network") },
 
-    { id: "act-smart", group: grpScan, title: tr("一键全面体检（智能体检）", "Run Smart Checkup"), hint: tr("操作", "Action"), icon: icons.sparkleHero, action: () => { appHooks.switchView("overview"); setTimeout(() => appHooks.runSmartScan(), 40); } },
-    { id: "act-cleanup", group: grpScan, title: tr("开始扫描垃圾清理", "Scan Junk & Caches"), aliases: "扫描垃圾与缓存", hint: tr("操作", "Action"), icon: icons.search, action: () => { appHooks.switchView("cleanup"); setTimeout(() => appHooks.runCleanupScan(), 40); } },
-    { id: "act-space-home", group: grpScan, title: tr("分析主目录空间占比", "Analyze Home Folder Space"), hint: tr("操作", "Action"), icon: icons.home, action: () => { state.spaceSubTab = "lens"; appHooks.switchView("space"); setTimeout(() => appHooks.runSpaceScan("~"), 40); } },
+    { id: "act-smart", group: grpScan, title: tr("一键全面体检（智能体检）", "Run Smart Checkup"), hint: tr("操作", "Action"), icon: icons.sparkleHero, action: () => { appHooks.switchView("overview"); const ep = state.viewEpoch; setTimeout(() => { if (ep === state.viewEpoch && state.view === "overview") appHooks.runSmartScan(); }, 40); } },
+    { id: "act-cleanup", group: grpScan, title: tr("开始扫描垃圾清理", "Scan Junk & Caches"), aliases: "扫描垃圾与缓存", hint: tr("操作", "Action"), icon: icons.search, action: () => { appHooks.switchView("cleanup"); const ep = state.viewEpoch; setTimeout(() => { if (ep === state.viewEpoch && state.view === "cleanup") appHooks.runCleanupScan(); }, 40); } },
+    { id: "act-space-home", group: grpScan, title: tr("分析主目录空间占比", "Analyze Home Folder Space"), hint: tr("操作", "Action"), icon: icons.home, action: () => { state.spaceSubTab = "lens"; appHooks.switchView("space"); const ep = state.viewEpoch; setTimeout(() => { if (ep === state.viewEpoch && state.view === "space") appHooks.runSpaceScan("~"); }, 40); } },
     { id: "act-space-pick", group: grpScan, title: tr("选择文件夹进行空间透视…", "Choose Folder to Analyze…"), aliases: "打开文件夹 选取目录 空间分析", hint: "⌘O", icon: icons.folder, action: () => appHooks.openFolderForSpaceScan && appHooks.openFolderForSpaceScan() },
-    { id: "act-apps", group: grpScan, title: tr("扫描本机已安装应用（含芯片架构识别）", "Scan Installed Apps (with Chip Architecture)"), hint: tr("操作", "Action"), icon: icons.search, action: () => { state.appsSubTab = "uninstall"; appHooks.switchView("leftovers"); setTimeout(() => appHooks.runAppsScan(), 40); } },
-    { id: "act-la", group: grpScan, title: tr("检查开机自启项", "Scan Launch Agents"), hint: tr("操作", "Action"), icon: icons.settings, action: () => { state.appsSubTab = "launch_agents"; appHooks.switchView("leftovers"); setTimeout(() => appHooks.runLaunchAgentsScan(), 40); } },
-    { id: "act-net-diag", group: grpScan, title: tr("运行 3 秒四段式网络诊断", "Run 3s 4-Stage Network Diagnostics"), hint: tr("操作", "Action"), icon: icons.wifi, action: () => { appHooks.switchView("network"); setTimeout(() => appHooks.runNetworkDiagnose(), 60); } },
+    { id: "act-apps", group: grpScan, title: tr("扫描本机已安装应用（含芯片架构识别）", "Scan Installed Apps (with Chip Architecture)"), hint: tr("操作", "Action"), icon: icons.search, action: () => { state.appsSubTab = "uninstall"; appHooks.switchView("leftovers"); const ep = state.viewEpoch; setTimeout(() => { if (ep === state.viewEpoch && state.view === "leftovers") appHooks.runAppsScan(); }, 40); } },
+    { id: "act-la", group: grpScan, title: tr("检查开机自启项", "Scan Launch Agents"), hint: tr("操作", "Action"), icon: icons.settings, action: () => { state.appsSubTab = "launch_agents"; appHooks.switchView("leftovers"); const ep = state.viewEpoch; setTimeout(() => { if (ep === state.viewEpoch && state.view === "leftovers") appHooks.runLaunchAgentsScan(); }, 40); } },
+    { id: "act-net-diag", group: grpScan, title: tr("运行 3 秒四段式网络诊断", "Run 3s 4-Stage Network Diagnostics"), hint: tr("操作", "Action"), icon: icons.wifi, action: () => { appHooks.switchView("network"); const ep = state.viewEpoch; setTimeout(() => { if (ep === state.viewEpoch && state.view === "network") appHooks.runNetworkDiagnose(); }, 60); } },
     { id: "act-dns", group: grpTool, title: tr("刷新系统 DNS 缓存", "Flush System DNS Cache"), hint: tr("网络", "Network"), icon: icons.refresh, action: async () => { try { const r = await api.flushDns(); showToast(r.message); } catch (err) { showToast(err.message); } } },
     { id: "act-diag-copy", group: grpTool, title: tr("复制本机只读诊断摘要", "Copy Read-Only System Diagnostics Summary"), hint: tr("剪贴板", "Clipboard"), icon: icons.copy, action: () => window.__klearCopyDiagSummary && window.__klearCopyDiagSummary() },
     { id: "act-export-config", group: grpTool, title: tr("导出偏好与排除配置 (.json)", "Export Preferences & Exclusions (.json)"), aliases: "备份 迁移 导出 backup export config", hint: tr("导出", "Export"), icon: icons.copy, action: () => exportConfigBackup() },
@@ -290,7 +290,7 @@ export function buildCommandPaletteItems() {
       subtitle: pinPath,
       hint: tr("目录", "Folder"),
       icon: icons.pin,
-      action: () => { state.spaceSubTab = "lens"; appHooks.switchView("space"); setTimeout(() => appHooks.runSpaceScan(pinPath), 40); },
+      action: () => { state.spaceSubTab = "lens"; appHooks.switchView("space"); const ep = state.viewEpoch; setTimeout(() => { if (ep === state.viewEpoch && state.view === "space") appHooks.runSpaceScan(pinPath); }, 40); },
     });
   });
 
@@ -301,17 +301,18 @@ export function buildCommandPaletteItems() {
         id: `app-${appItem.id}`,
         group: tr("已缓存应用", "Cached Apps"),
         title: label,
-        subtitle: `${appItem.arch_label || tr("macOS 应用", "macOS App")} · ${appItem.total_size_human || ""}`,
+        subtitle: `${localizeDynamicText(appItem.arch_label || "") || tr("macOS 应用", "macOS App")} · ${appItem.total_size_human || ""}`,
         hint: appItem.is_protected ? tr("受保护", "Protected") : tr("卸载详情", "Details"),
         icon: icons.archive,
         action: () => {
           state.appsSubTab = "uninstall";
           appHooks.switchView("leftovers");
+          const ep = state.viewEpoch;
           if (!appItem.is_protected) {
-            setTimeout(() => appHooks.openAppUninstallModal(appItem), 60);
+            setTimeout(() => { if (ep === state.viewEpoch && state.view === "leftovers") appHooks.openAppUninstallModal(appItem); }, 60);
           } else {
             state.appsSearch = label;
-            setTimeout(() => appHooks.renderUninstallTab(), 40);
+            setTimeout(() => { if (ep === state.viewEpoch && state.view === "leftovers") appHooks.renderUninstallTab(); }, 40);
           }
         },
       });
@@ -608,6 +609,14 @@ export function handleGlobalKeydown(e) {
     }
     if (e.key === ",") {
       if (trashLocked) return;
+      if (modalOpen) {
+        const mc = document.querySelector("#modal-backdrop .modal-card");
+        if (mc && mc.classList.contains("modal-prefs")) {
+          e.preventDefault();
+          closeModal();
+        }
+        return;
+      }
       e.preventDefault();
       if (appHooks.openPreferencesModal) appHooks.openPreferencesModal();
       return;
@@ -629,18 +638,21 @@ export function handleGlobalKeydown(e) {
       return;
     }
     if (k === "f") {
-      const target =
-        document.getElementById("cleanup-search-input") ||
-        document.getElementById("space-large-search") ||
-        document.getElementById("app-search-input") ||
-        document.getElementById("net-port-search");
+      const target = modalOpen
+        ? document.getElementById("history-search-input")
+        : (
+            document.getElementById("cleanup-search-input") ||
+            document.getElementById("space-large-search") ||
+            document.getElementById("app-search-input") ||
+            document.getElementById("net-port-search")
+          );
       if (target) {
         e.preventDefault();
         target.focus();
         if (typeof target.select === "function") target.select();
       }
     } else if (k === "r") {
-      if (trashLocked) return;
+      if (trashLocked || modalOpen) return;
       e.preventDefault();
       if (appHooks.refreshCurrentView) appHooks.refreshCurrentView();
     }
@@ -666,6 +678,7 @@ export function handleGlobalKeydown(e) {
       "#btn-dup-trash",
       "#btn-sim-trash",
       "#btn-trash-leftovers",
+      "#btn-la-trash",
     ];
     const findDockBtn = () => dockSelectors.map((sel) => document.querySelector(sel)).find(Boolean) || null;
     let dockBtn = findDockBtn();

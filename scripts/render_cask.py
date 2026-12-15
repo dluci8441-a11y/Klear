@@ -34,8 +34,11 @@ def render_cask_text(version: str, arm64_sha: str, x86_64_sha: str) -> str:
         f"\n"
         f"  zap trash: [\n"
         f'    "~/Library/Application Support/Klear",\n'
-        f'    "~/Library/Caches/Klear",\n'
+        f'    "~/Library/Logs/Klear",\n'
+        f'    "~/Library/Caches/com.klear.app",\n'
+        f'    "~/Library/WebKit/com.klear.app",\n'
         f'    "~/Library/Preferences/com.klear.app.plist",\n'
+        f'    "~/Library/Saved Application State/com.klear.app.savedState",\n'
         f"  ]\n"
         f"\n"
         f"  caveats <<~EOS\n"

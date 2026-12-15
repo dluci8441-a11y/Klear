@@ -86,14 +86,7 @@ class AIModelsScanner:
         dir_candidates: list[dict[str, Any]] = []
 
         if progress_cb:
-            progress_cb(
-                {
-                    "phase": "正在识别本地 AI 模型目录",
-                    "current_item": "HuggingFace / LM Studio / ModelScope",
-                    "files_scanned": 0,
-                    "bytes_scanned": 0,
-                }
-            )
+            progress_cb("正在识别本地 AI 模型目录", "HuggingFace / LM Studio / ModelScope", 0, 0)
 
         # 1. HuggingFace / MLX hubs
         for hub_rel in (".cache/huggingface/hub", "Library/Caches/huggingface/hub"):
@@ -280,14 +273,7 @@ class AIModelsScanner:
         blobs_root = ollama_root / "blobs"
         if safe_stat_status(manifests_root) == "dir":
             if progress_cb:
-                progress_cb(
-                    {
-                        "phase": "正在解析 Ollama 本地模型清单",
-                        "current_item": str(manifests_root),
-                        "files_scanned": len(items),
-                        "bytes_scanned": total_bytes,
-                    }
-                )
+                progress_cb("正在解析 Ollama 本地模型清单", str(manifests_root), len(items), total_bytes)
             for dirpath, _dirnames, filenames in os.walk(manifests_root, followlinks=False):
                 _check_cancel()
                 for fname in filenames:
@@ -378,14 +364,7 @@ class AIModelsScanner:
 
         items.sort(key=lambda x: (-int(x.size_bytes), x.name.lower(), x.path))
         if progress_cb:
-            progress_cb(
-                {
-                    "phase": "已完成本地 AI 模型盘点",
-                    "current_item": "",
-                    "files_scanned": len(items),
-                    "bytes_scanned": total_bytes,
-                }
-            )
+            progress_cb("已完成本地 AI 模型盘点", "", len(items), total_bytes)
 
         return AIModelsScanResponse(
             scanned_at=datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),

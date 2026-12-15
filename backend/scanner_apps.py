@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import plistlib
 import re
@@ -712,8 +713,41 @@ class AppScanner:
         """Map installed Homebrew Cask .app bundle names/stems to cask tokens without invoking brew CLI."""
         app_to_token: dict[str, str] = {}
         caskroom_reals: list[str] = []
-        app_rb_re = re.compile(r"""(?:^|\s)app\s+["']([^"']+\.app)["']""", re.MULTILINE)
-        app_json_re = re.compile(r'"([^"\\]+\.app)"')
+        app_rb_re = re.compile(
+            r"""(?:^|\s)app\s+["']([^"']+\.app)["'](?:[^\n#]*?target:\s*["']([^"']+\.app)["'])?""",
+            re.MULTILINE,
+        )
+
+        def _extract_json_apps(txt: str) -> list[str]:
+            found: list[str] = []
+            try:
+                data = json.loads(txt)
+            except Exception:
+                return found
+            if not isinstance(data, dict):
+                return found
+            artifacts = data.get("artifacts")
+            if not isinstance(artifacts, list):
+                return found
+            for art in artifacts:
+                if not isinstance(art, dict):
+                    continue
+                app_val = art.get("app")
+                if not isinstance(app_val, list):
+                    continue
+                target_name = ""
+                source_name = ""
+                for elem in app_val:
+                    if isinstance(elem, str) and elem.strip().lower().endswith(".app") and not source_name:
+                        source_name = elem.strip()
+                    elif isinstance(elem, dict):
+                        tgt = elem.get("target")
+                        if isinstance(tgt, str) and tgt.strip().lower().endswith(".app"):
+                            target_name = tgt.strip()
+                chosen = target_name or source_name
+                if chosen:
+                    found.append(chosen)
+            return found
 
         for cr_dir in caskroom_dirs:
             if not cr_dir.exists() or not cr_dir.is_dir():
@@ -742,10 +776,13 @@ class AppScanner:
                                 if not (low_fn.endswith(".rb") or low_fn.endswith(".json")):
                                     continue
                                 try:
-                                    txt = Path(os.path.join(root, fn)).read_text(encoding="utf-8", errors="ignore")[:32768]
+                                    txt = Path(os.path.join(root, fn)).read_text(encoding="utf-8", errors="ignore")
                                 except OSError:
                                     continue
-                                matches = app_rb_re.findall(txt) if low_fn.endswith(".rb") else app_json_re.findall(txt)
+                                if low_fn.endswith(".rb"):
+                                    matches = [(tgt or src) for src, tgt in app_rb_re.findall(txt)]
+                                else:
+                                    matches = _extract_json_apps(txt)
                                 for raw_app in matches:
                                     base = os.path.basename(raw_app.strip()).lower()
                                     if base.endswith(".app"):

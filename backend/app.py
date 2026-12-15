@@ -139,7 +139,7 @@ def _read_app_version() -> str:
                     return raw
         except OSError:
             continue
-    return "1.0.1"
+    return "1.7.1"
 
 
 APP_VERSION = _read_app_version()
@@ -570,25 +570,6 @@ def create_app(
             finish_progress()
             _unregister_cancel(sid, cancel_ev)
 
-    @app.get("/api/scan/ai-models")
-    def scan_ai_models(
-        min_size_kb: int = Query(default=1024, ge=0, le=1048576),
-        scan_id: str | None = Query(default=None),
-    ) -> Any:
-        sid, cancel_ev = _register_cancel(scan_id)
-        progress_cb, finish_progress = _init_progress(sid, phase="正在盘点本地 AI 模型权重")
-        try:
-            return ai_models_scanner.scan(
-                min_size_bytes=int(min_size_kb) * 1024,
-                cancel_event=cancel_ev,
-                progress_cb=progress_cb,
-            )
-        except ScanCancelledError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        finally:
-            finish_progress()
-            _unregister_cancel(sid, cancel_ev)
-
     @app.post("/api/scan/duplicates")
     def scan_duplicates(
         req: DuplicateScanRequest,
@@ -607,25 +588,6 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        finally:
-            finish_progress()
-            _unregister_cancel(sid, cancel_ev)
-
-    @app.get("/api/scan/ai-models")
-    def scan_ai_models(
-        min_size_kb: int = Query(default=1024, ge=0, le=1048576),
-        scan_id: str | None = Query(default=None),
-    ) -> Any:
-        sid, cancel_ev = _register_cancel(scan_id)
-        progress_cb, finish_progress = _init_progress(sid, phase="正在盘点本地 AI 模型权重")
-        try:
-            return ai_models_scanner.scan(
-                min_size_bytes=int(min_size_kb) * 1024,
-                cancel_event=cancel_ev,
-                progress_cb=progress_cb,
-            )
-        except ScanCancelledError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
         finally:
             finish_progress()
             _unregister_cancel(sid, cancel_ev)
@@ -675,25 +637,6 @@ def create_app(
         progress_cb, finish_progress = _init_progress(sid, phase="正在读取已安装应用")
         try:
             return app_scanner.scan_installed_apps(cancel_event=cancel_ev, progress_cb=progress_cb)
-        except ScanCancelledError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        finally:
-            finish_progress()
-            _unregister_cancel(sid, cancel_ev)
-
-    @app.get("/api/scan/ai-models")
-    def scan_ai_models(
-        min_size_kb: int = Query(default=1024, ge=0, le=1048576),
-        scan_id: str | None = Query(default=None),
-    ) -> Any:
-        sid, cancel_ev = _register_cancel(scan_id)
-        progress_cb, finish_progress = _init_progress(sid, phase="正在盘点本地 AI 模型权重")
-        try:
-            return ai_models_scanner.scan(
-                min_size_bytes=int(min_size_kb) * 1024,
-                cancel_event=cancel_ev,
-                progress_cb=progress_cb,
-            )
         except ScanCancelledError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         finally:
@@ -986,7 +929,8 @@ def create_app(
         mem = ov.get("memory") or {}
         trash = ov.get("trash") or {}
         net_sum = ov.get("network_summary") or {}
-        fda = ov.get("fda") or {}
+        fda = ov.get("permissions") or {}
+        hw_basic = hw.get("basic") or {}
 
         sanitized_payload = {
             "report_type": "klear-sanitized-diagnostic-v1",
@@ -995,8 +939,8 @@ def create_app(
             "system": {
                 "macos_version": str(machine.get("macos_version") or ""),
                 "arch": str(machine.get("arch") or ""),
-                "model": _sanitize_report_text(str((hw.get("overview") or {}).get("model_name") or "")),
-                "chip": _sanitize_report_text(str((hw.get("overview") or {}).get("chip") or "")),
+                "model": _sanitize_report_text(str(hw_basic.get("machine_name") or "")),
+                "chip": _sanitize_report_text(str(hw_basic.get("chip_name") or "")),
                 "full_disk_access": bool(fda.get("full_disk_access")),
             },
             "disk": {

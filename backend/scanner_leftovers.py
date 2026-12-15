@@ -422,18 +422,18 @@ def build_installed_app_index(app_dirs: list[Path] | None = None) -> InstalledAp
         try:
             for entry in os.scandir(root):
                 ep = Path(entry.path)
-                if entry.is_dir(follow_symlinks=False):
-                    if ep.suffix.lower() == ".app":
+                if ep.suffix.lower() == ".app":
+                    if entry.is_dir(follow_symlinks=True):
                         _collect_plist_into_index(ep, index, seen_apps)
-                    else:
-                        # Scan one subfolder level (e.g. /Applications/Utilities or JetBrains Toolbox)
-                        try:
-                            for sub in os.scandir(ep):
-                                sub_p = Path(sub.path)
-                                if sub.is_dir(follow_symlinks=False) and sub_p.suffix.lower() == ".app":
-                                    _collect_plist_into_index(sub_p, index, seen_apps)
-                        except OSError:
-                            continue
+                elif entry.is_dir(follow_symlinks=False):
+                    # Scan one subfolder level (e.g. /Applications/Utilities or JetBrains Toolbox)
+                    try:
+                        for sub in os.scandir(ep):
+                            sub_p = Path(sub.path)
+                            if sub_p.suffix.lower() == ".app" and sub.is_dir(follow_symlinks=True):
+                                _collect_plist_into_index(sub_p, index, seen_apps)
+                    except OSError:
+                        continue
         except OSError:
             continue
 

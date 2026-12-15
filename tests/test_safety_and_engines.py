@@ -5790,7 +5790,7 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
     version_file = ROOT_DIR / "VERSION"
     assert version_file.is_file()
     expected_version = version_file.read_text(encoding="utf-8").strip().lstrip("v")
-    assert expected_version == "1.7.0"
+    assert expected_version == "1.7.1"
 
     en_clean = re.sub(r"<!--.*?-->", "", en_src, flags=re.S)
     zh_clean = re.sub(r"<!--.*?-->", "", zh_src, flags=re.S)
@@ -6260,7 +6260,7 @@ def test_v102_safety_perf_and_ui_regressions(tmp_path: Path, monkeypatch) -> Non
     app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
     client = TestClient(app)
     r_ov = client.get("/api/overview", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
-    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.7.0"
+    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.7.1"
     r_hist = client.get("/api/history", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
     assert r_hist.status_code == 200
     for rec in r_hist.json()["items"]:
@@ -6723,7 +6723,7 @@ def test_v130_dev_artifacts_trend_sparkline_and_full_i18n(sandbox):
     # 3. Auto Cask sync in release.yml + localizeDynamicText EN translation in Node
     rel_yml = (ROOT_DIR / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "Sync Casks/klear.rb back to main" in rel_yml
-    assert "ref: main" in rel_yml
+    assert "git checkout -B main origin/main" in rel_yml and "HEAD:main" in rel_yml
 
     node_bin = shutil.which("node")
     assert node_bin
@@ -7446,6 +7446,186 @@ def test_v170_browser_profile_caches_app_sources_and_history_contracts(tmp_path)
     assert "## Klear v1.7.0 (macOS Apple Silicon & Intel)" in notes_17
     assert "Chromium" in notes_17
     assert "Homebrew Cask" in notes_17
+
+
+def test_v171_audit_regressions(tmp_path):
+    """Regression coverage for all v1.7.1 P0/P1/P2 audit fixes across backend, guards, packaging & docs."""
+    import json
+    import urllib.request
+    from fastapi.testclient import TestClient
+    from backend.app import create_app
+    from backend.safety_guard import SafetyGuard, BROWSER_PROFILE_SUBDIRS, BROWSER_PROCESS_HINTS
+    from backend.scanner_cleanup import CleanupScanner
+    from backend.scanner_leftovers import build_installed_app_index
+    from backend.scanner_dev_artifacts import DevArtifactsScanner
+    from backend.scanner_ai_models import AIModelsScanner
+    from backend import system_info
+    from scripts.render_cask import render_cask_text
+    from scripts.render_release_notes import render_release_notes
+
+    home = tmp_path / "home"
+    data = tmp_path / "data"
+    apps_dir = tmp_path / "Applications"
+    vol_root = tmp_path / "Volumes"
+    ext_vol = vol_root / "WorkSSD"
+    ext_vol.mkdir(parents=True)
+    home.mkdir(parents=True)
+    data.mkdir(parents=True)
+    apps_dir.mkdir(parents=True)
+
+    guard = SafetyGuard(
+        home_dir=home,
+        app_dirs=[apps_dir],
+        volumes_root=vol_root,
+    )
+
+    # 1. External volume high-risk protection & case-mismatched paths
+    assert guard.resolve_external_volume_root(os.path.realpath(ext_vol)) is not None
+    assert guard.resolve_external_volume_root(os.path.realpath(vol_root).lower() + "/workssd/Project") is not None
+    for rel_bad in (
+        "repo/.git/HEAD",
+        "vm/disk.vmdk",
+        "vm/mac.pvm/config.pvs",
+        "docker/Docker.raw",
+        "apps/MyApp.app/Contents/Info.plist",
+        "lib/libfoo.dylib",
+        "lib/Foo.framework/Versions/A/Foo",
+    ):
+        assert guard.is_high_risk_protected(str(ext_vol / rel_bad), "manual_space") is not None
+
+    # Browser profile cache path case-insensitive match + Chromium/Vivaldi registration
+    assert "chromium" in BROWSER_PROFILE_SUBDIRS and "vivaldi" in BROWSER_PROFILE_SUBDIRS
+    assert any("chromium" in entry[0] for entry in BROWSER_PROCESS_HINTS)
+    chrome_cache = home / "Library" / "Application Support" / "Chromium" / "Default" / "Code Cache"
+    chrome_cache.mkdir(parents=True)
+    assert guard.is_allowed_browser_profile_cache_path(str(chrome_cache).lower()) is True
+    assert CleanupScanner(guard)._resolve_quit_capability("Chromium Helper (GPU)") == (False, None)
+
+    # 2. dev_artifact_cleanup: .venv host symlink OK, ~/.ssh symlink blocked, node_modules/.app OK, external symlink OK
+    proj = home / "code" / "demo"
+    venv_bin = proj / ".venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    (proj / "pyproject.toml").write_text("[project]\nname='demo'\n", encoding="utf-8")
+    (proj / ".venv" / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    (proj / "package.json").write_text('{"name":"demo"}', encoding="utf-8")
+    host_py = tmp_path / "opt_python" / "python3"
+    host_py.parent.mkdir(parents=True)
+    host_py.write_text("#!/bin/sh\n", encoding="utf-8")
+    (venv_bin / "python3").symlink_to(host_py)
+    assert guard.validate_for_trash(str(proj / ".venv"), scope="dev_artifact_cleanup").allowed is True
+
+    ssh_dir = home / ".ssh"
+    ssh_dir.mkdir(parents=True)
+    (ssh_dir / "id_ed25519").write_text("SECRET", encoding="utf-8")
+    bad_nm = proj / "node_modules"
+    bad_nm.mkdir(parents=True)
+    (bad_nm / "escape").symlink_to(ssh_dir)
+    assert guard.validate_for_trash(str(bad_nm), scope="dev_artifact_cleanup").allowed is False
+
+    good_nm = home / "code" / "electron-app" / "node_modules"
+    electron_app = good_nm / "electron" / "dist" / "Electron.app" / "Contents"
+    electron_app.mkdir(parents=True)
+    (electron_app / "Info.plist").write_text("<plist></plist>", encoding="utf-8")
+    assert guard.is_high_risk_protected(str(good_nm / "electron" / "dist" / "Electron.app"), "dev_artifact_cleanup") is None
+
+    ext_folder = ext_vol / "archive"
+    ext_target = ext_folder / "real_file.bin"
+    ext_folder.mkdir(parents=True)
+    ext_target.write_bytes(b"1234")
+    (ext_folder / "alias.bin").symlink_to(ext_target)
+    assert guard.validate_for_trash(str(ext_folder), scope="manual_space").allowed is True
+
+    # 3. Leftover index follows .app symlinks; is_protected_app_bundle has distinct symlink reason
+    cask_app = tmp_path / "Caskroom" / "demo" / "Demo.app"
+    (cask_app / "Contents").mkdir(parents=True)
+    (cask_app / "Contents" / "Info.plist").write_text(
+        '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.caskdemo</string></dict></plist>',
+        encoding="utf-8",
+    )
+    linked_app = apps_dir / "Demo.app"
+    linked_app.symlink_to(cask_app)
+    idx = build_installed_app_index([apps_dir])
+    assert "com.example.caskdemo" in idx.bundle_ids
+    sym_reason = guard.is_protected_app_bundle(str(linked_app), os.path.realpath(linked_app))
+    assert sym_reason is not None and "软链接" in sym_reason and "Apple 系统" not in sym_reason
+
+    # 4. DevArtifactsScanner & AIModelsScanner 4-arg progress_cb + nested library/node_modules
+    pkg_nm = home / "monorepo" / "packages" / "library" / "node_modules" / "pkg"
+    pkg_nm.mkdir(parents=True)
+    (home / "monorepo" / "packages" / "library" / "package.json").write_text('{"name":"lib"}', encoding="utf-8")
+    (pkg_nm / "bundle.js").write_bytes(b"x" * (1200 * 1024))
+    dev_calls = []
+    dev_res = DevArtifactsScanner(guard).scan(
+        root_path=str(home / "monorepo"),
+        min_size_bytes=1024 * 1024,
+        progress_cb=lambda phase, cur, files, bts: dev_calls.append((phase, cur, files, bts)),
+    )
+    assert any("packages/library/node_modules" in it.path for it in dev_res.items)
+    assert dev_calls and all(len(c) == 4 and isinstance(c[2], int) and isinstance(c[3], int) for c in dev_calls)
+
+    ai_calls = []
+    AIModelsScanner(guard).scan(progress_cb=lambda phase, cur, files, bts: ai_calls.append((phase, cur, files, bts)))
+    assert ai_calls and all(len(c) == 4 and isinstance(c[2], int) and isinstance(c[3], int) for c in ai_calls)
+
+    # 5. Update checker builds explicit ProxyHandler + HTTPSHandler opener
+    seen_handlers = []
+
+    class _FakeResp:
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def read(self, n=-1):
+            return json.dumps({"tag_name": "v1.7.1", "html_url": "https://example.com", "body": ""}).encode("utf-8")
+
+    class _FakeOpener:
+        def open(self, req, timeout=8):
+            return _FakeResp()
+
+    orig_build_opener = urllib.request.build_opener
+    orig_proxy_map = system_info._resolve_system_proxy_map
+    try:
+        system_info._resolve_system_proxy_map = lambda: {"http": "http://127.0.0.1:7890", "https": "http://127.0.0.1:7890"}
+        def _cap_opener(*handlers):
+            seen_handlers.extend(handlers)
+            return _FakeOpener()
+        urllib.request.build_opener = _cap_opener
+        upd = system_info.check_github_latest_release("1.7.1")
+    finally:
+        urllib.request.build_opener = orig_build_opener
+        system_info._resolve_system_proxy_map = orig_proxy_map
+    assert upd["latest_version"] == "1.7.1"
+    assert any(isinstance(h, urllib.request.ProxyHandler) for h in seen_handlers)
+    assert any(isinstance(h, urllib.request.HTTPSHandler) for h in seen_handlers)
+
+    # 6. /api/report/export real keys & single /api/scan/ai-models route
+    tok = "v171-test-token"
+    app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
+    ai_routes = [r for r in app.routes if getattr(r, "path", None) == "/api/scan/ai-models"]
+    assert len(ai_routes) == 1
+    client = TestClient(app)
+    rep = client.get("/api/report/export", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
+    assert rep.status_code == 200
+    body = rep.json()
+    summary = body["summary"]
+    assert "full_disk_access" in summary["system"]
+    assert "model" in summary["system"] and "chip" in summary["system"]
+    assert "system_proxy_enabled" in summary["network"]
+
+    # 7. Packaging, cask zap, start.command & release notes
+    start_cmd = (ROOT_DIR / "start.command").read_text(encoding="utf-8")
+    assert "PIL" not in start_cmd
+    cask_txt = render_cask_text("1.7.1", "a" * 64, "b" * 64)
+    for zap_item in (
+        "~/Library/Logs/Klear",
+        "~/Library/Caches/com.klear.app",
+        "~/Library/WebKit/com.klear.app",
+        "~/Library/Saved Application State/com.klear.app.savedState",
+    ):
+        assert zap_item in cask_txt
+    notes_171 = render_release_notes("v1.7.1", ROOT_DIR / "CHANGELOG.md")
+    assert "## Klear v1.7.1 (macOS Apple Silicon & Intel)" in notes_171
+    assert "External Volumes" in notes_171 or "external" in notes_171.lower()
 
 
 

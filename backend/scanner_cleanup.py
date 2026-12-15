@@ -335,9 +335,11 @@ SYSTEM_RESIDENT_LOGS: dict[str, str] = {
 KNOWN_GUI_QUIT_BUNDLES: dict[str, str] = {
     "google chrome": "com.google.Chrome",
     "chrome": "com.google.Chrome",
+    "chromium": "org.chromium.Chromium",
     "microsoft edge": "com.microsoft.edgemac",
     "arc": "company.thebrowser.Browser",
     "brave browser": "com.brave.Browser",
+    "vivaldi": "com.vivaldi.Vivaldi",
     "firefox": "org.mozilla.firefox",
     "wechat": "com.tencent.xinWeChat",
     "weixin": "com.tencent.xinWeChat",
@@ -500,7 +502,11 @@ class CleanupScanner:
             return False, None
         raw = running_app.strip()
         low = raw.lower()
-        if low.startswith("pid ") or low.endswith(("_service", "service", "daemon", "agent", "helper", "worker")):
+        if (
+            low.startswith("pid ")
+            or " helper" in low
+            or low.endswith(("_service", "service", "daemon", "agent", "helper", "worker"))
+        ):
             return False, None
         bid = KNOWN_GUI_QUIT_BUNDLES.get(low)
         if not bid:

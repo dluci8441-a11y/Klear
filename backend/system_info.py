@@ -8,6 +8,7 @@ import platform
 import plistlib
 import re
 import shutil
+import ssl
 import subprocess
 import threading
 import time
@@ -20,7 +21,7 @@ from typing import Any
 
 import psutil
 
-from .network_doctor import NetworkDoctor
+from .network_doctor import NetworkDoctor, _build_macos_ssl_context
 from .safety_guard import SafetyGuard, format_bytes, get_file_disk_usage, safe_stat_status
 
 _HW_CACHE_LOCK = threading.Lock()
@@ -737,6 +738,11 @@ def get_overview_snapshot(guard: SafetyGuard, net_doctor: NetworkDoctor) -> dict
         },
         "network_summary": {
             "mode_summary": net_snap["mode_summary"],
+            "system_proxy_enabled": bool(
+                (net_snap.get("system_proxy") or {}).get("http_enabled")
+                or (net_snap.get("system_proxy") or {}).get("https_enabled")
+                or (net_snap.get("system_proxy") or {}).get("socks_enabled")
+            ),
             "tun_active": net_snap["interfaces"]["tun_active"],
             "utun_names": [u["name"] for u in net_snap["interfaces"]["utun_interfaces"]],
             "active_interfaces": net_snap["interfaces"]["active_interfaces"],
@@ -774,6 +780,8 @@ def _resolve_system_proxy_map() -> dict[str, str]:
     if env_https:
         proxies["https"] = env_https
     if proxies:
+        if "http" in proxies and "https" not in proxies:
+            proxies["https"] = proxies["http"]
         return proxies
     try:
         proc = subprocess.run(
@@ -794,6 +802,8 @@ def _resolve_system_proxy_map() -> dict[str, str]:
             proxies["https"] = f"http://{kv['HTTPSProxy']}:{kv['HTTPSPort']}"
         if kv.get("HTTPEnable") == "1" and kv.get("HTTPProxy") and kv.get("HTTPPort"):
             proxies["http"] = f"http://{kv['HTTPProxy']}:{kv['HTTPPort']}"
+        if "http" in proxies and "https" not in proxies:
+            proxies["https"] = proxies["http"]
     except Exception:
         pass
     return proxies
@@ -817,10 +827,10 @@ def check_github_latest_release(
         method="GET",
     )
     proxy_map = _resolve_system_proxy_map()
-    opener = (
-        urllib.request.build_opener(urllib.request.ProxyHandler(proxy_map))
-        if proxy_map
-        else urllib.request.build_opener()
+    ssl_ctx = _build_macos_ssl_context()
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler(proxy_map),
+        urllib.request.HTTPSHandler(context=ssl_ctx),
     )
     try:
         with opener.open(req, timeout=timeout) as resp:

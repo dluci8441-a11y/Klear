@@ -16,8 +16,11 @@ cask "klear" do
 
   zap trash: [
     "~/Library/Application Support/Klear",
-    "~/Library/Caches/Klear",
+    "~/Library/Logs/Klear",
+    "~/Library/Caches/com.klear.app",
+    "~/Library/WebKit/com.klear.app",
     "~/Library/Preferences/com.klear.app.plist",
+    "~/Library/Saved Application State/com.klear.app.savedState",
   ]
 
   caveats <<~EOS

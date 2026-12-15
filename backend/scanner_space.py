@@ -92,13 +92,13 @@ def _compute_dhash64_quartz(image_path: Path) -> tuple[int, int, int, str] | Non
             Quartz.CGContextScaleCTM(ctx, 1, -1)
         elif orient == 5:
             Quartz.CGContextTranslateCTM(ctx, 9, 8)
-            Quartz.CGContextRotateCTM(ctx, -half_pi)
+            Quartz.CGContextRotateCTM(ctx, half_pi)
             Quartz.CGContextScaleCTM(ctx, -1, 1)
         elif orient == 6:
             Quartz.CGContextTranslateCTM(ctx, 0, 8)
             Quartz.CGContextRotateCTM(ctx, -half_pi)
         elif orient == 7:
-            Quartz.CGContextRotateCTM(ctx, half_pi)
+            Quartz.CGContextRotateCTM(ctx, -half_pi)
             Quartz.CGContextScaleCTM(ctx, -1, 1)
         elif orient == 8:
             Quartz.CGContextTranslateCTM(ctx, 9, 0)
@@ -475,6 +475,10 @@ class SpaceScanner:
                                         )
                                     )
                             elif entry.is_dir(follow_symlinks=False):
+                                if ext_root_for_scan is not None:
+                                    en_low = entry.name.lower()
+                                    if en_low in EXTERNAL_VOLUME_FORBIDDEN_NAMES or en_low.endswith(".timemachine"):
+                                        continue
                                 st = entry.stat(follow_symlinks=False)
                                 if int(st.st_dev) != root_dev:
                                     continue

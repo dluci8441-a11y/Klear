@@ -76,6 +76,7 @@ window.KlearAPI = {
     await this.hydrateTokenFromDesktop();
     const token = this.getSessionToken();
     const extraHeaders = token ? { "X-Klear-Token": token } : {};
+    const isEn = () => document.documentElement.getAttribute("data-lang") === "en";
     let resp;
     try {
       resp = await fetch(url, {
@@ -84,23 +85,32 @@ window.KlearAPI = {
       });
     } catch (err) {
       if (err && err.name === "AbortError") {
-        const abortErr = new Error("已停止当前扫描");
+        const abortErr = new Error(isEn() ? "Scan stopped" : "已停止当前扫描");
         abortErr.isAbort = true;
         throw abortErr;
       }
-      throw new Error("本地服务连接中断，请刷新页面或重新打开应用");
+      throw new Error(
+        isEn()
+          ? "Local service connection interrupted. Please refresh or reopen Klear."
+          : "本地服务连接中断，请刷新页面或重新打开应用"
+      );
     }
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       if (resp.status === 409) {
-        const cancelErr = new Error(data.detail || "已停止当前扫描");
+        const cancelErr = new Error(data.detail || (isEn() ? "Scan stopped" : "已停止当前扫描"));
         cancelErr.isAbort = true;
         throw cancelErr;
       }
       if (resp.status >= 500) {
-        throw new Error(data.detail || "本机操作暂时未能完成，请检查权限或稍后重试");
+        throw new Error(
+          data.detail ||
+            (isEn()
+              ? "Local action could not be completed. Check permissions and retry."
+              : "本机操作暂时未能完成，请检查权限或稍后重试")
+        );
       }
-      throw new Error(data.detail || data.message || "操作未能完成，请重试");
+      throw new Error(data.detail || data.message || (isEn() ? "Action failed. Please try again." : "操作未能完成，请重试"));
     }
     return data;
   },

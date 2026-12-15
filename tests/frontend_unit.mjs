@@ -321,7 +321,6 @@ const knownIds = [
   "view-title",
   "view-subtitle",
   "modal-backdrop",
-  "modal-card",
   "modal-title",
   "modal-body",
   "modal-footer",
@@ -343,6 +342,12 @@ for (const id of knownIds) {
     node.classList.add("hidden");
   }
   rootBody.appendChild(node);
+  if (id === "modal-backdrop") {
+    const card = new MockElement("div");
+    card.id = "modal-card";
+    card.className = "modal-card";
+    node.appendChild(card);
+  }
 }
 
 globalThis.Event = MockEvent;
@@ -374,7 +379,7 @@ globalThis.window = {
   },
   KlearIcons: new Proxy({}, { get: (_t, prop) => `<svg data-icon="${String(prop)}"></svg>` }),
   KlearEmblems: { render: () => "<div></div>" },
-  KlearCharts: { renderSunburst: () => "", renderSpaceBars: () => "" },
+  KlearCharts: { renderSunburst: () => "", renderSpaceBars: () => "", renderDonut: () => "", renderSpaceTrendSparkline: () => "" },
 };
 globalThis.document = {
   documentElement: rootDocEl,
@@ -407,6 +412,8 @@ const overlays = await import(pathToFileURL(path.join(modDir, "overlays.js")).hr
 const network = await import(pathToFileURL(path.join(modDir, "network.js")).href);
 const apps = await import(pathToFileURL(path.join(modDir, "apps.js")).href);
 const actions = await import(pathToFileURL(path.join(modDir, "actions.js")).href);
+const devArtifacts = await import(pathToFileURL(path.join(modDir, "dev_artifacts.js")).href);
+const aiModels = await import(pathToFileURL(path.join(modDir, "ai_models.js")).href);
 
 function resetState() {
   state.view = "overview";
@@ -900,4 +907,93 @@ test("8. v1.7.0 app install sources, brew uninstall banner, and history modal lo
   assert.ok(histHtml.includes("External Trash (Finder)"));
   assert.ok(histHtml.includes("1 items · 2.40 GB"));
   assert.ok(!histHtml.includes("外接盘废纸篓"));
+});
+
+test("9. v1.7.1 modal class isolation, shortcut guards, and English i18n parity", async () => {
+  state.lang = "en";
+  state.chatModalOpen = false;
+  state.devModalOpen = false;
+  state.aiModelsModalOpen = false;
+  state.devArtifactsData = { target_path: "~", items: [], total_bytes: 0, total_human: "0 B" };
+  state.aiModelsData = { items: [], total_bytes: 0, total_human: "0 B", by_provider: {} };
+
+  const card = globalThis.document.getElementById("modal-card");
+  devArtifacts.openDevArtifactsModal();
+  assert.equal(state.chatModalOpen, false);
+  assert.equal(state.devModalOpen, true);
+  assert.ok(card.classList.contains("modal-dev-artifacts"));
+  assert.ok(!card.classList.contains("modal-chat"));
+
+  aiModels.openAIModelsModal();
+  assert.equal(state.chatModalOpen, false);
+  assert.equal(state.aiModelsModalOpen, true);
+  assert.ok(card.classList.contains("modal-ai-models"));
+  assert.ok(!card.classList.contains("modal-chat"));
+
+  let prefsOpened = 0;
+  let refreshed = 0;
+  const { appHooks } = await import(pathToFileURL(path.join(modDir, "state.js")).href);
+  appHooks.openPreferencesModal = () => { prefsOpened += 1; };
+  appHooks.refreshCurrentView = () => { refreshed += 1; };
+
+  // Non-prefs modal open: Cmd+, and Cmd+R must not trigger
+  overlays.handleGlobalKeydown({ key: ",", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, preventDefault() {} });
+  overlays.handleGlobalKeydown({ key: "r", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, preventDefault() {} });
+  assert.equal(prefsOpened, 0);
+  assert.equal(refreshed, 0);
+
+  // Preferences modal uses modal-prefs and toggles closed cleanly
+  actions.openPreferencesModal();
+  assert.ok(card.classList.contains("modal-prefs"));
+  const prefHtml = globalThis.document.getElementById("modal-body").innerHTML;
+  assert.ok(!prefHtml.includes("语言") && !prefHtml.includes("检查更新"));
+  ui.closeModal();
+
+  // Overview greeting punctuation and English widgets
+  state.prefs = { ...(state.prefs || {}), display_name: "Tao" };
+  state.overview = {
+    app_version: "1.7.1",
+    full_disk_access: true,
+    disk: { total_human: "500 GB", used_human: "200 GB", free_human: "300 GB", used_percent: 40 },
+    memory: { pressure_label: "正常", pressure_level: "normal", pressure_load_percent: 25, available_human: "12 GB", used_human: "8 GB" },
+    cpu: { usage_percent: 12 },
+    cleanup_stats: { recent_reclaimed_human: "1.20 GB" },
+    network_summary: {
+      is_dead_proxy: false,
+      mode_summary: "系统代理已关闭",
+      detected_clients_names: ["Clash Verge", "Tailscale"],
+      dns_servers: ["1.1.1.1"],
+      system_proxy_enabled: false,
+      listening_ports_count: 0,
+    },
+  };
+  overview.renderOverview();
+  const ovHtml = globalThis.document.getElementById("view-container").innerHTML;
+  assert.ok(!ovHtml.includes("，") && ovHtml.includes(", Tao"));
+
+  // Chat cleaner modal, Launch Agents, and Network Doctor render zero Chinese in English mode
+  state.chatAppsData = { apps: [], total_bytes: 0, total_human: "0 B" };
+  cleanup.openChatCleanerModal();
+  assert.ok(card.classList.contains("modal-chat"));
+  const chatHtml = globalThis.document.getElementById("modal-body").innerHTML;
+  assert.ok(!/[\u4e00-\u9fff]/.test(chatHtml), `Unexpected Chinese in Chat modal: ${chatHtml}`);
+  ui.closeModal();
+
+  state.appsSubTab = "launch_agents";
+  state.launchAgentsData = { items: [], count: 0 };
+  apps.renderLaunchAgentsTab();
+  const laHtml = globalThis.document.getElementById("view-container").innerHTML;
+  assert.ok(!/[\u4e00-\u9fff]/.test(laHtml), `Unexpected Chinese in Launch Agents: ${laHtml}`);
+
+  state.netData = {
+    status: "ok",
+    interfaces: [],
+    dns_servers: ["1.1.1.1"],
+    proxy_tools: [],
+    listening_ports: [],
+    summary_lines: [],
+  };
+  network.renderNetworkView();
+  const netHtml = globalThis.document.getElementById("view-container").innerHTML;
+  assert.ok(!/[\u4e00-\u9fff]/.test(netHtml), `Unexpected Chinese in Network view: ${netHtml}`);
 });

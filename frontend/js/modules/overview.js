@@ -360,7 +360,7 @@ export function bindHealthScoreEvents(rootEl) {
       } else if (act === "open_trash") {
         try {
           const res = await api.openTrash();
-          showToast(res.message || "已在访达中打开废纸篓");
+          showToast(res.message || tr("已在访达中打开废纸篓", "Opened Trash in Finder"));
         } catch (err) {
           showToast(err.message);
         }
@@ -427,7 +427,7 @@ export async function openHardwareDetailsModal() {
   }
   const hw = state.hardwareData;
   if (!hw) {
-    showToast("未能读取本机硬件信息，请稍后重试");
+    showToast(tr("未能读取本机硬件信息，请稍后重试", "Failed to read hardware details; try again later"));
     return;
   }
   const b = hw.basic || {};
@@ -511,6 +511,7 @@ export async function openHardwareDetailsModal() {
     const rbtn = document.getElementById("btn-refresh-hw");
     if (rbtn) rbtn.disabled = true;
     await loadHardwareInfoAsync(true);
+    if (myGen !== runtime.hardwareModalGen || !isModalOpen()) return;
     await openHardwareDetailsModal();
     showToast(tr("已刷新本机硬件状态", "Hardware status refreshed"));
   };
@@ -638,7 +639,7 @@ export async function runSmartScan() {
     if (epoch === state.viewEpoch && state.view === "overview") {
       renderOverview();
     }
-    showToast("已停止当前体检");
+    showToast(tr("已停止当前体检", "Checkup stopped"));
   };
 
   const paintScanStage = () => {
@@ -676,9 +677,9 @@ export async function runSmartScan() {
     );
     const lowBytes = lowItems.reduce((s, i) => s + (Number(i.size_bytes) || 0), 0);
     scanCards[0].status = "done";
-    scanCards[0].metric = `${formatSize(lowBytes)}（${lowItems.length} 项低风险）`;
+    scanCards[0].metric = tr(`${formatSize(lowBytes)}（${lowItems.length} 项低风险）`, `${formatSize(lowBytes)} (${lowItems.length} low-risk)`);
     scanCards[1].status = "active";
-    scanCards[1].metric = "正在核对硬盘可用余量…";
+    scanCards[1].metric = tr("正在核对硬盘可用余量…", "Checking APFS disk headroom…");
     paintScanStage();
     await sleep(stepDwell);
     if (!isCurrentScan(token) || epoch !== state.viewEpoch || state.view !== "overview") {
@@ -691,11 +692,11 @@ export async function runSmartScan() {
 
     scanCards[1].status = "done";
     const smartTrashTxt = overviewRes.trash && overviewRes.trash.needs_fda
-      ? "需授权"
+      ? tr("需授权", "Needs FDA")
       : ((overviewRes.trash && overviewRes.trash.size_human) || "0 B");
-    scanCards[1].metric = `可用 ${overviewRes.disk.free_human} · 废纸篓 ${smartTrashTxt}`;
+    scanCards[1].metric = tr(`可用 ${overviewRes.disk.free_human} · 废纸篓 ${smartTrashTxt}`, `Free ${overviewRes.disk.free_human} · Trash ${smartTrashTxt}`);
     scanCards[2].status = "active";
-    scanCards[2].metric = "正在核对代理保护与时钟…";
+    scanCards[2].metric = tr("正在核对代理保护与时钟…", "Verifying proxy guard & clock…");
     paintScanStage();
 
     const netStarted = Date.now();
@@ -712,10 +713,10 @@ export async function runSmartScan() {
 
     scanCards[2].status = "done";
     scanCards[2].metric = overviewRes.network_summary.is_dead_proxy
-      ? "检测到代理开关残留"
-      : (timeRes && timeRes.checked && timeRes.status !== "normal" ? `时钟偏差 ${timeRes.abs_drift_seconds}s` : "代理锁定 · 时钟正常");
+      ? tr("检测到代理开关残留", "Stale Proxy Detected")
+      : (timeRes && timeRes.checked && timeRes.status !== "normal" ? tr(`时钟偏差 ${timeRes.abs_drift_seconds}s`, `Drift ${timeRes.abs_drift_seconds}s`) : tr("代理锁定 · 时钟正常", "Proxy Locked · Clock OK"));
     scanCards[3].status = "active";
-    scanCards[3].metric = "正在汇总健康评分…";
+    scanCards[3].metric = tr("正在汇总健康评分…", "Calculating health score…");
     paintScanStage();
     await sleep(stepDwell);
     if (!isCurrentScan(token) || epoch !== state.viewEpoch || state.view !== "overview") {
@@ -734,7 +735,7 @@ export async function runSmartScan() {
       hardwareData: hwRes || state.hardwareData,
     });
     scanCards[3].status = "done";
-    scanCards[3].metric = `健康评分 ${previewScore.score} 分 · ${previewScore.tier.label}`;
+    scanCards[3].metric = tr(`健康评分 ${previewScore.score} 分 · ${previewScore.tier.label}`, `Score ${previewScore.score} · ${previewScore.tier.label}`);
     paintScanStage();
     await sleep(220);
     if (!isCurrentScan(token) || epoch !== state.viewEpoch || state.view !== "overview") {
@@ -775,7 +776,7 @@ export async function runSmartScan() {
     if (!wasActiveToken || (err && err.isAbort)) return;
     if (epoch !== state.viewEpoch || state.view !== "overview") return;
     renderOverview();
-    showToast(err.message || "体检未完成，请重试");
+    showToast(err.message || tr("体检未完成，请重试", "Smart scan could not complete"));
   }
 }
 
@@ -799,7 +800,7 @@ export function renderOverview() {
   if (!o) return;
 
   const needsFda = o.permissions && o.permissions.full_disk_access === false;
-  renderFdaBanner(needsFda, "开启后可更完整地评估应用目录真实体积，提升扫描准确度。");
+  renderFdaBanner(needsFda, tr("开启后可更完整地评估应用目录真实体积，提升扫描准确度。", "Grant Full Disk Access for accurate app & container sizes."));
 
   const isSmartReady = state.smartScanState === "ready" && Boolean(state.smartCleanupData);
   const actions = document.getElementById("topbar-actions");
@@ -830,9 +831,9 @@ export function renderOverview() {
     ? `<div class="banner banner-danger">
          <div style="display:flex; align-items:center; gap:9px;">
            <span class="status-dot dot-red"></span>
-           <div><strong>检测到系统代理开关残留</strong> · 代理端口未运行，可能导致网页打不开</div>
+           <div>${tr("<strong>检测到系统代理开关残留</strong> · 代理端口未运行，可能导致网页打不开", "<strong>Stale System Proxy Detected</strong> · Proxy port is inactive and may block web traffic")}</div>
          </div>
-         <button class="btn btn-danger btn-sm" data-goto="network">一键修复断网</button>
+         <button class="btn btn-danger btn-sm" data-goto="network">${tr("一键修复断网", "Fix Now")}</button>
        </div>`
     : "";
 
@@ -859,7 +860,7 @@ export function renderOverview() {
       : (o.memory.pressure_level === "critical" ? 92 : o.memory.pressure_level === "warning" ? 68 : 28);
     const heroName = (state.prefs && state.prefs.display_name ? state.prefs.display_name : "").trim();
     const greetingHtml = heroName
-      ? `<div class="hero-greeting-eyebrow" id="overview-greeting-eyebrow">${getTimeGreeting()}，${escapeHtml(heroName)}</div>`
+      ? `<div class="hero-greeting-eyebrow" id="overview-greeting-eyebrow">${getTimeGreeting()}${tr("，", ", ")}${escapeHtml(heroName)}</div>`
       : "";
     const stageHtml = renderImmersiveStageHtml({
       emblemKey: "overview",
@@ -957,7 +958,7 @@ export function renderOverview() {
   const hw = state.hardwareData;
   const hwChipLine = hw && hw.basic
     ? `${hw.basic.chip_name || hw.basic.machine_name} · ${hw.basic.memory_total_human || o.memory.total_human || ""}`
-    : `内存压力 ${o.memory.pressure_label || "正常"}`;
+    : tr(`内存压力 ${localizeDynamicText(o.memory.pressure_label || "正常")}`, `Memory Pressure: ${localizeDynamicText(o.memory.pressure_label || "正常")}`);
 
   container.innerHTML = `
     ${netAlert}
@@ -1097,6 +1098,7 @@ export function renderOverview() {
   const smartCleanBtn = document.getElementById("btn-smart-safe-clean");
   if (smartCleanBtn) {
     smartCleanBtn.onclick = () => {
+      const epoch = state.viewEpoch;
       confirmTrashItems(lowRiskItems, async () => {
         const receipt = await api.trashPaths(
           lowRiskItems.map((i) => i.path),
@@ -1108,7 +1110,9 @@ export function renderOverview() {
           state.smartReceipt = receipt;
           state.smartScanState = "cleaned";
           state.overview = await api.getOverview().catch(() => state.overview);
-          renderOverview();
+          if (epoch === state.viewEpoch && state.view === "overview") {
+            renderOverview();
+          }
         };
       });
     };

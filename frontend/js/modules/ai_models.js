@@ -119,7 +119,7 @@ export function renderAIModelsModalContent(restoreScrollTop = null) {
                   const checked = !it.is_blocked && !isCli && state.aiModelsSelected.has(it.path);
                   const ageText = tr(`${Math.round(it.modified_days_ago || 0)} 天未动`, `${Math.round(it.modified_days_ago || 0)}d idle`);
                   const leftCtrl = isCli || it.is_blocked
-                    ? `<span class="space-lock-cell" title="${escapeHtml(it.block_reason || tr("命令行管理", "CLI managed"))}" aria-label="${tr("命令行管理", "CLI managed")}">${icons.lock}</span>`
+                    ? `<span class="space-lock-cell" title="${escapeHtml(localizeDynamicText(it.block_reason || "") || tr("命令行管理", "CLI managed"))}" aria-label="${tr("命令行管理", "CLI managed")}">${icons.lock}</span>`
                     : `<input type="checkbox" class="ai-model-cb" data-aiidx="${idx}" ${checked ? "checked" : ""} aria-label="${tr("选择", "Select")} ${escapeHtml(it.name)}" />`;
                   const cmdOrReveal = isCli && it.remove_command
                     ? `<button type="button" class="btn btn-sm" data-ai-copy-cmd="${escapeHtml(it.remove_command)}" title="${escapeHtml(it.remove_command)}">${icons.copy} <span>${tr("复制卸载命令", "Copy rm")}</span></button>`
@@ -217,13 +217,14 @@ export function renderAIModelsModalContent(restoreScrollTop = null) {
           async () => {
             const receipt = await api.trashPaths(chosen.map((it) => it.path), "ai_model_cleanup");
             return async () => {
-              closeModal();
-              invalidateAfterDataMutation({ invalidateCleanup: true, invalidateOverview: true });
+              closeModal({ skipRestoreParent: true });
+              invalidateAfterDataMutation({ invalidateCleanup: true, invalidateOverview: true, invalidateAiModels: true });
               state.aiModelsData = null;
               state.aiModelsSelected.clear();
               showCombinedReceipt([receipt], () => openAIModelsModal());
             };
-          }
+          },
+          { restoreParent: () => openAIModelsModal() }
         );
       };
     }
@@ -281,7 +282,7 @@ export function renderAIModelsModalContent(restoreScrollTop = null) {
 
 export function openAIModelsModal() {
   state.aiModelsModalOpen = true;
-  openModal(tr("本地 AI 模型专清", "Local AI Models Cleaner"), "", "", "modal-chat", {
+  openModal(tr("本地 AI 模型专清", "Local AI Models Cleaner"), "", "", "modal-ai-models", {
     onClose: () => {
       state.aiModelsModalOpen = false;
       if (state.aiModelsScanController) {

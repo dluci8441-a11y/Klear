@@ -6,6 +6,26 @@ The format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ---
 
+## [1.7.1] - 2026-12-15
+
+### Fixed
+- **SafetyGuard External Volume & Dev Artifact Hardening**:
+  - Extended `is_high_risk_protected()` to external drives (`/Volumes/...`), closing a gap where `.git`, `.vmdk`/`.qcow2`/`.pvm`, `Docker.raw`, `.app` internals, and `.dylib`/`.framework` were skipped outside `$HOME`.
+  - Fixed `dev_artifact_cleanup` (`_scan_protected_descendants`) blocking valid `.venv` folders containing host Python interpreter symlinks (`/opt/homebrew/...`, `/usr/bin/...`), `node_modules` containing bundled Electron `.app` packages, and external-volume folders with internal symlinks.
+  - Added `Chromium` & `Vivaldi` to `BROWSER_PROFILE_SUBDIRS`, `BROWSER_PROCESS_HINTS`, and `KNOWN_GUI_QUIT_BUNDLES`, filtered `Helper (GPU)`/`(Renderer)` processes from false graceful-quit targets, and fixed APFS case-drift handling in `resolve_external_volume_root` & `is_allowed_browser_profile_cache_path`.
+  - Indexed symlinked `.app` bundles (Homebrew Cask / Setapp) in `LeftoverScanner`, refined `is_protected_app_bundle` symlink messaging, fixed Finder reveal on symlinked `.app` bundles, and improved Cask `.rb` `target:` & JSON artifact parsing.
+- **Blank-Mac Packaging, Launcher, Cask & Backend Fixes**:
+  - Fixed **Check for Updates** (`check_github_latest_release`) SSL verification in packaged `Klear.app` using macOS `/etc/ssl/cert.pem` + explicit proxy handlers.
+  - Removed stale `PIL` dependency probe from `start.command` so offline/Web UI launches work cleanly with `requirements.txt`.
+  - Fixed `desktop_app.py` native `Settings… (⌘,)` menu target after language switching, multi-monitor startup `screen` anchoring, and `⌘Q` Quick Look cleanup.
+  - Fixed duplicate `/api/scan/ai-models` route registrations, `/api/report/export` key mapping (`permissions`, `basic`, `system_proxy_enabled`), and 4-arg `progress_cb` calls in Dev Artifacts & AI Models scanners.
+  - Fixed EXIF orientation 5/7 transforms in Quartz `dHash` and depth-1 external metadata skips in Space Lens; updated `Casks/klear.rb` `zap trash:` paths and `.github/workflows/release.yml` tagged commit checkouts.
+- **Frontend Modal Isolation, Shortcuts & Full English Parity**:
+  - Isolated `modal-dev-artifacts` and `modal-ai-models` from `state.chatModalOpen` to eliminate cross-modal overwrites, guarded `⌘,` / `⌘R` / `⌘F` against open modals, aborted Dev/AI scans on view switch, and canceled in-flight Space scans on LRU cache hits.
+  - Completed English localization across Chat Cleaner, Launch Agents, Leftovers, Uninstaller, Network Doctor, Smart Scan, Trash Inspector, and API error fallbacks.
+
+---
+
 ## [1.7.0] - 2026-12-15
 
 ### Added

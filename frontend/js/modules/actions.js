@@ -99,8 +99,8 @@ export function confirmTrashItems(items, onConfirm, modalOpts = {}) {
       box.className = "trash-progress-box";
       box.innerHTML = `
         <div style="display:flex; justify-content:space-between; font-size:12.4px; color:var(--text-secondary);">
-          <span>正在核验文件占用并移入 macOS 废纸篓...</span>
-          <span class="tabular">共 ${items.length} 项</span>
+          <span>${tr("正在核验文件占用并移入 macOS 废纸篓...", "Verifying occupancy and moving to macOS Trash...")}</span>
+          <span class="tabular">${tr(`共 ${items.length} 项`, `${items.length} items`)}</span>
         </div>
         <div class="trash-progress-track"><div class="trash-progress-fill"></div></div>
       `;
@@ -118,7 +118,7 @@ export function confirmTrashItems(items, onConfirm, modalOpts = {}) {
       const progBox = document.getElementById("trash-progress-box");
       if (progBox) progBox.remove();
       closeModal({ force: true });
-      showToast(err.message || "操作未能完成");
+      showToast(err.message || tr("操作未能完成", "Action could not be completed"));
     }
   };
 }
@@ -135,7 +135,7 @@ export function showCombinedReceipt(receipts, afterReloadFn = null) {
   );
 
   openModal(
-    "清理完成报告",
+    tr("清理完成报告", "Cleanup Receipt"),
     `
       <div class="banner ${totalBlocked > 0 ? "banner-warn" : "banner-success"}">
         <div style="display:flex; align-items:center; gap:10px;">
@@ -159,7 +159,7 @@ export function showCombinedReceipt(receipts, afterReloadFn = null) {
           <div class="scan-row" style="padding:8px 10px;">
             <div style="min-width:0;">
               <div class="path-crumb" title="${escapeHtml(x.path)}">${escapeHtml(formatPathBreadcrumb(x.path))}</div>
-              <div class="muted">${escapeHtml(x.reason || "")}</div>
+              <div class="muted">${escapeHtml(localizeDynamicText(x.reason || ""))}</div>
             </div>
             <span class="badge ${x.status === "trashed" ? "badge-green" : "badge-red"}">${
             x.status === "trashed" ? tr("已入废纸篓", "Trashed") : tr("已拦截", "Blocked")
@@ -189,16 +189,16 @@ export function showCombinedReceipt(receipts, afterReloadFn = null) {
     receiptFdaBtn.onclick = async () => {
       try {
         await api.openFdaSettings();
-        showToast("已打开系统设置「完全磁盘访问权限」，请勾选 Klear 并重启 Klear 使权限生效");
+        showToast(tr("已打开系统设置「完全磁盘访问权限」，请勾选 Klear 并重启 Klear 使权限生效", "Opened Full Disk Access settings — enable Klear and relaunch"));
       } catch (err) {
-        showToast((err && err.message) || "无法打开系统设置");
+        showToast((err && err.message) || tr("无法打开系统设置", "Could not open System Settings"));
       }
     };
   }
   document.getElementById("modal-open-trash").onclick = async () => {
     try {
       const res = await api.openTrash();
-      showToast(res.message || "已在访达中打开废纸篓");
+      showToast(res.message || tr("已在访达中打开废纸篓", "Opened Trash in Finder"));
     } catch (e) {
       showToast(e.message);
     }
@@ -236,10 +236,10 @@ export async function openExclusionsModal() {
         if (!item) return;
         try {
           await api.deleteExclusion(item.real_path || item.path);
-          showToast("已从排除列表移除");
+          showToast(tr("已从排除列表移除", "Removed from exclusions"));
           if (isExclStillOpen()) openExclusionsModal();
         } catch (err) {
-          showToast((err && err.message) || "移除排除项失败");
+          showToast((err && err.message) || tr("移除排除项失败", "Failed to remove exclusion"));
         }
       };
     });
@@ -288,11 +288,13 @@ export async function openHistoryModal() {
     const buildScopeInvalidation = (scope) => ({
       invalidateCleanup: true,
       invalidateOverview: true,
-      invalidateSpace: !scope || scope === "manual_space",
+      invalidateSpace: !scope || scope === "manual_space" || scope === "dev_artifact_cleanup",
       invalidateDuplicates: !scope || scope === "manual_duplicate",
       invalidateApps: !scope || scope === "app_uninstall",
       invalidateLeftovers: !scope || scope === "leftover_cleanup",
       invalidateLaunchAgents: !scope || scope === "launch_agent_cleanup",
+      invalidateDevArtifacts: !scope || scope === "dev_artifact_cleanup",
+      invalidateAiModels: !scope || scope === "ai_model_cleanup",
     });
 
     let totalTrashedItems = 0;
@@ -441,7 +443,7 @@ export async function openHistoryModal() {
           });
           if (!targets.length) return;
           btn.disabled = true;
-          btn.innerHTML = `<span class="btn-spinner"></span> 批量还原中...`;
+          btn.innerHTML = `<span class="btn-spinner"></span> ${tr("批量还原中...", "Restoring...")}`;
           let restoredCnt = 0;
           let firstErr = "";
           const restoredPaths = [];
@@ -453,7 +455,7 @@ export async function openHistoryModal() {
               restoredCnt += 1;
               if (origP) restoredPaths.push(origP);
             } catch (err) {
-              if (!firstErr) firstErr = (err && err.message) || "部分项目还原失败";
+              if (!firstErr) firstErr = (err && err.message) || tr("部分项目还原失败", "Some items failed to restore");
             }
           }
           if (restoredPaths.length) markRestoredPaths(restoredPaths);
@@ -461,10 +463,10 @@ export async function openHistoryModal() {
           if (state.view === "overview") (appHooks.loadOverview ? appHooks.loadOverview() : Promise.resolve());
           showToast(
             restoredCnt === targets.length
-              ? `已整批还原 ${restoredCnt} 项至原位置`
+              ? tr(`已整批还原 ${restoredCnt} 项至原位置`, `Restored ${restoredCnt} items to original locations`)
               : restoredCnt > 0
-                ? `已还原 ${restoredCnt} / ${targets.length} 项（${firstErr}）`
-                : firstErr || "整批还原失败"
+                ? tr(`已还原 ${restoredCnt} / ${targets.length} 项（${firstErr}）`, `Restored ${restoredCnt} / ${targets.length} (${firstErr})`)
+                : firstErr || tr("整批还原失败", "Batch restore failed")
           );
           if (isHistoryStillOpen()) {
             await openHistoryModal();
@@ -479,7 +481,7 @@ export async function openHistoryModal() {
           const it = rec && rec.items && rec.items[iIdx];
           if (!rec || !it || !it.trash_path) return;
           btn.disabled = true;
-          btn.innerHTML = `<span class="btn-spinner"></span> 还原中...`;
+          btn.innerHTML = `<span class="btn-spinner"></span> ${tr("还原中...", "Restoring...")}`;
           try {
             const origP = it.original_path || it.path;
             const res = await api.restoreItem(
@@ -492,12 +494,12 @@ export async function openHistoryModal() {
             if (origP) markRestoredPaths([origP]);
             invalidateAfterDataMutation(buildScopeInvalidation(rec.scope));
             if (state.view === "overview") (appHooks.loadOverview ? appHooks.loadOverview() : Promise.resolve());
-            showToast(res.message || "已安全还原至原位置");
+            showToast(res.message || tr("已安全还原至原位置", "Restored to original location"));
             if (isHistoryStillOpen()) {
               await openHistoryModal();
             }
           } catch (err) {
-            showToast(err.message || "还原失败");
+            showToast(err.message || tr("还原失败", "Restore failed"));
             if (isHistoryStillOpen()) {
               await openHistoryModal();
             }
@@ -517,9 +519,9 @@ export async function openHistoryModal() {
         btn.onclick = async () => {
           try {
             await api.openFdaSettings();
-            showToast("已打开系统设置「完全磁盘访问权限」，请勾选 Klear 并重启 Klear 使权限生效");
+            showToast(tr("已打开系统设置「完全磁盘访问权限」，请勾选 Klear 并重启 Klear 使权限生效", "Opened Full Disk Access settings — enable Klear and relaunch"));
           } catch (err) {
-            showToast((err && err.message) || "无法打开系统设置");
+            showToast((err && err.message) || tr("无法打开系统设置", "Could not open System Settings"));
           }
         };
       });
@@ -568,7 +570,7 @@ export async function openTrashInspectorModal() {
   if (closeInitBtn) closeInitBtn.onclick = () => closeModal();
 
   if (typeof api.inspectTrash !== "function") {
-    document.getElementById("modal-body").innerHTML = `<div class="banner banner-danger">当前环境不支持废纸篓透视</div>`;
+    document.getElementById("modal-body").innerHTML = `<div class="banner banner-danger">${tr("当前环境不支持废纸篓透视", "Trash inspector is unavailable in this environment")}</div>`;
     return;
   }
 
@@ -660,8 +662,8 @@ export async function openTrashInspectorModal() {
       fdaTrashBtn.onclick = () =>
         api
           .openFdaSettings()
-          .then(() => showToast("请前往系统设置授予完全磁盘访问权限"))
-          .catch(() => showToast("未能打开系统设置"));
+          .then(() => showToast(tr("请前往系统设置授予完全磁盘访问权限", "Grant Full Disk Access in System Settings")))
+          .catch(() => showToast(tr("未能打开系统设置", "Could not open System Settings")));
     }
 
     bodyEl.querySelectorAll("[data-trash-restore]").forEach((btn) => {
@@ -669,7 +671,7 @@ export async function openTrashInspectorModal() {
         const it = items[Number(btn.dataset.trashRestore)];
         if (!it || !it.can_restore || !it.receipt_id) return;
         btn.disabled = true;
-        btn.innerHTML = `<span class="btn-spinner"></span> 还原中...`;
+        btn.innerHTML = `<span class="btn-spinner"></span> ${tr("还原中...", "Restoring...")}`;
         try {
           const res = await api.restoreItem(
             it.receipt_id,
@@ -687,12 +689,14 @@ export async function openTrashInspectorModal() {
             invalidateApps: true,
             invalidateLeftovers: true,
             invalidateLaunchAgents: true,
+            invalidateDevArtifacts: true,
+            invalidateAiModels: true,
           });
-          showToast((res && res.message) || "已安全还原至原位置");
+          showToast((res && res.message) || tr("已安全还原至原位置", "Restored to original location"));
           if (state.view === "overview") (appHooks.loadOverview ? appHooks.loadOverview() : Promise.resolve());
           if (isTrashStillOpen()) await openTrashInspectorModal();
         } catch (err) {
-          showToast((err && err.message) || "还原失败");
+          showToast((err && err.message) || tr("还原失败", "Restore failed"));
           if (isTrashStillOpen()) await openTrashInspectorModal();
         }
       };
@@ -712,9 +716,9 @@ export async function openTrashInspectorModal() {
       finderBtn.onclick = async () => {
         try {
           const res = await api.openTrash();
-          showToast((res && res.message) || "已在访达中打开废纸篓");
+          showToast((res && res.message) || tr("已在访达中打开废纸篓", "Opened Trash in Finder"));
         } catch (err) {
-          showToast((err && err.message) || "未能打开废纸篓");
+          showToast((err && err.message) || tr("未能打开废纸篓", "Failed to open Trash"));
         }
       };
     }
@@ -722,7 +726,7 @@ export async function openTrashInspectorModal() {
     if (closeBtn) closeBtn.onclick = () => closeModal();
   } catch (err) {
     if (!isTrashStillOpen()) return;
-    document.getElementById("modal-body").innerHTML = `<div class="banner banner-danger">${escapeHtml((err && err.message) || "扫描废纸篓失败")}</div>`;
+    document.getElementById("modal-body").innerHTML = `<div class="banner banner-danger">${escapeHtml((err && err.message) || tr("扫描废纸篓失败", "Failed to inspect Trash"))}</div>`;
   }
 }
 
@@ -769,7 +773,7 @@ export function openPreferencesModal() {
     { id: "purple", label: tr("星云紫", "Purple"), color: "#7b4dff" },
   ];
   const p = state.prefs;
-  const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.5.0");
+  const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.7.1");
 
   const renderPinnedChipsHtml = (dirs) => {
     if (!dirs || !dirs.length) {
@@ -924,7 +928,7 @@ export function openPreferencesModal() {
     tr("偏好设置", "Preferences"),
     bodyHtml,
     `<span class="muted" style="margin-right:auto; font-size:11.6px;">Klear v${appVersionLabel} · ${tr("快捷键 ⌘, 打开 · 更改已自动持久保存至本机", "Shortcut ⌘, · Saved locally")}</span><button class="btn btn-primary btn-sm" id="btn-pref-close">${tr("完成", "Done")}</button>`,
-    "",
+    "modal-prefs",
     {
       onClose: () => {
         void commitDisplayName();
