@@ -760,11 +760,32 @@ class CleanupScanner:
                 "Apple Vision Pro 调试历史系统的符号表缓存目录，建议按旧版本号在访达中核对后手动清理。",
             ),
             (
+                self.home / "Library" / "Developer" / "Xcode" / "tvOS DeviceSupport",
+                "Xcode 电视调试符号库 (tvOS DeviceSupport)",
+                "Xcode 大型目录",
+                "",
+                "Apple TV 真机调试历史系统的符号表缓存目录，建议按旧版本号在访达中核对后手动清理。",
+            ),
+            (
                 self.home / "Library" / "Developer" / "CoreSimulator" / "Devices",
                 "Xcode 模拟器设备实例 (CoreSimulator/Devices)",
                 "Xcode 模拟器",
                 "xcrun simctl delete unavailable",
                 "包含 iOS / watchOS / visionOS 模拟器的完整虚拟设备系统与 App 数据；盲目手动删除易破坏运行时索引，请使用官方命令清理已失效模拟器。",
+            ),
+            (
+                self.home / "Library" / "Developer" / "CoreSimulator" / "Profiles" / "Runtimes",
+                "Xcode 模拟器系统镜像 (CoreSimulator Runtimes)",
+                "Xcode 模拟器运行时",
+                "xcrun simctl runtime delete --notUsedSinceDays 30",
+                "存放已下载的 iOS / watchOS / visionOS / tvOS 模拟器系统映像，单份常达数 GB；请通过 Xcode 或 xcrun simctl runtime 安全移除。",
+            ),
+            (
+                self.home / "Library" / "Developer" / "CoreSimulator" / "Volumes",
+                "Xcode 模拟器磁盘卷镜像 (CoreSimulator Volumes)",
+                "Xcode 模拟器运行时",
+                "xcrun simctl runtime list",
+                "存放 Xcode 挂载或解包的模拟器磁盘映像卷；请配合 xcrun simctl runtime 与 Xcode Settings -> Components 管理，切勿直接手删。",
             ),
             (
                 self.home / "Library" / "Developer" / "Xcode" / "Archives",
@@ -861,10 +882,101 @@ class CleanupScanner:
             )
         return notices
 
+    def _scan_container_vm_readonly_notices(
+        self,
+        cancel_event: threading.Event | None = None,
+    ) -> list[dict[str, Any]]:
+        """Read-only scan of container/VM virtual disks (OrbStack, Colima, Podman, Lima, UTM)."""
+        vm_specs = (
+            (
+                self.home / "Library" / "Group Containers" / "HUAQ24HBR6.dev.orbstack",
+                "OrbStack 容器与虚拟机磁盘 (Group Container)",
+                "docker system prune",
+                "包含 OrbStack 的 Docker 镜像卷与 Linux 虚拟机磁盘数据；直接移入废纸篓可能损坏正在使用的容器卷，请用官方 CLI 或 OrbStack 界面清理。",
+            ),
+            (
+                self.home / "Library" / "Application Support" / "OrbStack",
+                "OrbStack 应用虚拟磁盘数据",
+                "docker system prune",
+                "存放 OrbStack 虚拟机与本地卷镜像；请通过 docker system prune 或 OrbStack 管理界面安全释放空间。",
+            ),
+            (
+                self.home / ".orbstack",
+                "OrbStack 用户态运行数据 (~/.orbstack)",
+                "docker system prune",
+                "存放 OrbStack 运行时配置与数据；仅作只读提醒，不直接移入废纸篓。",
+            ),
+            (
+                self.home / ".colima",
+                "Colima 虚拟机与容器磁盘 (~/.colima)",
+                "colima status && docker system prune",
+                "包含 Colima Lima 虚拟机磁盘映像与容器层；请先在 Colima / Docker 内清理镜像或使用 colima delete。",
+            ),
+            (
+                self.home / ".local" / "share" / "containers",
+                "Podman 容器与镜像存储 (~/.local/share/containers)",
+                "podman system prune -a",
+                "存放 Podman 本地镜像与容器卷，直接手删容易损坏存储索引；请运行 podman system prune 安全回收。",
+            ),
+            (
+                self.home / ".lima",
+                "Lima 虚拟机磁盘映像 (~/.lima)",
+                "limactl list",
+                "包含 Lima Linux 虚拟机磁盘文件 (diffdisk/basedisk)；请用 limactl stop / limactl delete 管理废弃实例。",
+            ),
+            (
+                self.home / "Library" / "Containers" / "com.utmapp.UTM" / "Data" / "Documents",
+                "UTM 虚拟机磁盘包 (.utm)",
+                "",
+                "包含完整的 macOS / Linux / Windows 虚拟系统磁盘镜像；直接清理可能丢失整台虚拟机，请直接在 UTM 应用内删除不需要的系统。",
+            ),
+        )
+        targets: list[tuple[Path, str, str, str]] = []
+        seen_real: set[str] = set()
+        for path_obj, title, cmd, tip in vm_specs:
+            if safe_stat_status(path_obj) != "dir":
+                continue
+            rp = os.path.realpath(path_obj)
+            if rp in seen_real:
+                continue
+            seen_real.add(rp)
+            targets.append((path_obj, title, cmd, tip))
+        if not targets:
+            return []
+
+        size_map = batch_du_size_bytes(
+            [t[0] for t in targets],
+            cancel_event=cancel_event,
+            timeout=6.0,
+            max_workers=2,
+            chunk_size=4,
+        )
+        notices: list[dict[str, Any]] = []
+        for path_obj, title, cmd, tip in targets:
+            size_b = max(0, int(size_map.get(str(path_obj), 0)))
+            if size_b < 1024:
+                continue
+            notices.append(
+                {
+                    "id": _item_id("container_vm_readonly", str(path_obj)),
+                    "kind": "container_vm_readonly",
+                    "kind_label": "容器与虚拟机磁盘",
+                    "title": title,
+                    "path": os.path.realpath(path_obj),
+                    "size_bytes": size_b,
+                    "size_human": format_bytes(size_b),
+                    "meta": "",
+                    "command": cmd,
+                    "tip": tip,
+                }
+            )
+        return notices
+
     def _scan_readonly_notices(self, cancel_event: threading.Event | None = None) -> tuple[list[dict[str, Any]], bool]:
-        """Collect all read-only large space notices (Docker VM, iOS backups, Xcode & Conda blackholes)."""
+        """Collect all read-only large space notices (Docker/Container VMs, iOS backups, Xcode & Conda blackholes)."""
         notices: list[dict[str, Any]] = []
         notices.extend(self._scan_docker_readonly_notice())
+        notices.extend(self._scan_container_vm_readonly_notices(cancel_event=cancel_event))
         ios_notices, ios_needs_fda = self._scan_ios_backup_readonly_notices(cancel_event=cancel_event)
         notices.extend(ios_notices)
         notices.extend(self._scan_xcode_blackhole_readonly_notices(cancel_event=cancel_event))

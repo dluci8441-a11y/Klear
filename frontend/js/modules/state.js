@@ -139,6 +139,8 @@ export const state = {
   aiModelsScanSeq: 0,
   aiModelsScanId: null,
   spaceScanCache: new Map(),
+  externalVolumes: [],
+  externalVolumesLoaded: false,
   spaceSubTab: "lens", // lens | large | dup
   spaceData: null,
   spacePath: "",

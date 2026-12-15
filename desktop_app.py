@@ -382,7 +382,9 @@ class DesktopBridge:
             if not os.path.exists(expanded):
                 continue
             real_item = os.path.realpath(expanded)
-            if not guard._is_under(real_item, home_str):
+            if guard._check_symlink_escape(expanded, real_item):
+                continue
+            if not guard.is_allowed_space_path(real_item):
                 continue
             if os.path.isdir(real_item):
                 real_dir = real_item
@@ -394,7 +396,7 @@ class DesktopBridge:
                 source_name = os.path.basename(expanded) or os.path.basename(real_item)
             else:
                 continue
-            if not os.path.isdir(real_dir) or not guard._is_under(real_dir, home_str):
+            if not os.path.isdir(real_dir) or not guard.is_allowed_space_path(real_dir):
                 continue
             display_name = "~" if os.path.realpath(home_str) == real_dir else (os.path.basename(real_dir) or real_dir)
             return {
@@ -414,7 +416,7 @@ class DesktopBridge:
             "resolved_from_file": False,
             "source_name": "",
             "dropped_count": len(cleaned),
-            "error": "仅支持拖入当前用户主目录内的文件夹或文件",
+            "error": "仅支持拖入当前用户主目录或安全外接磁盘中的文件夹或文件",
         }
 
     def consume_dropped_paths(self) -> dict[str, Any]:

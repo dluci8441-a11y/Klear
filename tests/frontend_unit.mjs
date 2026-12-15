@@ -693,3 +693,39 @@ test("ui escapeHtml neutralizes XSS and network filters active ports", () => {
   assert.equal(network.filterListeningPorts(ports, "局域网").length, 1);
   assert.equal(network.filterListeningPorts(ports, "").length, 2);
 });
+
+// ---------------------------------------------------------------------------
+// 7. External Volumes UI & v1.6 Read-Only Localization
+// ---------------------------------------------------------------------------
+test("space module renders external drives and i18n translates v1.6 read-only labels", () => {
+  resetState();
+  state.externalVolumes = [
+    {
+      name: "WorkSSD",
+      path: "/Volumes/WorkSSD",
+      total_bytes: 1000 * 1024 ** 3,
+      total_human: "1000 GB",
+      free_bytes: 400 * 1024 ** 3,
+      free_human: "400 GB",
+      used_bytes: 600 * 1024 ** 3,
+      used_human: "600 GB",
+      writable: true,
+    },
+  ];
+  state.externalVolumesLoaded = true;
+
+  assert.ok(space.formatSpaceIdleTargetLabel("/Volumes/WorkSSD").includes("WorkSSD"));
+  const stripHtml = space.renderSpaceIdleTargetStripHtml("/Volumes/WorkSSD");
+  assert.ok(stripHtml.includes("WorkSSD"));
+  assert.ok(stripHtml.includes('data-idle-space-target="/Volumes/WorkSSD"'));
+
+  const menuHtml = space.renderSpaceDirMenuHtml("/Volumes/WorkSSD");
+  assert.ok(menuHtml.includes("外接磁盘"));
+  assert.ok(menuHtml.includes("WorkSSD"));
+  assert.ok(menuHtml.includes("600 GB / 1000 GB"));
+
+  state.prefs.language = "en";
+  assert.ok(space.renderSpaceDirMenuHtml("~").includes("External Drives"));
+  assert.equal(i18n.localizeDynamicText("容器与虚拟机磁盘"), "Container & VM Disks");
+  assert.equal(i18n.localizeDynamicText("Xcode 模拟器运行时"), "Xcode Simulator Runtimes");
+});

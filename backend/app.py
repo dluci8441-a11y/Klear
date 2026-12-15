@@ -153,9 +153,10 @@ def create_app(
     allowed_port: int | None = None,
     boot_nonce: str | None = None,
     boot_nonce_ttl: float = 45.0,
+    volumes_root: Path | str | None = None,
 ) -> FastAPI:
     storage = StorageManager(data_dir=data_dir)
-    guard = SafetyGuard(home_dir=home_dir, storage=storage, app_dirs=app_dirs)
+    guard = SafetyGuard(home_dir=home_dir, storage=storage, app_dirs=app_dirs, volumes_root=volumes_root)
     cleanup_scanner = CleanupScanner(guard=guard)
     chat_scanner = ChatAppScanner(guard=guard)
     dev_artifacts_scanner = DevArtifactsScanner(guard=guard)
@@ -540,6 +541,11 @@ def create_app(
                 "done": bool(entry["done"]),
                 "found": True,
             }
+
+    @app.get("/api/space/volumes")
+    def get_external_volumes() -> dict[str, Any]:
+        vols = guard.list_external_volumes()
+        return {"volumes": vols, "count": len(vols)}
 
     @app.get("/api/scan/space")
     def scan_space(

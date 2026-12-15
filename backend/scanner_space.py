@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal
 
+from .safety_guard import EXTERNAL_VOLUME_FORBIDDEN_NAMES
+
 def _get_pil():
     """Lazy-import Pillow only as fallback when macOS Quartz is unavailable."""
     try:
@@ -236,7 +238,7 @@ class SpaceScanner:
         self.home = guard.home_dir
 
     def _resolve_target_dir(self, target_dir: str | None, scope_label: str) -> tuple[str, Path]:
-        """Resolve user directory (`~` anchored to `self.home`) and enforce home sandbox boundary."""
+        """Resolve directory (`~` anchored to `self.home`) and enforce HOME or safe external volume boundary."""
         raw = (target_dir or str(self.home)).strip()
         if raw == "~":
             expanded = str(self.home)
@@ -246,8 +248,8 @@ class SpaceScanner:
             expanded = os.path.abspath(os.path.expanduser(raw))
         real_target = os.path.realpath(expanded)
         target_path = Path(real_target)
-        if not self.guard._is_under(real_target, str(self.home)):
-            raise ValueError(f"{scope_label}仅允许当前用户目录 ({self.home}) 内的路径")
+        if not self.guard.is_allowed_space_path(real_target):
+            raise ValueError(f"{scope_label}仅允许当前用户目录 ({self.home}) 或安全外接磁盘内的路径")
         if not target_path.exists() or not target_path.is_dir():
             raise ValueError(f"目标路径不是有效目录：{real_target}")
         return real_target, target_path
@@ -414,6 +416,10 @@ class SpaceScanner:
                                                 )
                                             )
                                     elif entry.is_dir(follow_symlinks=False):
+                                        if ext_root_for_scan is not None:
+                                            en_low = entry.name.lower()
+                                            if en_low in EXTERNAL_VOLUME_FORBIDDEN_NAMES or en_low.endswith(".timemachine"):
+                                                continue
                                         st = entry.stat(follow_symlinks=False)
                                         if int(st.st_dev) != root_dev:
                                             continue
@@ -496,6 +502,7 @@ class SpaceScanner:
         total_bytes = 0
         top_files = 0
         top_file_bytes = 0
+        ext_root_for_scan = self.guard.resolve_external_volume_root(real_target)
         _flush_progress("正在读取一级目录结构", Path(real_target).name or "~", force=True)
         _check_cancel()
         try:
@@ -541,6 +548,10 @@ class SpaceScanner:
                                     )
                                 )
                         elif entry.is_dir(follow_symlinks=False):
+                            if ext_root_for_scan is not None:
+                                en_low = entry.name.lower()
+                                if en_low in EXTERNAL_VOLUME_FORBIDDEN_NAMES or en_low.endswith(".timemachine"):
+                                    continue
                             st = entry.stat(follow_symlinks=False)
                             if int(st.st_dev) != root_dev:
                                 continue
@@ -670,20 +681,40 @@ class SpaceScanner:
         for lf in large_files:
             lf.percent = round((lf.size_bytes / denom) * 100.0, 2)
 
-        # Build breadcrumbs relative to home_dir
-        breadcrumbs: list[dict[str, str]] = [{"name": "~", "path": str(self.home)}]
-        rel = self.guard._rel_to_home(real_target)
-        if rel:
-            acc = self.home
-            for part in Path(rel).parts:
-                acc = acc / part
-                breadcrumbs.append({"name": part, "path": str(acc)})
+        # Build breadcrumbs relative to external volume root or home_dir
+        if ext_root_for_scan is not None:
+            ext_root_path = Path(ext_root_for_scan)
+            vol_label = ext_root_path.name or ext_root_for_scan
+            breadcrumbs: list[dict[str, str]] = [{"name": vol_label, "path": ext_root_for_scan}]
+            try:
+                rel_ext = os.path.relpath(real_target, ext_root_for_scan)
+            except ValueError:
+                rel_ext = "."
+            if rel_ext and rel_ext != "." and not rel_ext.startswith(".."):
+                acc = ext_root_path
+                for part in Path(rel_ext).parts:
+                    acc = acc / part
+                    breadcrumbs.append({"name": part, "path": str(acc)})
+            parent_path = (
+                str(target_path.parent)
+                if os.path.realpath(real_target) != os.path.realpath(ext_root_for_scan)
+                and self.guard._is_under(str(target_path.parent), ext_root_for_scan)
+                else None
+            )
+        else:
+            breadcrumbs = [{"name": "~", "path": str(self.home)}]
+            rel = self.guard._rel_to_home(real_target)
+            if rel:
+                acc = self.home
+                for part in Path(rel).parts:
+                    acc = acc / part
+                    breadcrumbs.append({"name": part, "path": str(acc)})
 
-        parent_path = (
-            str(target_path.parent)
-            if real_target != str(self.home) and self.guard._is_under(str(target_path.parent), str(self.home))
-            else None
-        )
+            parent_path = (
+                str(target_path.parent)
+                if real_target != str(self.home) and self.guard._is_under(str(target_path.parent), str(self.home))
+                else None
+            )
 
         space_trend = None
         if real_target == str(self.home):
@@ -802,7 +833,7 @@ class SpaceScanner:
                                     continue
                                 e_real = os.path.realpath(ep)
                                 # Skip sensitive/proxy/high-risk/klear/chat-db protected folders during traversal
-                                if self.guard._is_absolute_forbidden(e_real):
+                                if self.guard._is_absolute_forbidden(e_real, allow_external_volume=True):
                                     continue
                                 if self.guard.is_klear_self_path(e_real):
                                     continue
@@ -989,6 +1020,7 @@ class SpaceScanner:
             except OSError:
                 return False
 
+        ext_root_sim = self.guard.resolve_external_volume_root(real_target)
         for root, dirs, files in os.walk(real_target, followlinks=False):
             _check_cancel()
             next_dirs: list[str] = []
@@ -996,6 +1028,10 @@ class SpaceScanner:
                 d_full = os.path.join(root, d)
                 if os.path.islink(d_full) or d in {".git", ".Trash"}:
                     continue
+                if ext_root_sim is not None:
+                    d_low = d.lower()
+                    if d_low in EXTERNAL_VOLUME_FORBIDDEN_NAMES or d_low.endswith(".timemachine"):
+                        continue
                 d_real = os.path.realpath(d_full)
                 if d_real in skipped_roots or not _same_dev_dir(d_full):
                     continue

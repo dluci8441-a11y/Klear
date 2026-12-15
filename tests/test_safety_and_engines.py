@@ -7097,6 +7097,193 @@ def test_v151_frontend_unit_suite_release_notes_and_slimming_contracts():
     assert "-format ULFO" in dmg_sh
 
 
+def test_v160_external_volumes_and_container_xcode_readonly_notices(tmp_path):
+    """Verify v1.6.0 Direction A: Safe external volume support in Space Lens & deep container/Xcode read-only notices."""
+    from backend.safety_guard import SafetyGuard
+    from backend.scanner_cleanup import CleanupScanner
+    from backend.scanner_space import SpaceScanner
+    from backend.storage import StorageManager
+    from desktop_app import DesktopBridge
+
+    home = tmp_path / "home"
+    home.mkdir(parents=True)
+    vols = tmp_path / "Volumes"
+    vols.mkdir(parents=True)
+
+    # 1. Build simulated external drive WorkSSD + forbidden system/TM/symlink mounts
+    work_ssd = vols / "WorkSSD"
+    (work_ssd / "Footage").mkdir(parents=True)
+    clip_mov = work_ssd / "Footage" / "clip.mov"
+    clip_mov.write_bytes(b"V" * 20480)
+
+    (work_ssd / "DupA").mkdir(parents=True)
+    (work_ssd / "DupB").mkdir(parents=True)
+    dup_payload = b"DUP-PAYLOAD-" * 400
+    (work_ssd / "DupA" / "a.bin").write_bytes(dup_payload)
+    (work_ssd / "DupB" / "b.bin").write_bytes(dup_payload)
+
+    (work_ssd / "Photos").mkdir(parents=True)
+    pic_png = work_ssd / "Photos" / "pic.png"
+    pic_png.write_bytes(
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+        b"\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0\x00\x00\x03\x01\x01\x00\xc9\xfe\x92\xef\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+
+    (work_ssd / ".Trashes" / "501").mkdir(parents=True)
+    meta_trash = work_ssd / ".Trashes" / "501" / "x"
+    meta_trash.write_bytes(b"T" * 1024)
+    (work_ssd / ".Spotlight-V100").mkdir(parents=True)
+    meta_spot = work_ssd / ".Spotlight-V100" / "idx"
+    meta_spot.write_bytes(b"S" * 1024)
+    (work_ssd / ".fseventsd").mkdir(parents=True)
+    (work_ssd / ".fseventsd" / "log").write_bytes(b"F" * 1024)
+
+    # Forbidden mounts
+    mac_hd = vols / "Macintosh HD"
+    (mac_hd / "System" / "Library" / "CoreServices").mkdir(parents=True)
+    (mac_hd / "Users").mkdir(parents=True)
+    (mac_hd / "Users" / "dummy.txt").write_text("sys", encoding="utf-8")
+
+    tm_vol = vols / "TimeMachineDrive"
+    (tm_vol / "Backups.backupdb").mkdir(parents=True)
+    (tm_vol / "Backups.backupdb" / "snap.txt").write_text("tm", encoding="utf-8")
+
+    boot_link = vols / "BootLink"
+    os.symlink("/", boot_link)
+
+    # Symlink escapes inside WorkSSD
+    escape_home = work_ssd / "escape_dir"
+    os.symlink(str(home), escape_home)
+    escape_root = work_ssd / "root_link"
+    os.symlink("/", escape_root)
+    (home / "secret.txt").write_text("home", encoding="utf-8")
+
+    trashed_calls: list[str] = []
+    storage = StorageManager(data_dir=tmp_path / "data", home_dir=home)
+    guard = SafetyGuard(
+        home_dir=home,
+        storage=storage,
+        volumes_root=vols,
+        trash_fn=lambda p: trashed_calls.append(p),
+    )
+
+    listed = guard.list_external_volumes()
+    assert [v["name"] for v in listed] == ["WorkSSD"], f"Expected only WorkSSD, got: {listed}"
+    assert listed[0]["total_bytes"] > 0
+
+    # API /api/space/volumes wiring
+    app = create_app(
+        home_dir=home,
+        data_dir=tmp_path / "app_data",
+        volumes_root=vols,
+        session_token="ext-vol-test-token",
+    )
+    client = _authed_client(app)
+    vol_resp = client.get("/api/space/volumes")
+    assert vol_resp.status_code == 200
+    vol_payload = vol_resp.json()
+    assert vol_payload["count"] == 1
+    assert vol_payload["volumes"][0]["name"] == "WorkSSD"
+
+    # Hard boundaries on external volumes
+    for bad_path in (
+        "/Volumes",
+        str(vols),
+        str(work_ssd),
+        str(meta_trash),
+        str(meta_spot),
+        str(mac_hd),
+        str(mac_hd / "Users" / "dummy.txt"),
+        str(tm_vol),
+        str(tm_vol / "Backups.backupdb" / "snap.txt"),
+        str(boot_link),
+        str(escape_home),
+        str(escape_home / "secret.txt"),
+        str(escape_root),
+    ):
+        chk = guard.validate_for_trash(bad_path, scope="manual_space")
+        assert not chk.allowed, f"Expected manual_space block for {bad_path}, got allowed"
+
+    # auto_cleanup MUST still stay strictly inside HOME (reject external volume files)
+    assert not guard.validate_for_trash(str(clip_mov), scope="auto_cleanup").allowed
+
+    # Safe external files/folders pass manual_space, Quick Look, Thumbnail, Pin & Drag-and-Drop
+    assert guard.validate_for_trash(str(clip_mov), scope="manual_space").allowed
+    assert guard.validate_for_quicklook(str(pic_png)).allowed
+    assert guard.validate_for_thumbnail(str(pic_png)).allowed
+    assert not guard.validate_for_quicklook(str(meta_spot)).allowed
+    assert not guard.validate_for_thumbnail(str(meta_spot)).allowed
+    assert not guard.validate_for_quicklook(str(escape_home / "secret.txt")).allowed
+
+    pin_ok, _ = guard.validate_pinned_space_dir(str(work_ssd / "Footage"))
+    assert pin_ok
+    pin_bad, _ = guard.validate_pinned_space_dir(str(mac_hd))
+    assert not pin_bad
+
+    scanner = SpaceScanner(guard)
+    lens_res = scanner.scan_space_lens(str(work_ssd), min_large_mb=1)
+    assert lens_res.breadcrumbs[0]["name"] == "WorkSSD"
+    assert lens_res.breadcrumbs[0]["path"] == os.path.realpath(work_ssd)
+    entry_names = {e.name for e in lens_res.top_entries}
+    assert "Footage" in entry_names
+    assert ".Trashes" not in entry_names
+    assert ".Spotlight-V100" not in entry_names
+
+    dup_res = scanner.scan_duplicates(str(work_ssd), min_size_kb=1)
+    assert dup_res.total_groups == 1
+    assert dup_res.groups[0].size_bytes == len(dup_payload)
+
+    receipt = guard.safe_trash([str(clip_mov)], scope="manual_space")
+    assert receipt.trashed_count == 1
+    assert trashed_calls == [os.path.realpath(clip_mov)]
+    item_res = receipt.results[0]
+    assert item_res.restore_available is False
+    assert item_res.needs_fda is False
+    assert "外接盘废纸篓" in item_res.reason
+
+    bridge = DesktopBridge(guard=guard)
+    drop_ok = bridge.resolve_dropped_paths([str(work_ssd / "Footage")])
+    assert drop_ok["ok"] is True
+    assert drop_ok["display_name"] == "Footage"
+    assert bridge.resolve_dropped_paths([str(mac_hd)])["ok"] is False
+    assert bridge.resolve_dropped_paths([str(work_ssd / ".Trashes")])["ok"] is False
+
+    # 2. Verify deep Container/VM & Xcode Runtime read-only notices
+    ro_samples = (
+        (home / "Library" / "Group Containers" / "HUAQ24HBR6.dev.orbstack" / "data.img", "container_vm_readonly", True),
+        (home / ".colima" / "default" / "disk.img", "container_vm_readonly", True),
+        (home / ".local" / "share" / "containers" / "storage" / "blob", "container_vm_readonly", True),
+        (home / ".lima" / "default" / "diffdisk", "container_vm_readonly", True),
+        (home / "Library" / "Containers" / "com.utmapp.UTM" / "Data" / "Documents" / "linux.utm" / "disk", "container_vm_readonly", False),
+        (home / "Library" / "Developer" / "Xcode" / "tvOS DeviceSupport" / "17.0" / "sym", "xcode_readonly", False),
+        (home / "Library" / "Developer" / "CoreSimulator" / "Profiles" / "Runtimes" / "iOS.simruntime" / "img", "xcode_readonly", True),
+        (home / "Library" / "Developer" / "CoreSimulator" / "Volumes" / "iOS_21A" / "img", "xcode_readonly", True),
+    )
+    for sample_file, _, _ in ro_samples:
+        sample_file.parent.mkdir(parents=True, exist_ok=True)
+        sample_file.write_bytes(b"R" * 4096)
+
+    cleanup_res = CleanupScanner(guard).scan_all()
+    ro_by_path = {os.path.realpath(n["path"]): n for n in cleanup_res.read_only_notices}
+    trashable_paths = {os.path.realpath(it.path) for it in cleanup_res.items}
+
+    for sample_file, expected_kind, expect_cmd in ro_samples:
+        # Target dir is parent of nested disk or 2 levels depending on spec
+        matched = [
+            (p, n) for p, n in ro_by_path.items() if os.path.realpath(sample_file).startswith(p.rstrip("/") + "/")
+        ]
+        assert matched, f"Expected read-only notice covering {sample_file}"
+        notice_path, notice = matched[0]
+        assert notice["kind"] == expected_kind
+        if expect_cmd:
+            assert notice["command"], f"Expected CLI command on {notice['title']}"
+        assert not any(
+            tp == notice_path or tp.startswith(notice_path.rstrip("/") + "/") for tp in trashable_paths
+        ), f"Read-only notice leaked into trashable cleanup items: {notice_path}"
+        assert not guard.validate_for_trash(notice_path, scope="auto_cleanup").allowed
+        assert not guard.validate_for_trash(str(sample_file), scope="auto_cleanup").allowed
+
+
 
 
 

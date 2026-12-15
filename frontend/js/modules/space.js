@@ -48,6 +48,7 @@ export async function openFolderForSpaceScan() {
 
 
 export function renderSpaceView() {
+  loadExternalVolumesAsync(false);
   const actions = document.getElementById("topbar-actions");
   const largeCount =
     state.spaceData && Array.isArray(state.spaceData.large_files)
@@ -421,27 +422,112 @@ export function formatSpaceIdleTargetLabel(pathStr) {
   if (p === "~") return tr("主目录 (~)", "Home (~)");
   if (p === "~/Downloads") return tr("下载 (~/Downloads)", "Downloads (~/Downloads)");
   if (p === "~/Library") return tr("资源库 (~/Library)", "Library (~/Library)");
+  const vols = Array.isArray(state.externalVolumes) ? state.externalVolumes : [];
+  const matchedVol = vols.find((v) => v && v.path === p);
+  if (matchedVol) {
+    return matchedVol.free_human
+      ? `${matchedVol.name} (${matchedVol.free_human} ${tr("可用", "free")})`
+      : matchedVol.name;
+  }
   const base = p.split("/").filter(Boolean).pop() || p;
   return base;
+}
+
+function renderSpaceDirExtMenuHtml(active) {
+  const vols = Array.isArray(state.externalVolumes) ? state.externalVolumes : [];
+  if (!vols.length) return "";
+  const rows = vols
+    .map((v) => {
+      const sub = v.total_human ? `${v.used_human} / ${v.total_human}` : "";
+      const iconHtml = icons.hardDrive || icons.snapshot || "";
+      return `
+        <button type="button" class="space-dir-menu-item ${active === v.path ? "is-active" : ""}" data-space-menu-dir="${escapeHtml(v.path)}" title="${escapeHtml(v.path)}">
+          <span>${iconHtml} ${escapeHtml(v.name)}</span>
+          ${sub ? `<span class="muted tabular" style="font-size:11px; margin-left:auto;">${escapeHtml(sub)}</span>` : ""}
+        </button>
+      `;
+    })
+    .join("");
+  return `
+    <div class="space-dir-menu-sep"></div>
+    <div class="muted" style="font-size:11px; padding:4px 10px 2px;">${tr("外接磁盘", "External Drives")}</div>
+    ${rows}
+  `;
+}
+
+let _activeExtMenuSelectDir = null;
+
+export async function loadExternalVolumesAsync(force = false) {
+  if (state.externalVolumesLoaded && !force) return state.externalVolumes || [];
+  if (!api || typeof api.getExternalVolumes !== "function") return [];
+  const epoch = state.viewEpoch;
+  try {
+    const res = await api.getExternalVolumes();
+    const vols = res && Array.isArray(res.volumes) ? res.volumes : [];
+    const prevJson = JSON.stringify(state.externalVolumes || []);
+    state.externalVolumes = vols;
+    state.externalVolumesLoaded = true;
+    const nextJson = JSON.stringify(vols);
+    if (epoch === state.viewEpoch && state.view === "space" && !state.activeScan) {
+      const curPath =
+        state.spaceSubTab === "dup"
+          ? state.dupTargetPath || "~/Downloads"
+          : state.spacePath || "~";
+      const idleStrip = document.getElementById("space-idle-target-strip");
+      if (idleStrip && !state.spaceData && state.spaceSubTab === "lens" && prevJson !== nextJson) {
+        const host = idleStrip.parentElement;
+        idleStrip.outerHTML = renderSpaceIdleTargetStripHtml(curPath);
+        bindSpaceIdleTargetStrip(host || document.getElementById("view-container"), curPath, () => {
+          renderSpaceView();
+        });
+      }
+      const extSlot = document.getElementById("space-dir-ext-slot");
+      if (extSlot && prevJson !== nextJson) {
+        extSlot.innerHTML = renderSpaceDirExtMenuHtml(curPath);
+        extSlot.querySelectorAll("[data-space-menu-dir]").forEach((btn) => {
+          btn.onclick = () => {
+            closeSpaceDirMenus();
+            const nextDir = btn.getAttribute("data-space-menu-dir") || "~";
+            if (typeof _activeExtMenuSelectDir === "function") {
+              _activeExtMenuSelectDir(nextDir);
+            } else {
+              runSpaceScan(nextDir);
+            }
+          };
+        });
+      }
+    }
+    return vols;
+  } catch (_err) {
+    return state.externalVolumes || [];
+  }
 }
 
 export function renderSpaceIdleTargetStripHtml(curPath) {
   const active = curPath || "~";
   const pinnedDirs = Array.isArray(state.prefs.pinned_space_dirs) ? state.prefs.pinned_space_dirs : [];
+  const extVols = Array.isArray(state.externalVolumes) ? state.externalVolumes : [];
   const presets = [
-    { path: "~", label: tr("主目录", "Home") },
-    { path: "~/Downloads", label: tr("下载", "Downloads") },
-    { path: "~/Library", label: tr("资源库", "Library") },
+    { path: "~", label: tr("主目录", "Home"), title: "~" },
+    { path: "~/Downloads", label: tr("下载", "Downloads"), title: "~/Downloads" },
+    { path: "~/Library", label: tr("资源库", "Library"), title: "~/Library" },
     ...pinnedDirs.map((dirPath) => ({
       path: dirPath,
       label: dirPath.split("/").filter(Boolean).pop() || dirPath,
+      title: dirPath,
+    })),
+    ...extVols.map((v) => ({
+      path: v.path,
+      label: v.name,
+      isExt: true,
+      title: `${v.name} · ${v.used_human || ""} / ${v.total_human || ""} (${v.path})`,
     })),
   ];
   const chipsHtml = presets
-    .map(
-      (item) =>
-        `<button type="button" class="space-idle-chip ${active === item.path ? "is-active" : ""}" data-idle-space-target="${escapeHtml(item.path)}" title="${tr("切换分析目录：", "Switch folder: ")}${escapeHtml(item.path)}">${escapeHtml(item.label)}</button>`
-    )
+    .map((item) => {
+      const prefixIcon = item.isExt ? `${icons.hardDrive || icons.snapshot || ""} ` : "";
+      return `<button type="button" class="space-idle-chip ${active === item.path ? "is-active" : ""}" data-idle-space-target="${escapeHtml(item.path)}" title="${tr("切换分析目录：", "Switch folder: ")}${escapeHtml(item.title || item.path)}">${prefixIcon}${escapeHtml(item.label)}</button>`;
+    })
     .join("");
   const pickHtml = api.isDesktop()
     ? `<button type="button" class="space-idle-chip" id="btn-idle-pick-space-dir" title="${tr("从访达选择自定义文件夹", "Choose custom folder in Finder")}">${tr("选择文件夹…", "Choose Folder…")}</button>`
@@ -527,8 +613,10 @@ export function renderSpaceDirMenuHtml(curPath, { extraPresets = [], allowPin = 
     Array.isArray(state.spaceData.breadcrumbs) &&
     state.spaceData.breadcrumbs[0] &&
     state.spaceData.breadcrumbs[0].path;
+  const extVols = Array.isArray(state.externalVolumes) ? state.externalVolumes : [];
   const isPresetOrHome =
     basePresets.some((p) => p.path === active) ||
+    extVols.some((v) => v && v.path === active) ||
     Boolean(homeRootReal && active === homeRootReal);
   const isPinned = pinnedDirs.includes(active);
   const pinActionHtml = allowPin
@@ -546,6 +634,7 @@ export function renderSpaceDirMenuHtml(curPath, { extraPresets = [], allowPin = 
       </button>
       <div class="space-dir-popover hidden" id="space-dir-popover" role="menu">
         ${presetsHtml}
+        <div id="space-dir-ext-slot">${renderSpaceDirExtMenuHtml(active)}</div>
         ${pinnedHtml}
         ${footerSep}
         ${pickHtml}
@@ -612,6 +701,9 @@ export function bindSpaceCrumbBarEvents(container, curPath, { onSelectDir, onReR
       if (hostCard && hostCard.classList) {
         hostCard.classList.toggle("has-open-popover", willOpen);
       }
+      if (willOpen) {
+        loadExternalVolumesAsync(true);
+      }
     };
   }
   const selectTarget = (nextDir) => {
@@ -619,6 +711,7 @@ export function bindSpaceCrumbBarEvents(container, curPath, { onSelectDir, onReR
     if (typeof onSelectDir === "function") onSelectDir(nextDir);
     else runSpaceScan(nextDir);
   };
+  _activeExtMenuSelectDir = selectTarget;
   container.querySelectorAll("[data-space-menu-dir]").forEach((btn) => {
     btn.onclick = () => selectTarget(btn.getAttribute("data-space-menu-dir") || "~");
   });
@@ -902,9 +995,11 @@ export function executeSpaceTrash(items) {
       }
 
       if (trashedResults.length > 0) {
-        const anyNeedsFda = trashedResults.some(
-          (x) => x.needs_fda || x.restore_available === false || !x.trash_path
+        const anyNeedsFda = trashedResults.some((x) => Boolean(x.needs_fda));
+        const anyExtTrash = trashedResults.some(
+          (x) => !x.needs_fda && x.restore_available === false && String(x.reason || "").includes("外接盘")
         );
+        const anyUnrestorable = trashedResults.some((x) => x.restore_available === false || !x.trash_path);
         if (anyNeedsFda) {
           showToast(
             `已将 ${receipt.trashed_count} 项移入废纸篓，但未授予完全磁盘访问权限无法自动还原，请前往系统废纸篓手动放回或授权后重启 Klear`,
@@ -921,6 +1016,30 @@ export function executeSpaceTrash(items) {
               },
             }
           );
+          return;
+        }
+        if (anyExtTrash || anyUnrestorable) {
+          const msg = anyExtTrash
+            ? tr(
+                `已将 ${receipt.trashed_count} 项 (${receipt.reclaimed_human}) 移入外接盘废纸篓，可在访达废纸篓中放回`,
+                `Moved ${receipt.trashed_count} item(s) (${receipt.reclaimed_human}) to External Drive Trash — put back via Finder Trash`
+              )
+            : tr(
+                `已将 ${receipt.trashed_count} 项移入废纸篓，可在访达废纸篓中手动放回`,
+                `Moved ${receipt.trashed_count} item(s) to Trash — put back via Finder Trash`
+              );
+          showToast(msg, {
+            durationMs: 7000,
+            actionLabel: tr("打开废纸篓", "Open Trash"),
+            onAction: async () => {
+              try {
+                const res = await api.openTrash();
+                showToast(res.message || tr("已在访达中打开废纸篓", "Opened Trash in Finder"));
+              } catch (err) {
+                showToast((err && err.message) || tr("无法打开废纸篓", "Failed to open Trash"));
+              }
+            },
+          });
           return;
         }
         showToast(

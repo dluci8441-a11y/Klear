@@ -419,4 +419,7 @@ window.KlearAPI = {
       signal,
     });
   },
+  getExternalVolumes() {
+    return this.request("/api/space/volumes");
+  },
 };

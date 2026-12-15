@@ -65,6 +65,30 @@ SYSTEM_FORBIDDEN_ROOTS: tuple[str, ...] = (
     "/dev",
 )
 
+EXTERNAL_VOLUME_SKIP_MOUNTS: frozenset[str] = frozenset({
+    "macintosh hd",
+    "macintosh hd - data",
+    "recovery",
+    "preboot",
+    "vm",
+    "update",
+    "timemachine",
+    "com.apple.timemachine.localsnapshots",
+    "mobilebackups",
+})
+
+EXTERNAL_VOLUME_FORBIDDEN_NAMES: frozenset[str] = frozenset({
+    ".trashes",
+    ".spotlight-v100",
+    ".fseventsd",
+    ".temporaryitems",
+    ".documentrevisions-v100",
+    ".apdisk",
+    ".volumeicon.icns",
+    "backups.backupdb",
+    ".timemachine",
+})
+
 # Sensitive user subtrees under HOME that are NEVER allowed in any scope
 USER_SENSITIVE_REL_PATHS: tuple[str, ...] = (
     ".ssh",
@@ -104,7 +128,20 @@ RESTORE_FORBIDDEN_REL_ROOTS: tuple[str, ...] = (
 READONLY_NOTICE_PROTECTED_RELS: tuple[str, ...] = (
     "Library/Application Support/MobileSync",
     "Library/Developer/Xcode/iOS DeviceSupport",
+    "Library/Developer/Xcode/watchOS DeviceSupport",
+    "Library/Developer/Xcode/visionOS DeviceSupport",
+    "Library/Developer/Xcode/tvOS DeviceSupport",
     "Library/Developer/Xcode/Archives",
+    "Library/Developer/CoreSimulator/Devices",
+    "Library/Developer/CoreSimulator/Profiles/Runtimes",
+    "Library/Developer/CoreSimulator/Volumes",
+    "Library/Group Containers/HUAQ24HBR6.dev.orbstack",
+    "Library/Application Support/OrbStack",
+    ".orbstack",
+    ".colima",
+    ".lima",
+    ".local/share/containers",
+    "Library/Containers/com.utmapp.UTM/Data/Documents",
 )
 
 # Developer project build artifact rules (validated by sibling manifest file + directory markers)
@@ -1057,9 +1094,19 @@ class SafetyGuard:
         bootout_fn: Callable[[str], None] | None = None,
         running_apps_fn: Callable[[], list[Any]] | None = None,
         launchctl_fn: Callable[[list[str]], tuple[int, str, str]] | None = None,
+        volumes_root: Path | str | None = None,
     ) -> None:
         raw_home = Path(home_dir).expanduser() if home_dir is not None else Path.home()
         self.home_dir = Path(os.path.realpath(raw_home))
+        raw_volumes = Path(volumes_root).expanduser() if volumes_root is not None else Path("/Volumes")
+        self._raw_volumes_root = str(raw_volumes)
+        try:
+            self.volumes_root = Path(os.path.realpath(raw_volumes))
+        except OSError:
+            self.volumes_root = raw_volumes
+        self._enforce_diff_volume_dev = (
+            os.path.realpath(self._raw_volumes_root) == os.path.realpath("/Volumes")
+        )
         self.storage = storage if storage is not None else StorageManager(home_dir=self.home_dir)
         if getattr(self.storage, "_home_dir", None) is None:
             self.storage._home_dir = self.home_dir
@@ -1174,19 +1221,155 @@ class SafetyGuard:
             return os.path.join(*rel_parts) if rel_parts else ""
         return None
 
+    def _is_system_or_tm_volume(self, vol_dir: Path) -> bool:
+        """Return True if vol_dir is a macOS boot/system volume, Time Machine backup, symlink, or unmounted stub."""
+        name_low = vol_dir.name.lower()
+        if name_low in EXTERNAL_VOLUME_SKIP_MOUNTS or name_low.endswith(".timemachine"):
+            return True
+        if vol_dir.is_symlink():
+            return True
+        try:
+            if (vol_dir / "System" / "Library" / "CoreServices").exists():
+                return True
+            if (vol_dir / "Backups.backupdb").exists() or (vol_dir / ".timemachine").exists():
+                return True
+            if (vol_dir / "tmbootpicker.efi").exists():
+                return True
+        except OSError:
+            return True
+        if self._enforce_diff_volume_dev:
+            try:
+                root_dev = os.lstat("/").st_dev
+                vol_dev = os.lstat(vol_dir).st_dev
+                if vol_dev == root_dev:
+                    return True
+            except OSError:
+                return True
+        return False
+
+    def list_external_volumes(self) -> list[dict[str, Any]]:
+        """Enumerate safe, mounted external/removable volumes under volumes_root (excluding OS & Time Machine)."""
+        out: list[dict[str, Any]] = []
+        if not os.path.isdir(self.volumes_root):
+            return out
+        try:
+            with os.scandir(self.volumes_root) as it:
+                entries = list(it)
+        except OSError:
+            return out
+        for entry in entries:
+            if entry.name.startswith(".") or entry.is_symlink():
+                continue
+            try:
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+            except OSError:
+                continue
+            vol_path = Path(entry.path)
+            if self._is_system_or_tm_volume(vol_path):
+                continue
+            try:
+                real_vol = os.path.realpath(entry.path)
+            except OSError:
+                continue
+            if not self._is_strictly_under(real_vol, str(self.volumes_root)):
+                continue
+            if self._is_system_or_tm_volume(Path(real_vol)):
+                continue
+            try:
+                du = shutil.disk_usage(real_vol)
+                total_bytes = int(du.total)
+                free_bytes = int(du.free)
+                used_bytes = max(0, total_bytes - free_bytes)
+            except OSError:
+                continue
+            writable = os.access(real_vol, os.W_OK)
+            out.append({
+                "name": entry.name,
+                "path": real_vol,
+                "total_bytes": total_bytes,
+                "total_human": format_bytes(total_bytes),
+                "free_bytes": free_bytes,
+                "free_human": format_bytes(free_bytes),
+                "used_bytes": used_bytes,
+                "used_human": format_bytes(used_bytes),
+                "writable": writable,
+            })
+        out.sort(key=lambda item: str(item.get("name", "")).lower())
+        return out
+
+    def resolve_external_volume_root(self, real_path: str) -> str | None:
+        """Return safe external volume mount root if real_path sits at or inside an external drive."""
+        if not self._is_strictly_under(real_path, str(self.volumes_root)):
+            return None
+        try:
+            rel = os.path.relpath(real_path, str(self.volumes_root))
+        except ValueError:
+            return None
+        if not rel or rel == "." or rel.startswith(".."):
+            return None
+        vol_name = rel.split(os.sep)[0]
+        if not vol_name or vol_name.startswith("."):
+            return None
+        raw_vol = Path(self._raw_volumes_root) / vol_name
+        real_vol = Path(self.volumes_root) / vol_name
+        if raw_vol.is_symlink() or real_vol.is_symlink():
+            return None
+        if not os.path.isdir(real_vol):
+            return None
+        if self._is_system_or_tm_volume(raw_vol) or self._is_system_or_tm_volume(real_vol):
+            return None
+        return str(real_vol)
+
+    def is_external_volume_metadata_path(self, real_path: str, ext_root: str) -> str | None:
+        """Protect volume metadata, Spotlight/FSEvents indexes, and external .Trashes from access or trash."""
+        try:
+            rel = os.path.relpath(real_path, ext_root)
+        except ValueError:
+            return "外接磁盘路径越界"
+        if rel == ".":
+            return None
+        parts = Path(rel).parts
+        for part in parts:
+            low = part.lower()
+            if low in EXTERNAL_VOLUME_FORBIDDEN_NAMES or low.endswith(".timemachine"):
+                return "外接磁盘系统与索引元数据受保护，禁止操作"
+        if parts and parts[0].lower() == "system":
+            if (Path(ext_root) / "System" / "Library" / "CoreServices").exists():
+                return "疑似系统卷目录，受保护禁止操作"
+        return None
+
+    def is_allowed_space_path(self, real_path: str) -> bool:
+        """Return True when real_path is under HOME or inside a safe non-metadata external volume."""
+        if self._is_under(real_path, str(self.home_dir)):
+            return True
+        ext_root = self.resolve_external_volume_root(real_path)
+        if ext_root is None:
+            return False
+        return self.is_external_volume_metadata_path(real_path, ext_root) is None
+
     def _check_symlink_escape(self, raw_path: str, real_path: str) -> str | None:
-        """Detect direct or ancestor symlinks escaping out of home_dir or into forbidden areas."""
+        """Detect direct or ancestor symlinks escaping out of home_dir/external volume or into forbidden areas."""
         expanded = os.path.abspath(os.path.expanduser(raw_path))
-        if os.path.islink(expanded):
-            return f"拒绝符号链接对象（防逃逸保护）：{raw_path} -> {real_path}"
+        try:
+            if os.path.islink(expanded):
+                return f"拒绝符号链接对象（防逃逸保护）：{raw_path} -> {real_path}"
+        except OSError:
+            pass
 
         # Walk path components from root/home to check ancestor symlinks
         parts = Path(expanded).parts
         cur = Path(parts[0])
         home_norm = _norm_str(str(self.home_dir)).rstrip("/") + "/"
+        vol_norm = _norm_str(str(self.volumes_root)).rstrip("/") + "/"
+        raw_vol_norm = _norm_str(self._raw_volumes_root).rstrip("/") + "/"
         for part in parts[1:]:
             cur = cur / part
-            if cur.is_symlink():
+            try:
+                is_lnk = cur.is_symlink()
+            except OSError:
+                is_lnk = False
+            if is_lnk:
                 # Allow OS-level /var -> /private/var only if outside home; inside home never allow symlink traversal
                 cur_str = str(cur)
                 if self._is_under(cur_str, str(self.home_dir)) or home_norm.startswith(
@@ -1196,25 +1379,49 @@ class SafetyGuard:
                     # On macOS temp dirs like /var/folders -> /private/var/folders may sit above sandbox home_dir
                     if not home_norm.startswith(_norm_str(target_real).rstrip("/") + "/"):
                         return f"路径包含符号链接逃逸风险（{cur} -> {target_real}）"
+                elif (
+                    self._is_under(cur_str, str(self.volumes_root))
+                    or self._is_under(cur_str, self._raw_volumes_root)
+                ):
+                    target_real = os.path.realpath(cur)
+                    return f"外接磁盘路径包含符号链接逃逸风险（{cur} -> {target_real}）"
+                elif (
+                    vol_norm.startswith(_norm_str(cur_str).rstrip("/") + "/")
+                    or raw_vol_norm.startswith(_norm_str(cur_str).rstrip("/") + "/")
+                ):
+                    target_real = os.path.realpath(cur)
+                    target_norm = _norm_str(target_real).rstrip("/") + "/"
+                    if target_norm == "/" or not (
+                        vol_norm.startswith(target_norm) or raw_vol_norm.startswith(target_norm)
+                    ):
+                        return f"外接磁盘路径包含符号链接逃逸风险（{cur} -> {target_real}）"
         return None
 
-    def _is_absolute_forbidden(self, real_path: str) -> str | None:
+    def _is_absolute_forbidden(self, real_path: str, allow_external_volume: bool = False) -> str | None:
         rp_norm = _norm_str(real_path)
         if rp_norm in self.system_forbidden_norms:
             return "系统核心目录受绝对保护，禁止任何操作"
 
         # Any path inside system roots outside home_dir (and outside /tmp /var/folders sandbox only if home_dir is there)
-        if not self._is_under(real_path, str(self.home_dir)):
-            return f"路径位于用户主目录之外（{real_path}），受显式允许根目录限制拦截"
+        if self._is_under(real_path, str(self.home_dir)):
+            if rp_norm in self.core_root_norms:
+                return "个人核心目录根路径受保护，禁止直接删除整个目录"
 
-        if rp_norm in self.core_root_norms:
-            return "个人核心目录根路径受保护，禁止直接删除整个目录"
+            for sens in self.sensitive_user_reals:
+                if self._is_under(real_path, sens):
+                    return f"用户敏感隐私目录受绝对保护（{sens}）"
 
-        for sens in self.sensitive_user_reals:
-            if self._is_under(real_path, sens):
-                return f"用户敏感隐私目录受绝对保护（{sens}）"
+            return None
 
-        return None
+        if allow_external_volume:
+            ext_root = self.resolve_external_volume_root(real_path)
+            if ext_root is not None:
+                meta_err = self.is_external_volume_metadata_path(real_path, ext_root)
+                if meta_err:
+                    return meta_err
+                return None
+
+        return f"路径位于用户主目录之外（{real_path}），受显式允许根目录限制拦截"
 
     @staticmethod
     def _matches_proxy_field(field: str, *, allow_slash: bool = False) -> bool:
@@ -2320,6 +2527,16 @@ class SafetyGuard:
         return None
 
     def _validate_scope(self, real_path: str, scope: ScanScope) -> str | None:
+        if scope in ("manual_space", "manual_duplicate"):
+            ext_root = self.resolve_external_volume_root(real_path)
+            if ext_root is not None:
+                if _norm_str(real_path) == _norm_str(ext_root):
+                    return "禁止直接删除外接磁盘根目录本身"
+                meta_err = self.is_external_volume_metadata_path(real_path, ext_root)
+                if meta_err:
+                    return meta_err
+                return None
+
         rel = self._rel_to_home(real_path)
         if rel is None:
             return "路径不在当前用户目录下"
@@ -2891,7 +3108,8 @@ class SafetyGuard:
         if sym_err:
             return ValidationResult(False, raw_path, real_path, sym_err)
 
-        abs_err = self._is_absolute_forbidden(real_path)
+        allow_ext = scope in ("manual_space", "manual_duplicate")
+        abs_err = self._is_absolute_forbidden(real_path, allow_external_volume=allow_ext)
         if abs_err:
             return ValidationResult(False, raw_path, real_path, abs_err)
 
@@ -3015,7 +3233,7 @@ class SafetyGuard:
         if sym_err:
             return ValidationResult(False, raw_path, real_path, sym_err)
 
-        abs_err = self._is_absolute_forbidden(real_path)
+        abs_err = self._is_absolute_forbidden(real_path, allow_external_volume=True)
         if abs_err:
             return ValidationResult(False, raw_path, real_path, abs_err)
 
@@ -3276,8 +3494,11 @@ class SafetyGuard:
                                 pass
                         self._trash_fn(str(real_p))
 
+                    is_ext_vol_item = self.resolve_external_volume_root(str(real_p)) is not None
+
                     if (
-                        recorded_trash_path is None
+                        not is_ext_vol_item
+                        and recorded_trash_path is None
                         and safe_stat_status(trash_dir) == "dir"
                         and orig_dev_ino is not None
                         and not trash_perm_error
@@ -3304,7 +3525,8 @@ class SafetyGuard:
                             recorded_trash_path = None
 
                     if (
-                        trash_perm_error
+                        not is_ext_vol_item
+                        and trash_perm_error
                         and recorded_trash_path is None
                         and cocoa_enabled
                     ):
@@ -3318,9 +3540,20 @@ class SafetyGuard:
                             except OSError:
                                 recorded_trash_path = None
 
-                    policy_can_restore = self.can_restore_original_path(str(real_p))
-                    restore_avail = bool(recorded_trash_path) and not trash_perm_error and policy_can_restore
-                    item_needs_fda = bool(trash_perm_error and not recorded_trash_path and policy_can_restore)
+                    if is_ext_vol_item:
+                        recorded_trash_path = None
+                        restore_avail = False
+                        item_needs_fda = False
+                        trash_reason = "已安全移入外接盘废纸篓（可在访达废纸篓中放回）"
+                    else:
+                        policy_can_restore = self.can_restore_original_path(str(real_p))
+                        restore_avail = bool(recorded_trash_path) and not trash_perm_error and policy_can_restore
+                        item_needs_fda = bool(trash_perm_error and not recorded_trash_path and policy_can_restore)
+                        trash_reason = (
+                            "已安全移入废纸篓"
+                            if not item_needs_fda
+                            else "已移入废纸篓（未授完全磁盘访问权限，暂无法自动回执还原路径）"
+                        )
 
                     trashed_count += 1
                     reclaimed_bytes += item_size
@@ -3332,7 +3565,7 @@ class SafetyGuard:
                             real_path=str(real_p),
                             status="trashed",
                             size_bytes=item_size,
-                            reason="已安全移入废纸篓" if not item_needs_fda else "已移入废纸篓（未授完全磁盘访问权限，暂无法自动回执还原路径）",
+                            reason=trash_reason,
                             item_id=rec_item_id,
                             trash_path=recorded_trash_path,
                             restore_available=restore_avail,
@@ -3399,11 +3632,15 @@ class SafetyGuard:
         )
 
     def reveal_in_finder(self, raw_path: str) -> tuple[bool, str]:
-        """Reveal a path in Finder using `open -R` after verifying it is under HOME or an allowed .app."""
+        """Reveal a path in Finder using `open -R` after verifying it is under HOME, an allowed .app, or an external volume."""
         expanded = os.path.abspath(os.path.expanduser(raw_path))
         real_path = os.path.realpath(expanded)
-        if not (self._is_under(real_path, str(self.home_dir)) or self.is_allowed_top_level_app_bundle(real_path)):
-            return False, "仅允许在访达中定位当前用户目录或应用程序内的安全路径"
+        if not (
+            self._is_under(real_path, str(self.home_dir))
+            or self.is_allowed_top_level_app_bundle(real_path)
+            or self.is_allowed_space_path(real_path)
+        ):
+            return False, "仅允许在访达中定位当前用户目录、应用程序或外接磁盘内的安全路径"
         if not os.path.exists(expanded):
             return False, "目标文件或文件夹已不存在"
         try:
@@ -3568,10 +3805,13 @@ class SafetyGuard:
         if sym_err:
             return ValidationResult(False, raw_path, real_path, sym_err)
 
-        if not self._is_strictly_under(real_path, str(self.home_dir)):
-            return ValidationResult(False, raw_path, real_path, "仅允许预览当前用户目录内的普通文件")
+        if not (
+            self._is_strictly_under(real_path, str(self.home_dir))
+            or self.resolve_external_volume_root(real_path) is not None
+        ):
+            return ValidationResult(False, raw_path, real_path, "仅允许预览当前用户目录或外接磁盘内的普通文件")
 
-        abs_err = self._is_absolute_forbidden(real_path)
+        abs_err = self._is_absolute_forbidden(real_path, allow_external_volume=True)
         if abs_err:
             return ValidationResult(False, raw_path, real_path, abs_err)
 
@@ -3835,10 +4075,10 @@ class SafetyGuard:
         if sym_err:
             return False, sym_err
 
-        if not self._is_under(real_path, str(self.home_dir)):
-            return False, "仅支持钉选当前用户主目录下的文件夹"
+        if not self.is_allowed_space_path(real_path):
+            return False, "仅支持钉选当前用户主目录或安全外接磁盘中的文件夹"
 
-        abs_err = self._is_absolute_forbidden(real_path)
+        abs_err = self._is_absolute_forbidden(real_path, allow_external_volume=True)
         if abs_err:
             return False, abs_err
 
