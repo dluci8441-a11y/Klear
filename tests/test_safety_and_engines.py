@@ -7038,6 +7038,65 @@ def test_v150_styled_dmg_and_github_pages_landing():
         assert marker in html
 
 
+def test_v151_frontend_unit_suite_release_notes_and_slimming_contracts():
+    """Verify Direction 1+2: Node frontend state-machine tests, Release Notes renderer, community templates, and PyInstaller/ULFO slimming."""
+    from scripts.render_release_notes import render_release_notes
+
+    node_bin = shutil.which("node")
+    assert node_bin, "Node.js is required to run frontend unit tests"
+    res = subprocess.run(
+        [node_bin, "--test", str(ROOT_DIR / "tests" / "frontend_unit.mjs")],
+        cwd=str(ROOT_DIR),
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert res.returncode == 0, f"frontend_unit.mjs failed:\n{res.stdout}\n{res.stderr}"
+
+    # Release Notes extraction & formatting
+    notes = render_release_notes("v1.5.0", ROOT_DIR / "CHANGELOG.md")
+    for expected in (
+        "## Klear v1.5.0 (macOS Apple Silicon & Intel)",
+        "https://dluci8441-a11y.github.io/Klear/",
+        "Per-Model Local AI Models Cleaner",
+        "brew install --cask klear",
+        "xattr -dr com.apple.quarantine /Applications/Klear.app",
+    ):
+        assert expected in notes
+
+    # GitHub community templates & workflow wiring
+    for rel_path in (
+        ".github/ISSUE_TEMPLATE/config.yml",
+        ".github/ISSUE_TEMPLATE/bug_report.yml",
+        ".github/ISSUE_TEMPLATE/app_adapter_request.yml",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        "scripts/render_release_notes.py",
+    ):
+        assert (ROOT_DIR / rel_path).is_file(), f"Missing template/script: {rel_path}"
+
+    ci_yml = (ROOT_DIR / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    rel_yml = (ROOT_DIR / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "node --test tests/frontend_unit.mjs" in ci_yml
+    assert "node --test tests/frontend_unit.mjs" in rel_yml
+    assert "scripts/render_release_notes.py" in rel_yml
+    assert "body_path: release-assets/RELEASE_NOTES.md" in rel_yml
+
+    # Slimming contracts: explicit uvicorn protocols, PyInstaller --optimize 2 & safe exclusions, ULFO DMG
+    desktop_src = (ROOT_DIR / "desktop_app.py").read_text(encoding="utf-8")
+    for tok in ('http="h11"', 'ws="none"', 'loop="asyncio"'):
+        assert tok in desktop_src
+
+    build_sh = (ROOT_DIR / "build_app.sh").read_text(encoding="utf-8")
+    assert "--optimize 2" in build_sh
+    for excl in ("_codecs_jp", "lzma", "bz2", "sqlite3", "websockets"):
+        assert f'--exclude-module "{excl}"' in build_sh
+    for keep in ("unicodedata", "pyexpat", "plistlib", "csv", "opentelemetry"):
+        assert f'--exclude-module "{keep}"' not in build_sh
+
+    dmg_sh = (ROOT_DIR / "scripts" / "build_dmg.sh").read_text(encoding="utf-8")
+    assert "-format ULFO" in dmg_sh
+
+
 
 
 

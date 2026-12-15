@@ -157,7 +157,7 @@ fi
   --windowed \
   --noconfirm \
   --clean \
-  --optimize 1 \
+  --optimize 2 \
   --name "Klear" \
   --icon "$SCRIPT_DIR/assets/Klear.icns" \
   --osx-bundle-identifier "com.klear.app" \
@@ -172,8 +172,6 @@ fi
   --hidden-import "uvicorn.protocols.http" \
   --hidden-import "uvicorn.protocols.http.auto" \
   --hidden-import "uvicorn.protocols.http.h11_impl" \
-  --hidden-import "uvicorn.protocols.websockets" \
-  --hidden-import "uvicorn.protocols.websockets.auto" \
   --hidden-import "uvicorn.lifespan" \
   --hidden-import "uvicorn.lifespan.on" \
   --hidden-import "uvicorn.lifespan.off" \
@@ -226,6 +224,48 @@ fi
   --exclude-module "webview.platforms.mshtml" \
   --exclude-module "clr" \
   --exclude-module "pythonnet" \
+  --exclude-module "_codecs_jp" \
+  --exclude-module "_codecs_hk" \
+  --exclude-module "_codecs_cn" \
+  --exclude-module "_codecs_kr" \
+  --exclude-module "_codecs_tw" \
+  --exclude-module "_codecs_iso2022" \
+  --exclude-module "_multibytecodec" \
+  --exclude-module "lzma" \
+  --exclude-module "_lzma" \
+  --exclude-module "bz2" \
+  --exclude-module "_bz2" \
+  --exclude-module "sqlite3" \
+  --exclude-module "_sqlite3" \
+  --exclude-module "readline" \
+  --exclude-module "pdb" \
+  --exclude-module "doctest" \
+  --exclude-module "difflib" \
+  --exclude-module "ftplib" \
+  --exclude-module "imaplib" \
+  --exclude-module "poplib" \
+  --exclude-module "smtplib" \
+  --exclude-module "telnetlib" \
+  --exclude-module "nntplib" \
+  --exclude-module "xmlrpc" \
+  --exclude-module "turtle" \
+  --exclude-module "turtledemo" \
+  --exclude-module "venv" \
+  --exclude-module "ensurepip" \
+  --exclude-module "lib2to3" \
+  --exclude-module "idlelib" \
+  --exclude-module "test" \
+  --exclude-module "pydoc" \
+  --exclude-module "uvicorn.protocols.websockets" \
+  --exclude-module "uvicorn.protocols.websockets.auto" \
+  --exclude-module "websockets" \
+  --exclude-module "wsproto" \
+  --exclude-module "watchfiles" \
+  --exclude-module "uvloop" \
+  --exclude-module "httptools" \
+  --exclude-module "yaml" \
+  --exclude-module "dotenv" \
+  --exclude-module "multipart" \
   "$SCRIPT_DIR/desktop_app.py"
 
 rm -rf "$SCRIPT_DIR/dist/Klear"

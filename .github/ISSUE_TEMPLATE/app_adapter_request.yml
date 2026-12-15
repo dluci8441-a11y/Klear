@@ -1,0 +1,46 @@
+name: App / Client Adapter Request
+description: Request support for a new chat tool, proxy/VPN client lock, local AI model store, or dev artifact rule
+title: "[Adapter]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Adapter Category
+      options:
+        - Chat Tool Cleaner (chat_registry.py)
+        - Proxy / VPN Config Lock (proxy_registry.py)
+        - Local AI Model Store (scanner_ai_models.py)
+        - Dev Build Artifact Rule (safety_guard.py)
+    validations:
+      required: true
+
+  - type: input
+    id: app_name
+    attributes:
+      label: Application / Tool Name
+      placeholder: e.g. WeChat, Raycast, OrbStack
+    validations:
+      required: true
+
+  - type: input
+    id: bundle_id
+    attributes:
+      label: macOS Bundle Identifier (if applicable)
+      placeholder: e.g. com.example.App (run `osascript -e 'id of app "AppName"'`)
+
+  - type: textarea
+    id: safe_paths
+    attributes:
+      label: Safe Cache / Artifact Paths (Relative to `~`)
+      description: Paths that contain only disposable caches, logs, or build outputs.
+      placeholder: ~/Library/Caches/com.example.App
+    validations:
+      required: true
+
+  - type: textarea
+    id: protected_paths
+    attributes:
+      label: Protected Database / Config / Login Paths (Never Touch!)
+      description: SQLite/MMKV/LevelDB databases, tokens, keys, or profiles that MUST be hard-locked.
+      placeholder: ~/Library/Application Support/ExampleApp/db_storage

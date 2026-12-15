@@ -644,7 +644,7 @@ export function handleGlobalKeydown(e) {
       e.preventDefault();
       if (appHooks.refreshCurrentView) appHooks.refreshCurrentView();
     }
-    return;
+    if (e.key !== "Backspace") return;
   }
 
   // Finder-style ArrowUp / ArrowDown focus navigation across visible rows + x / Enter / ⌘⌫ + Space Quick Look

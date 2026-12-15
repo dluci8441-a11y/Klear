@@ -1,22 +1,11 @@
 ## Summary
 
-Describe what this PR changes and why.
+Describe the change, motivation, and scope.
 
-## Related Issue
+## Safety & Verification Checklist
 
-- Closes #
-
-## Safety & Architecture Checklist
-
-- [ ] **Zero permanent deletes**: All deletion paths use `SafetyGuard.safe_trash` (`send2trash`) with receipt support.
-- [ ] **Zero `sudo` / root privileges**: No privileged helpers, `sudo` invocations, or writes to `/System`, `/Library`, `/usr`, `/bin`, `/sbin`.
-- [ ] **Zero background daemons & zero telemetry**: No persistent agents or background network calls.
-- [ ] **Iron locks preserved**: Chat DBs/auth keys and proxy/VPN configs remain locked across all cleanup scopes.
-- [ ] **Zero external URLs / bundlers in `frontend/`**: Plain browser ES modules (`frontend/js/modules/`) with no external CDN/network links.
-- [ ] **Bilingual UI (`zh-CN` / `en`)**: Updated user-facing copy in both Chinese and English where applicable.
-
-## Verification
-
-- [ ] Ran `.venv/bin/python -m pytest -q` (all tests passing)
-- [ ] Checked frontend syntax (`node --check`) and CSS brace balance
-- [ ] Verified in dark & light appearance modes (if UI changed)
+- [ ] **Zero permanent deletes**: All file removals use `SafetyGuard.safe_trash` (`send2trash`) only (`os.remove` / `os.unlink` / `shutil.rmtree` / `rm -rf` are never introduced).
+- [ ] **Zero `sudo` & zero background daemons**: Runs strictly under standard user privileges with no persistent background agents.
+- [ ] **Zero external CDN & zero privacy leaks**: No external `https?://` assets in `frontend/` or CDN tags in `docs/index.html`; no personal paths or credentials.
+- [ ] Frontend JS syntax & unit suite pass (`node --test tests/frontend_unit.mjs`).
+- [ ] Full backend & safety test suite passes (`.venv/bin/python -m pytest -q`).

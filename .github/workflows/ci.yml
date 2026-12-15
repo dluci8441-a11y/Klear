@@ -53,5 +53,8 @@ jobs:
           done
           .venv/bin/python -c 's=open("frontend/css/style.css", encoding="utf-8").read(); assert s.count("{")==s.count("}"); print("CSS braces:", s.count("{"))'
 
+      - name: Run frontend unit tests (Node)
+        run: node --test tests/frontend_unit.mjs
+
       - name: Run full pytest safety & engine suite
         run: .venv/bin/python -m pytest -q

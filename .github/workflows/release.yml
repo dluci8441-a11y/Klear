@@ -80,6 +80,7 @@ jobs:
           for f in frontend/js/*.js frontend/js/modules/*.js; do
             node --check "$f"
           done
+          node --test tests/frontend_unit.mjs
           .venv/bin/python -c 's=open("frontend/css/style.css", encoding="utf-8").read(); assert s.count("{")==s.count("}"); print("CSS braces:", s.count("{"))'
           .venv/bin/python -m pytest -q
 
@@ -152,23 +153,18 @@ jobs:
             --out release-assets/klear.rb
           cat release-assets/klear.rb
 
+      - name: Render Release Notes from CHANGELOG.md
+        run: |
+          python3 scripts/render_release_notes.py \
+            --version "${{ steps.relmeta.outputs.tag }}" \
+            --out release-assets/RELEASE_NOTES.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.relmeta.outputs.tag }}
           name: "Klear ${{ steps.relmeta.outputs.tag }}"
-          body: |
-            ## Klear ${{ steps.relmeta.outputs.tag }} (macOS Apple Silicon & Intel)
-
-            > Zero permanent deletes (macOS Trash + 1-click receipt restore), zero `sudo`, zero background daemons, zero telemetry.
-
-            ### First-Launch Notes (Gatekeeper & Full Disk Access)
-            - Community open-source builds use an ad-hoc signature (`-`). If macOS Gatekeeper warns on first launch, run:
-              ```bash
-              xattr -dr com.apple.quarantine /Applications/Klear.app
-              ```
-              Or open **System Settings → Privacy & Security → Open Anyway**.
-            - To read Trash footprint and sandboxed chat containers accurately, grant **Full Disk Access** to `Klear.app` in **System Settings → Privacy & Security**.
+          body_path: release-assets/RELEASE_NOTES.md
           files: |
             release-assets/*.dmg
             release-assets/SHA256SUMS.txt

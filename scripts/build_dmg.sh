@@ -144,7 +144,7 @@ MOUNT_DEV=""
 
 echo "[DMG 4/4] 压缩导出只读镜像 $DMG_PATH ..."
 rm -f "$DMG_PATH" "${DMG_PATH}.sha256"
-hdiutil convert "$RW_DMG" -format UDZO -imagekey zlib-level=9 -o "$DMG_PATH" >/dev/null
+hdiutil convert "$RW_DMG" -format ULFO -o "$DMG_PATH" >/dev/null
 
 DMG_SIZE="$(du -h "$DMG_PATH" | awk '{print $1}')"
 DMG_SHA256="$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')"
