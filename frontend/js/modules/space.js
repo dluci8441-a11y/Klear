@@ -139,8 +139,8 @@ export function bindSunburstInteractions(container, topEntries) {
       setCenterReadout(
         innerSlice.dataset.label || fallbackLabel || "",
         innerSlice.dataset.size || fallbackSize || "",
-        `占比 ${pct}%`,
-        innerSlice.classList.contains("is-drillable") ? "点击深入查看" : ""
+        tr(`占比 ${pct}%`, `${pct}% share`),
+        innerSlice.classList.contains("is-drillable") ? tr("点击深入查看", "Click to drill down") : ""
       );
     }
     rows.forEach((r) => {
@@ -165,8 +165,8 @@ export function bindSunburstInteractions(container, topEntries) {
     setCenterReadout(
       outerSlice.dataset.label || "",
       outerSlice.dataset.size || "",
-      `占比 ${pct}%`,
-      outerSlice.classList.contains("is-drillable") ? "点击深入查看" : ""
+      tr(`占比 ${pct}%`, `${pct}% share`),
+      outerSlice.classList.contains("is-drillable") ? tr("点击深入查看", "Click to drill down") : ""
     );
     rows.forEach((r) => {
       const rIdx = Number(r.dataset.sunburstIdx);
@@ -225,7 +225,7 @@ export async function loadLocalSnapshots(force = false) {
       has_snapshots: false,
       snapshots: [],
       thin_command: "tmutil thinlocalsnapshots / 10000000000 4",
-      notice: "未能读取本地快照状态",
+      notice: tr("未能读取本地快照状态", "Unable to read local snapshots"),
     };
   } finally {
     state.snapshotsLoading = false;
@@ -574,9 +574,9 @@ export function renderSpaceDirMenuHtml(curPath, { extraPresets = [], allowPin = 
   const basePresets = extraPresets.length
     ? extraPresets
     : [
-        { path: "~", label: "主目录 (~)" },
-        { path: "~/Downloads", label: "下载 (~/Downloads)" },
-        { path: "~/Library", label: "资源库 (~/Library)" },
+        { path: "~", label: tr("主目录 (~)", "Home (~)") },
+        { path: "~/Downloads", label: tr("下载 (~/Downloads)", "Downloads (~/Downloads)") },
+        { path: "~/Library", label: tr("资源库 (~/Library)", "Library (~/Library)") },
       ];
   const presetsHtml = basePresets
     .map(
@@ -598,7 +598,7 @@ export function renderSpaceDirMenuHtml(curPath, { extraPresets = [], allowPin = 
               <button type="button" class="space-dir-menu-item ${active === dirPath ? "is-active" : ""}" data-space-menu-dir="${escapeHtml(dirPath)}" title="${escapeHtml(dirPath)}">
                 <span>${icons.pin} ${escapeHtml(shortName)}</span>
               </button>
-              <button type="button" class="pin-remove-x" data-unpin-idx="${pidx}" title="取消钉选" aria-label="取消钉选 ${escapeHtml(shortName)}">✕</button>
+              <button type="button" class="pin-remove-x" data-unpin-idx="${pidx}" title="${tr("取消钉选", "Unpin")}" aria-label="${tr("取消钉选 ", "Unpin ")}${escapeHtml(shortName)}">✕</button>
             </div>
           `;
         })
@@ -650,9 +650,9 @@ export function renderSpaceCrumbBarHtml(curPath, { showHistory = true, breadcrum
     state.spaceHistoryIndex >= 0 && state.spaceHistoryIndex < state.spaceHistoryStack.length - 1;
   const historyHtml = showHistory
     ? `
-      <div class="space-crumb-nav-group" role="group" aria-label="目录历史前进后退">
-        <button type="button" class="space-crumb-nav-btn" id="btn-space-back" title="后退到上一目录 (⌘[)" ${canBack ? "" : "disabled"} aria-label="后退">${icons.arrowLeft}</button>
-        <button type="button" class="space-crumb-nav-btn" id="btn-space-forward" title="前进到下一目录 (⌘])" ${canForward ? "" : "disabled"} aria-label="前进">${icons.arrowRight}</button>
+      <div class="space-crumb-nav-group" role="group" aria-label="${tr("目录历史前进后退", "Folder History Navigation")}">
+        <button type="button" class="space-crumb-nav-btn" id="btn-space-back" title="${tr("后退到上一目录 (⌘[)", "Back (⌘[)")}" ${canBack ? "" : "disabled"} aria-label="${tr("后退", "Back")}">${icons.arrowLeft}</button>
+        <button type="button" class="space-crumb-nav-btn" id="btn-space-forward" title="${tr("前进到下一目录 (⌘])", "Forward (⌘])")}" ${canForward ? "" : "disabled"} aria-label="${tr("前进", "Forward")}">${icons.arrowRight}</button>
       </div>
     `
     : "";
@@ -730,11 +730,11 @@ export function bindSpaceCrumbBarEvents(container, curPath, { onSelectDir, onReR
       const rawDir = curPath || "~";
       const curPins = Array.isArray(state.prefs.pinned_space_dirs) ? state.prefs.pinned_space_dirs : [];
       if (curPins.length >= 2) {
-        showToast("最多支持钉选 2 个常用目录");
+        showToast(tr("最多支持钉选 2 个常用目录", "Up to 2 folders can be pinned"));
         return;
       }
       if (curPins.includes(rawDir)) {
-        showToast("该目录已在快捷栏中");
+        showToast(tr("该目录已在快捷栏中", "Folder is already pinned"));
         return;
       }
       const saved = await saveAndApplyPreferences({
@@ -742,7 +742,7 @@ export function bindSpaceCrumbBarEvents(container, curPath, { onSelectDir, onReR
         pinned_space_dirs: [...curPins, rawDir],
       });
       if (saved.pinned_space_dirs.length > curPins.length) {
-        showToast("已钉选当前目录");
+        showToast(tr("已钉选当前目录", "Pinned current folder"));
         if (typeof onReRender === "function") onReRender();
         else renderSpaceView();
       }
@@ -755,7 +755,7 @@ export function bindSpaceCrumbBarEvents(container, curPath, { onSelectDir, onReR
       const curPins = Array.isArray(state.prefs.pinned_space_dirs) ? state.prefs.pinned_space_dirs : [];
       const nextPins = curPins.filter((p) => p !== curPath);
       await saveAndApplyPreferences({ ...state.prefs, pinned_space_dirs: nextPins });
-      showToast("已取消钉选目录");
+      showToast(tr("已取消钉选目录", "Unpinned folder"));
       if (typeof onReRender === "function") onReRender();
       else renderSpaceView();
     };
@@ -767,7 +767,7 @@ export function bindSpaceCrumbBarEvents(container, curPath, { onSelectDir, onReR
       const curPins = Array.isArray(state.prefs.pinned_space_dirs) ? state.prefs.pinned_space_dirs : [];
       const nextPins = curPins.filter((_, i) => i !== idx);
       await saveAndApplyPreferences({ ...state.prefs, pinned_space_dirs: nextPins });
-      showToast("已取消钉选目录");
+      showToast(tr("已取消钉选目录", "Unpinned folder"));
       if (typeof onReRender === "function") onReRender();
       else renderSpaceView();
     };
@@ -1002,16 +1002,19 @@ export function executeSpaceTrash(items) {
         const anyUnrestorable = trashedResults.some((x) => x.restore_available === false || !x.trash_path);
         if (anyNeedsFda) {
           showToast(
-            `已将 ${receipt.trashed_count} 项移入废纸篓，但未授予完全磁盘访问权限无法自动还原，请前往系统废纸篓手动放回或授权后重启 Klear`,
+            tr(
+              `已将 ${receipt.trashed_count} 项移入废纸篓，但未授予完全磁盘访问权限无法自动还原，请前往系统废纸篓手动放回或授权后重启 Klear`,
+              `Moved ${receipt.trashed_count} item(s) to Trash, but Full Disk Access is required for auto-restore. Put back via Finder Trash or grant Full Disk Access.`
+            ),
             {
               durationMs: 7000,
-              actionLabel: "打开废纸篓",
+              actionLabel: tr("打开废纸篓", "Open Trash"),
               onAction: async () => {
                 try {
                   const res = await api.openTrash();
-                  showToast(res.message || "已在访达中打开废纸篓");
+                  showToast(res.message || tr("已在访达中打开废纸篓", "Opened Trash in Finder"));
                 } catch (err) {
-                  showToast((err && err.message) || "无法打开废纸篓");
+                  showToast((err && err.message) || tr("无法打开废纸篓", "Failed to open Trash"));
                 }
               },
             }
@@ -1043,10 +1046,13 @@ export function executeSpaceTrash(items) {
           return;
         }
         showToast(
-          `已将 ${receipt.trashed_count} 项 (${receipt.reclaimed_human}) 移入废纸篓`,
+          tr(
+            `已将 ${receipt.trashed_count} 项 (${receipt.reclaimed_human}) 移入废纸篓`,
+            `Moved ${receipt.trashed_count} item(s) (${receipt.reclaimed_human}) to Trash`
+          ),
           {
             durationMs: 6000,
-            actionLabel: "一键撤销还原",
+            actionLabel: tr("一键撤销还原", "Undo Restore"),
             onAction: async () => {
               let restoredCnt = 0;
               let firstErr = "";
@@ -1071,17 +1077,22 @@ export function executeSpaceTrash(items) {
                   restoredCnt += 1;
                   if (origP) restoredOrigPaths.push(origP);
                 } catch (err) {
-                  if (!firstErr) firstErr = (err && err.message) || "部分项目未能还原";
+                  if (!firstErr) firstErr = (err && err.message) || tr("部分项目未能还原", "Some items could not be restored");
                 }
               }
               if (restoredOrigPaths.length) markRestoredPaths(restoredOrigPaths);
               invalidateAfterDataMutation({ invalidateCleanup: false, invalidateOverview: true });
               if (restoredCnt === indexedPairs.length) {
-                showToast(`已撤销还原 ${restoredCnt} 项至原位置`);
+                showToast(tr(`已撤销还原 ${restoredCnt} 项至原位置`, `Restored ${restoredCnt} item(s) to original location`));
               } else if (restoredCnt > 0) {
-                showToast(`已还原 ${restoredCnt} 项（${firstErr || "其余项目请查看清理回执记录"}）`);
+                showToast(
+                  tr(
+                    `已还原 ${restoredCnt} 项（${firstErr || "其余项目请查看清理回执记录"}）`,
+                    `Restored ${restoredCnt} item(s) (${firstErr || "check History for remaining items"})`
+                  )
+                );
               } else {
-                showToast(firstErr || "未能还原，请在清理回执记录中查看");
+                showToast(firstErr || tr("未能还原，请在清理回执记录中查看", "Restore failed; check Cleanup History"));
               }
               if (state.view === "space" && restoredCnt > 0) {
                 await runSpaceScan(state.spacePath || "~");
@@ -1103,13 +1114,19 @@ export function renderSpaceLensTab() {
   const d = state.spaceData;
 
   if (d && d.skipped_permission_count >= 5) {
-    renderFdaBanner(true, `本次分析跳过 ${d.skipped_permission_count} 个受权限保护文件夹，授予完全磁盘访问权限后结果更完整。`);
+    renderFdaBanner(
+      true,
+      tr(
+        `本次分析跳过 ${d.skipped_permission_count} 个受权限保护文件夹，授予完全磁盘访问权限后结果更完整。`,
+        `Skipped ${d.skipped_permission_count} permission-restricted folders. Grant Full Disk Access for complete visibility.`
+      )
+    );
   }
 
   const largeCount = d && Array.isArray(d.large_files) ? d.large_files.length : 0;
   const jumpLargeBtnHtml =
     largeCount > 0
-      ? `<button class="btn btn-sm" id="btn-jump-large-files">查看 ${largeCount} 个大文件 →</button>`
+      ? `<button class="btn btn-sm" id="btn-jump-large-files">${tr(`查看 ${largeCount} 个大文件 →`, `View ${largeCount} Large Files →`)}</button>`
       : "";
 
   const resultHtml = d
@@ -1117,9 +1134,9 @@ export function renderSpaceLensTab() {
       <div class="card">
         ${renderSpaceCrumbBarHtml(curPath, { showHistory: true, breadcrumbs: d.breadcrumbs })}
         <div class="card-header">
-          <span class="card-title">当前文件夹实际占用：<strong class="tabular" id="space-total-size-num">${d.total_size_human}</strong></span>
+          <span class="card-title">${tr("当前文件夹实际占用：", "Folder actual size: ")}<strong class="tabular" id="space-total-size-num">${d.total_size_human}</strong></span>
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <span class="muted tabular">跳过无权限 ${d.skipped_permission_count} 个</span>
+            <span class="muted tabular">${tr(`跳过无权限 ${d.skipped_permission_count} 个`, `${d.skipped_permission_count} restricted skipped`)}</span>
             ${jumpLargeBtnHtml}
           </div>
         </div>
@@ -1301,9 +1318,9 @@ export function renderSpaceLargeFilesTab() {
     renderActionDock("");
     container.innerHTML = `
       <div class="card empty-state" style="display:flex; flex-direction:column; align-items:center; gap:14px;">
-        <div>尚未分析任何目录。点击「开始分析」扫描大于 ${escapeHtml(thresholdLabel)} 的大文件（自动锁定代码仓库、虚拟机与软件内部文件）</div>
+        <div>${tr(`尚未分析任何目录。点击「开始分析」扫描大于 ${escapeHtml(thresholdLabel)} 的大文件（自动锁定代码仓库、虚拟机与软件内部文件）`, `No folder analyzed yet. Click Analyze to scan files larger than ${escapeHtml(thresholdLabel)} (repos, VMs & app bundles are locked).`)}</div>
         ${renderSpaceIdleTargetStripHtml(curPath)}
-        <button class="btn btn-primary" id="btn-start-large-scan">${icons.search} 开始分析</button>
+        <button class="btn btn-primary" id="btn-start-large-scan">${icons.search} ${tr("开始分析", "Analyze")}</button>
       </div>
     `;
     bindSpaceIdleTargetStrip(container, curPath, () => renderSpaceLargeFilesTab());
@@ -1330,9 +1347,9 @@ export function renderSpaceLargeFilesTab() {
     doc: allLarge.filter((f) => matchesLargeFileFilter(f, "doc")).length,
   };
   const optionalTypeDefs = [
-    ["disk_image", "磁盘镜像"],
-    ["model_data", "模型与数据"],
-    ["doc", "文档与设计"],
+    ["disk_image", tr("磁盘镜像", "Disk Images")],
+    ["model_data", tr("模型与数据", "Models & Data")],
+    ["doc", tr("文档与设计", "Docs & Design")],
   ];
   if (
     state.spaceLargeFilter !== "all" &&
@@ -1358,8 +1375,8 @@ export function renderSpaceLargeFilesTab() {
 
   const thresholdBannerHtml = needsLowerRescan
     ? `<div class="banner banner-info" style="margin-bottom:12px;">
-         <span>大文件阈值已从 <strong>${escapeHtml(formatThresholdLabel(scannedMinMb))}</strong> 调低至 <strong>${escapeHtml(thresholdLabel)}</strong>，当前结果暂未包含较小的文件。</span>
-         <button class="btn btn-sm btn-primary" id="btn-rescan-threshold">重新分析以补全</button>
+         <span>${tr(`大文件阈值已从 <strong>${escapeHtml(formatThresholdLabel(scannedMinMb))}</strong> 调低至 <strong>${escapeHtml(thresholdLabel)}</strong>，当前结果暂未包含较小的文件。`, `Large-file threshold was lowered from <strong>${escapeHtml(formatThresholdLabel(scannedMinMb))}</strong> to <strong>${escapeHtml(thresholdLabel)}</strong>; smaller files are not yet listed.`)}</span>
+         <button class="btn btn-sm btn-primary" id="btn-rescan-threshold">${tr("重新分析以补全", "Re-analyze Now")}</button>
        </div>`
     : "";
 
@@ -1428,7 +1445,9 @@ export function renderSpaceLargeFilesTab() {
     const selectable = currentFilteredLarge.filter((f) => f && f.can_trash);
     const allSelected = selectable.length > 0 && selectable.every((f) => state.spaceSelected.has(f.path));
     bulkBtn.disabled = selectable.length === 0;
-    bulkBtn.textContent = allSelected ? `取消全选当前 (${selectable.length})` : `全选当前可清理项 (${selectable.length})`;
+    bulkBtn.textContent = allSelected
+      ? tr(`取消全选当前 (${selectable.length})`, `Unselect All (${selectable.length})`)
+      : tr(`全选当前可清理项 (${selectable.length})`, `Select Cleanable (${selectable.length})`);
   };
 
   const renderSpaceLargeListOnly = () => {
@@ -1440,7 +1459,10 @@ export function renderSpaceLargeFilesTab() {
     currentFilteredLarge = filteredLarge;
     const filteredTotalBytes = filteredLarge.reduce((sum, f) => sum + (Number(f.size_bytes) || 0), 0);
     if (summarySlot) {
-      summarySlot.innerHTML = `大于 ${escapeHtml(thresholdLabel)} 的大文件 (<span class="tabular">${filteredLarge.length}</span> · 共 <span class="tabular">${escapeHtml(formatSize(filteredTotalBytes))}</span>)`;
+      summarySlot.innerHTML = tr(
+        `大于 ${escapeHtml(thresholdLabel)} 的大文件 (<span class="tabular">${filteredLarge.length}</span> · 共 <span class="tabular">${escapeHtml(formatSize(filteredTotalBytes))}</span>)`,
+        `Files > ${escapeHtml(thresholdLabel)} (<span class="tabular">${filteredLarge.length}</span> · <span class="tabular">${escapeHtml(formatSize(filteredTotalBytes))}</span> total)`
+      );
     }
     syncBulkBtnLabel();
 
@@ -1449,20 +1471,20 @@ export function renderSpaceLargeFilesTab() {
 
     const hasExtraCondition = state.spaceLargeAge !== "all" || Boolean((state.spaceLargeQuery || "").trim());
     const emptyFilterMsg = hasExtraCondition
-      ? "当前时间/关键词条件下未匹配到大文件，可放宽筛选条件重试"
+      ? tr("当前时间/关键词条件下未匹配到大文件，可放宽筛选条件重试", "No large files match current age or search filters.")
       : state.spaceLargeFilter === "cleanable"
-        ? `当前路径下没有可安全清理的 ${escapeHtml(thresholdLabel)} 以上大文件（受保护的 Docker/虚拟机/.git 已自动隐藏）`
+        ? tr(`当前路径下没有可安全清理的 ${escapeHtml(thresholdLabel)} 以上大文件（受保护的 Docker/虚拟机/.git 已自动隐藏）`, `No cleanable files larger than ${escapeHtml(thresholdLabel)} here (Docker/VM/.git locked).`)
         : state.spaceLargeFilter === "archive"
-          ? `当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的压缩包或安装包文件`
+          ? tr(`当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的压缩包或安装包文件`, `No archives or installers larger than ${escapeHtml(thresholdLabel)} found here.`)
           : state.spaceLargeFilter === "disk_image"
-            ? `当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的磁盘镜像文件`
+            ? tr(`当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的磁盘镜像文件`, `No disk images larger than ${escapeHtml(thresholdLabel)} found here.`)
             : state.spaceLargeFilter === "media"
-              ? `当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的视频或媒体文件`
+              ? tr(`当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的视频或媒体文件`, `No video or media files larger than ${escapeHtml(thresholdLabel)} found here.`)
               : state.spaceLargeFilter === "model_data"
-                ? `当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的模型权重或数据库文件`
+                ? tr(`当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的模型权重或数据库文件`, `No AI weights or database files larger than ${escapeHtml(thresholdLabel)} found here.`)
                 : state.spaceLargeFilter === "doc"
-                  ? `当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的文档或设计源文件`
-                  : `当前文件夹下未发现实际占用大于 ${escapeHtml(thresholdLabel)} 的单个文件`;
+                  ? tr(`当前路径下未发现大于 ${escapeHtml(thresholdLabel)} 的文档或设计源文件`, `No documents or design files larger than ${escapeHtml(thresholdLabel)} found here.`)
+                  : tr(`当前文件夹下未发现实际占用大于 ${escapeHtml(thresholdLabel)} 的单个文件`, `No single file larger than ${escapeHtml(thresholdLabel)} found in this folder.`);
 
     listSlot.innerHTML = `
       <div class="item-list">
@@ -1481,31 +1503,31 @@ export function renderSpaceLargeFilesTab() {
                       <div class="scan-left">
                         ${
                           f.can_trash
-                            ? `<input type="checkbox" class="space-large-cb" data-large-sel="${fidx}" ${isChecked ? "checked" : ""} aria-label="选择 ${escapeHtml(f.name)}" />`
-                            : `<span class="space-lock-cell" title="${escapeHtml(f.block_reason || "受系统或隐私保护")}" aria-label="受保护">${icons.lock}</span>`
+                            ? `<input type="checkbox" class="space-large-cb" data-large-sel="${fidx}" ${isChecked ? "checked" : ""} aria-label="${tr("选择 ", "Select ")}${escapeHtml(f.name)}" />`
+                            : `<span class="space-lock-cell" title="${escapeHtml(localizeDynamicText(f.block_reason || "") || tr("受系统或隐私保护", "Protected by system or privacy rules"))}" aria-label="${tr("受保护", "Protected")}">${icons.lock}</span>`
                         }
                         <div style="min-width:0; flex:1;">
                           <div class="scan-title-line">
                             <span>${escapeHtml(f.name)}</span>
                             ${
                               f.is_sparse && f.logical_size_human
-                                ? `<span class="badge badge-blue">虚占文件 · 上限 ${escapeHtml(f.logical_size_human)}</span>`
+                                ? `<span class="badge badge-blue">${tr(`虚占文件 · 上限 ${escapeHtml(f.logical_size_human)}`, `Sparse · Max ${escapeHtml(f.logical_size_human)}`)}</span>`
                                 : ""
                             }
                             ${
                               ageDays !== null && ageDays >= 90
-                                ? `<span class="badge badge-muted tabular">${ageDays} 天未动</span>`
+                                ? `<span class="badge badge-muted tabular">${tr(`${ageDays} 天未动`, `${ageDays}d idle`)}</span>`
                                 : ""
                             }
                           </div>
                           <div class="path-crumb" title="${escapeHtml(f.path)}">${escapeHtml(crumb)}</div>
                           ${
                             f.mtime_iso
-                              ? `<div class="muted tabular" style="margin-top:2px; font-size:11.6px;">最后修改：${escapeHtml(formatFriendlyTime(f.mtime_iso))}</div>`
+                              ? `<div class="muted tabular" style="margin-top:2px; font-size:11.6px;">${tr("最后修改：", "Modified: ")}${escapeHtml(formatFriendlyTime(f.mtime_iso))}</div>`
                               : ""
                           }
                           <details class="tech-details">
-                            <summary>查看完整路径</summary>
+                            <summary>${tr("查看完整路径", "Full path")}</summary>
                             <div class="tech-details-body mono">${escapeHtml(f.path)}</div>
                           </details>
                         </div>
@@ -1513,12 +1535,12 @@ export function renderSpaceLargeFilesTab() {
                       <div class="scan-right">
                         <div class="size-tag">${f.size_human}</div>
                         <div class="row-actions">
-                          <button class="icon-action-btn" data-large-ql="${fidx}" title="快速预览（或选中行后按空格）">${icons.eye} <span>预览</span></button>
-                          <button class="icon-action-btn" data-large-reveal="${fidx}" title="在访达中定位">${icons.folder} <span>定位</span></button>
+                          <button class="icon-action-btn" data-large-ql="${fidx}" title="${tr("快速预览（或选中行后按空格）", "Quick Look (or press Space)")}">${icons.eye} <span>${tr("预览", "Quick Look")}</span></button>
+                          <button class="icon-action-btn" data-large-reveal="${fidx}" title="${tr("在访达中定位", "Reveal in Finder")}">${icons.folder} <span>${tr("定位", "Reveal")}</span></button>
                           ${
                             f.can_trash
-                              ? `<button class="icon-action-btn danger" data-large-trash="${fidx}" title="移入废纸篓">${icons.trash} <span>移入废纸篓</span></button>`
-                              : `<span class="badge badge-muted" title="${escapeHtml(f.block_reason || "受保护")}">受保护</span>`
+                              ? `<button class="icon-action-btn danger" data-large-trash="${fidx}" title="${tr("移入废纸篓", "Move to Trash")}">${icons.trash} <span>${tr("移入废纸篓", "Move to Trash")}</span></button>`
+                              : `<span class="badge badge-muted" title="${escapeHtml(localizeDynamicText(f.block_reason || "") || tr("受保护", "Protected"))}">${tr("受保护", "Protected")}</span>`
                           }
                         </div>
                       </div>
@@ -1531,7 +1553,7 @@ export function renderSpaceLargeFilesTab() {
       </div>
       ${
         hasMoreLarge
-          ? `<div class="load-more-row"><button class="btn" id="btn-space-more">展开更多大文件 (还有 ${filteredLarge.length - visibleLarge.length} 个)</button></div>`
+          ? `<div class="load-more-row"><button class="btn" id="btn-space-more">${tr(`展开更多大文件 (还有 ${filteredLarge.length - visibleLarge.length} 个)`, `Load More (${filteredLarge.length - visibleLarge.length} left)`)}</button></div>`
           : ""
       }
     `;
@@ -1795,24 +1817,24 @@ export async function runSpaceScan(path, opts = {}) {
   state.spaceSelected.clear();
   renderActionDock("");
   renderScanningOrb(
-    `正在统计空间占用：${path === "~" ? "主目录" : path}`,
-    "按实际占用磁盘空间精确计算，已自动跳过软链接死循环",
+    tr(`正在统计空间占用：${path === "~" ? "主目录" : path}`, `Analyzing disk usage: ${path === "~" ? "Home" : path}`),
+    tr("按实际占用磁盘空间精确计算，已自动跳过软链接死循环", "Calculating true physical disk usage (symlink loops skipped)"),
     async () => {
       await cancelActiveScan(true, token.scanId);
       state.spacePath = prevSpacePath;
       state.spaceHistoryIndex = prevHistoryIndex;
       if (epoch !== state.viewEpoch || state.view !== "space") return;
       renderSpaceView();
-      showToast("已停止当前分析");
+      showToast(tr("已停止当前分析", "Analysis stopped"));
     },
     null,
     {
       emblemKey: "space",
       scanId: token.scanId,
       stages: [
-        "正在并发遍历一级子目录结构",
-        "正在计算实际物理占用（识别 APFS 稀疏文件）",
-        "正在聚合大文件排行榜与双环占比树",
+        tr("正在并发遍历一级子目录结构", "Scanning top-level folders concurrently"),
+        tr("正在计算实际物理占用（识别 APFS 稀疏文件）", "Measuring physical block usage & sparse files"),
+        tr("正在聚合大文件排行榜与双环占比树", "Building sunburst chart & large file index"),
       ],
     }
   );
@@ -1839,7 +1861,11 @@ export function navigateSpaceHistory(delta) {
   if (!Array.isArray(state.spaceHistoryStack) || !state.spaceHistoryStack.length) return;
   const nextIdx = state.spaceHistoryIndex + delta;
   if (nextIdx < 0 || nextIdx >= state.spaceHistoryStack.length) {
-    showToast(delta < 0 ? "已在最早访问的目录" : "已在最新的目录");
+    showToast(
+      delta < 0
+        ? tr("已在最早访问的目录", "Already at oldest visited folder")
+        : tr("已在最新的目录", "Already at latest visited folder")
+    );
     return;
   }
   const targetPath = state.spaceHistoryStack[nextIdx];

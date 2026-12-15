@@ -685,7 +685,7 @@
       </div>
 
       <div class="hero-badges">
-        <span class="badge version" id="badge-version">v1.5.0</span>
+        <span class="badge version" id="badge-version">v1.6.0</span>
         <span class="badge green" data-i18n="badge_license">GPLv3 Open Source</span>
         <span class="badge" data-i18n="badge_platform">macOS 12+ · Apple Silicon &amp; Intel</span>
       </div>
@@ -696,11 +696,11 @@
       </p>
 
       <div class="dl-panel">
-        <a id="btn-dl-arm64" class="btn-dl" href="https://github.com/dluci8441-a11y/Klear/releases/download/v1.5.0/Klear-v1.5.0-arm64.dmg">
+        <a id="btn-dl-arm64" class="btn-dl" href="https://github.com/dluci8441-a11y/Klear/releases/download/v1.6.0/Klear-v1.6.0-arm64.dmg">
           <span data-i18n="dl_arm64">Download for Apple Silicon</span>
           <span class="rec-tag" id="tag-arm64" style="display:none;" data-i18n="rec_mac">Recommended</span>
         </a>
-        <a id="btn-dl-x86" class="btn-dl" href="https://github.com/dluci8441-a11y/Klear/releases/download/v1.5.0/Klear-v1.5.0-x86_64.dmg">
+        <a id="btn-dl-x86" class="btn-dl" href="https://github.com/dluci8441-a11y/Klear/releases/download/v1.6.0/Klear-v1.6.0-x86_64.dmg">
           <span data-i18n="dl_x86">Download for Intel Mac</span>
           <span class="rec-tag" id="tag-x86" style="display:none;" data-i18n="rec_mac">Recommended</span>
         </a>
@@ -756,12 +756,13 @@ brew install --cask klear</pre>
       </div>
       <div class="showcase-wrap">
         <div class="showcase-tabs">
-          <button class="tab-btn active" type="button" data-shot="screenshots/overview-dark.png" data-caption-key="cap_overview" data-i18n="tab_overview">Smart Scan (Dark)</button>
-          <button class="tab-btn" type="button" data-shot="screenshots/space-lens-dark.png" data-caption-key="cap_space" data-i18n="tab_space">Space Lens</button>
-          <button class="tab-btn" type="button" data-shot="screenshots/cleanup-light.png" data-caption-key="cap_cleanup" data-i18n="tab_cleanup">Mist Light Theme</button>
+          <button class="tab-btn active" type="button" data-shot-en="screenshots/en-overview-dark.png" data-shot-zh="screenshots/overview-dark.png" data-caption-key="cap_overview" data-i18n="tab_overview">Smart Scan (Dark)</button>
+          <button class="tab-btn" type="button" data-shot-en="screenshots/en-space-lens-dark.png" data-shot-zh="screenshots/space-lens-dark.png" data-caption-key="cap_space" data-i18n="tab_space">Space Lens</button>
+          <button class="tab-btn" type="button" data-shot-en="screenshots/en-ai-models-dark.png" data-shot-zh="screenshots/en-ai-models-dark.png" data-caption-key="cap_ai" data-i18n="tab_ai">Local AI Models</button>
+          <button class="tab-btn" type="button" data-shot-en="screenshots/cleanup-light.png" data-shot-zh="screenshots/cleanup-light.png" data-caption-key="cap_cleanup" data-i18n="tab_cleanup">Mist Light Theme</button>
         </div>
         <div class="showcase-stage" id="showcase-stage">
-          <img id="showcase-img" src="screenshots/overview-dark.png" alt="Klear Preview" />
+          <img id="showcase-img" src="screenshots/en-overview-dark.png" alt="Klear Preview" />
         </div>
         <div class="showcase-caption" id="showcase-caption" data-i18n="cap_overview">
           Real reclaimable footprint, transparent health breakdown, and hardware vitals at a glance.
@@ -772,7 +773,7 @@ brew install --cask klear</pre>
     <!-- 5 Modules -->
     <section id="modules">
       <div class="section-head">
-        <h2 data-i18n="modules_title">Five Focused Modules in v1.5.0</h2>
+        <h2 data-i18n="modules_title">Five Focused Modules in v1.6.0</h2>
         <p data-i18n="modules_sub">Built for developers, creators, and everyday Mac users who want clarity without bloat.</p>
       </div>
       <div class="modules-grid">
@@ -788,21 +789,21 @@ brew install --cask klear</pre>
 
         <article class="glass-card span-2">
           <div class="card-icon">🧹</div>
-          <h3 data-i18n="m2_title">Junk, 8-App Chat, Local AI Models &amp; Dev Artifacts</h3>
-          <p data-i18n="m2_desc">Safely clears app/HTTP/Apple Mail Downloads caches, logs, and dev caches. Includes 8-app Chat Cleaner (locking SQLite/MMKV/LevelDB), per-model AI Models Cleaner (HuggingFace/MLX, LM Studio, ModelScope, Ollama rm), and manifest-verified project build artifacts.</p>
+          <h3 data-i18n="m2_title">Junk, Containers/Xcode, 8-App Chat &amp; Local AI Models</h3>
+          <p data-i18n="m2_desc">Safely clears app/HTTP/Apple Mail Downloads caches and dev caches, with read-only CLI guidance for OrbStack, Colima, Podman, Lima, UTM, Docker &amp; Xcode Simulator runtimes. Includes 8-app Chat Cleaner (locking SQLite/MMKV/LevelDB) and per-model AI Models Cleaner (HuggingFace/MLX, LM Studio, ModelScope, Ollama rm).</p>
           <div class="tag-row">
-            <span class="mini-tag">WeChat · Feishu · Telegram · Slack · Discord</span>
+            <span class="mini-tag">OrbStack · Colima · Podman · UTM</span>
             <span class="mini-tag">HuggingFace · LM Studio · Ollama</span>
-            <span class="mini-tag">node_modules · .venv · target · Pods</span>
+            <span class="mini-tag">WeChat · Feishu · Telegram · Slack</span>
           </div>
         </article>
 
         <article class="glass-card span-2">
           <div class="card-icon">◎</div>
-          <h3 data-i18n="m3_title">Space Lens, File Breakdown, Snapshots &amp; Similar Photos</h3>
-          <p data-i18n="m3_desc">4-thread concurrent sunburst with instant LRU back/forward folder cache, Apple Storage-style clickable file type bar, 14-day trend sparkline, APFS local snapshot commands, Large Files, Exact Duplicates, and Similar Photos batch keep strategies.</p>
+          <h3 data-i18n="m3_title">Space Lens, External Drives, Snapshots &amp; Similar Photos</h3>
+          <p data-i18n="m3_desc">4-thread concurrent sunburst with instant LRU back/forward folder cache, Apple Storage-style clickable file type bar, safe External SSD analysis (locking boot/Time Machine/metadata mounts), APFS snapshot commands, Large Files, Exact Duplicates, and Similar Photos keep strategies.</p>
           <div class="tag-row">
-            <span class="mini-tag" data-i18n="m3_t1">Zero-Wait History Cache</span>
+            <span class="mini-tag" data-i18n="m3_t1">External SSDs · History Cache</span>
             <span class="mini-tag" data-i18n="m3_t2">Keep Best / Newest</span>
             <span class="mini-tag">SF_DATALESS Safe</span>
           </div>
@@ -879,7 +880,7 @@ brew install --cask klear</pre>
   </main>
 
   <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot Zoom">
-    <img id="lightbox-img" src="screenshots/overview-dark.png" alt="Klear Enlarged Screenshot" />
+    <img id="lightbox-img" src="screenshots/en-overview-dark.png" alt="Klear Enlarged Screenshot" />
   </div>
 
   <script>
@@ -917,21 +918,23 @@ brew install --cask klear</pre>
           preview_sub: "Deep Midnight Glass & Mist Light appearances powered by a native WKWebView shell with full keyboard flow.",
           tab_overview: "Smart Scan (Dark)",
           tab_space: "Space Lens",
+          tab_ai: "Local AI Models",
           tab_cleanup: "Mist Light Theme",
           cap_overview: "Real reclaimable footprint, transparent health breakdown, and hardware vitals at a glance.",
-          cap_space: "Dual-ring sunburst, clickable file type bar, instant folder history cache, and Smart Similar Photos.",
-          cap_cleanup: "Mist Light appearance with Junk Cleanup, 8-app Chat Cleaner, and Per-Model Local AI Cleaner.",
-          modules_title: "Five Focused Modules in v1.5.0",
+          cap_space: "Dual-ring sunburst, clickable file type bar, external drives, and instant folder history cache.",
+          cap_ai: "Per-model HuggingFace/MLX, LM Studio, ModelScope & Ollama CLI breakdown.",
+          cap_cleanup: "Mist Light appearance with Junk Cleanup, 8-app Chat Cleaner, and Container/Xcode read-only notices.",
+          modules_title: "Five Focused Modules in v1.6.0",
           modules_sub: "Built for developers, creators, and everyday Mac users who want clarity without bloat.",
           m1_title: "Smart Scan",
           m1_desc: "Unified 4-stage check of caches, Trash footprint, network & proxy health, and hardware status with a 2×2 review wall.",
           m1_t1: "1-Click Review",
           m1_t2: "Transparent Score",
-          m2_title: "Junk, 8-App Chat, Local AI Models & Dev Artifacts",
-          m2_desc: "Safely clears app/HTTP/Apple Mail Downloads caches, logs, and dev caches. Includes 8-app Chat Cleaner (locking SQLite/MMKV/LevelDB), per-model AI Models Cleaner (HuggingFace/MLX, LM Studio, ModelScope, Ollama rm), and manifest-verified project build artifacts.",
-          m3_title: "Space Lens, File Breakdown, Snapshots & Similar Photos",
-          m3_desc: "4-thread concurrent sunburst with instant LRU back/forward folder cache, Apple Storage-style clickable file type bar, 14-day trend sparkline, APFS local snapshot commands, Large Files, Exact Duplicates, and Similar Photos batch keep strategies.",
-          m3_t1: "Zero-Wait History Cache",
+          m2_title: "Junk, Containers/Xcode, 8-App Chat & Local AI Models",
+          m2_desc: "Safely clears app/HTTP/Apple Mail Downloads caches and dev caches, with read-only CLI guidance for OrbStack, Colima, Podman, Lima, UTM, Docker & Xcode Simulator runtimes. Includes 8-app Chat Cleaner (locking SQLite/MMKV/LevelDB) and per-model AI Models Cleaner (HuggingFace/MLX, LM Studio, ModelScope, Ollama rm).",
+          m3_title: "Space Lens, External Drives, Snapshots & Similar Photos",
+          m3_desc: "4-thread concurrent sunburst with instant LRU back/forward folder cache, Apple Storage-style clickable file type bar, safe External SSD analysis (locking boot/Time Machine/metadata mounts), APFS snapshot commands, Large Files, Exact Duplicates, and Similar Photos keep strategies.",
+          m3_t1: "External SSDs · History Cache",
           m3_t2: "Keep Best / Newest",
           m4_title: "Applications & Startup Items",
           m4_desc: "Full .app uninstaller with Apple Silicon/Intel/Universal badges, exact bundle-ID container matching, >14d leftover scan, and reversible LaunchAgent toggles.",
@@ -983,21 +986,23 @@ brew install --cask klear</pre>
           preview_sub: "原生 WKWebView 桌面容器打造「流光深境」与「微雾浅白」双主题，支持全键盘流操作。",
           tab_overview: "智能体检（深色）",
           tab_space: "空间透视",
+          tab_ai: "AI 模型专清",
           tab_cleanup: "微雾浅白外观",
           cap_overview: "一屏掌控可释放缓存、真实磁盘余量、硬件健康与透明计分明细。",
-          cap_space: "双环旭日图、可点击文件类型占比条、毫秒级目录缓存与智能相似照片清理。",
-          cap_cleanup: "微雾浅白外观，集合垃圾清理、8 款聊天工具专清与本地 AI 模型单粒度清理。",
-          modules_title: "v1.5.0 五大核心模块",
+          cap_space: "双环旭日图、可点击文件类型占比条、安全外接磁盘与毫秒级目录缓存。",
+          cap_ai: "按单模型粒度盘点 HuggingFace / MLX、LM Studio、ModelScope 与 Ollama 命令行专清。",
+          cap_cleanup: "微雾浅白外观，集合垃圾清理、8 款聊天工具专清与容器/Xcode 运行时只读拆解。",
+          modules_title: "v1.6.0 五大核心模块",
           modules_sub: "兼顾普通 Mac 用户与重度开发者，体积轻巧但能力扎实。",
           m1_title: "智能体检",
           m1_desc: "4 阶段一键扫描缓存垃圾、废纸篓占用、网络代理状态与硬件健康，展示 2×2 可解释结果墙。",
           m1_t1: "一键总览",
           m1_t2: "透明计分",
-          m2_title: "垃圾清理 · 8 款聊天专清 · 本地 AI 模型 · 项目构建",
-          m2_desc: "清理应用/HTTP/苹果邮件附件副本与开发缓存；内置 8 款聊天软件专清（死锁 SQLite/MMKV/LevelDB）、本地 AI 模型按单模型清理（HuggingFace/MLX、LM Studio、ModelScope、Ollama 命令复制）与按工程清单校验的构建产物专清。",
-          m3_title: "空间透视 · 文件类型条 · 本地快照 · 相似图片",
-          m3_desc: "4 线程并发旭日图配合 16 槽位 LRU 缓存实现前进/后退毫秒秒开，顶部配备可点击文件类型占比条、14 天磁盘趋势图、APFS 快照命令解读、大文件、精确重复文件与相似照片智能选留。",
-          m3_t1: "后退前进秒开",
+          m2_title: "垃圾清理 · 容器/Xcode · 8 款聊天 · 本地 AI 模型",
+          m2_desc: "清理应用/HTTP/苹果邮件附件副本与开发缓存，深度只读拆解 OrbStack、Colima、Podman、Lima、UTM、Docker 与 Xcode 模拟器运行时并附官方命令；内置 8 款聊天软件专清（死锁 SQLite/MMKV/LevelDB）与按单模型 AI 权重清理。",
+          m3_title: "空间透视 · 外接磁盘 · 本地快照 · 相似图片",
+          m3_desc: "4 线程并发旭日图配合 16 槽位 LRU 缓存实现前进/后退秒开，支持安全外接磁盘/移动 SSD 分析（锁定系统/备份盘与索引元数据）、可点击文件类型占比条、APFS 快照命令、大文件、精确重复文件与相似照片智能选留。",
+          m3_t1: "外接磁盘 · 后退秒开",
           m3_t2: "保留最佳/最新",
           m4_title: "应用程序与开机启动项",
           m4_desc: "完整 .app 卸载器（显示 Apple Silicon / Intel / 通用架构标签），精准定位残余容器，支持无损停用/恢复用户 LaunchAgent。",
@@ -1022,10 +1027,32 @@ brew install --cask klear</pre>
       const state = {
         lang: localStorage.getItem("klear_site_lang") || ((navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en"),
         theme: localStorage.getItem("klear_site_theme") || "dark",
-        version: "v1.5.0",
+        version: "v1.6.0",
         arch: "unknown",
         captionKey: "cap_overview"
       };
+
+      const showcaseImg = document.getElementById("showcase-img");
+      const lightbox = document.getElementById("lightbox");
+      const lightboxImg = document.getElementById("lightbox-img");
+
+      function getTabShotSrc(btn) {
+        if (!btn) return "screenshots/en-overview-dark.png";
+        const key = state.lang === "zh" ? "data-shot-zh" : "data-shot-en";
+        return btn.getAttribute(key) || btn.getAttribute("data-shot-en") || btn.getAttribute("data-shot") || "";
+      }
+
+      function syncActiveShowcaseShot() {
+        const activeBtn = document.querySelector(".tab-btn.active") || document.querySelector(".tab-btn");
+        if (!activeBtn) return;
+        const src = getTabShotSrc(activeBtn);
+        if (src) {
+          showcaseImg.src = src;
+          lightboxImg.src = src;
+        }
+        state.captionKey = activeBtn.getAttribute("data-caption-key") || "cap_overview";
+        document.getElementById("showcase-caption").textContent = DICT[state.lang][state.captionKey] || "";
+      }
 
       function applyTheme(theme) {
         state.theme = theme === "light" ? "light" : "dark";
@@ -1045,7 +1072,7 @@ brew install --cask klear</pre>
         });
         document.getElementById("btn-lang").textContent = state.lang === "zh" ? "English" : "中文";
         updateArchUI();
-        document.getElementById("showcase-caption").textContent = t[state.captionKey] || "";
+        syncActiveShowcaseShot();
       }
 
       function detectMacArch() {
@@ -1113,19 +1140,11 @@ brew install --cask klear</pre>
       });
 
       // Bind screenshot tabs & lightbox
-      const showcaseImg = document.getElementById("showcase-img");
-      const lightbox = document.getElementById("lightbox");
-      const lightboxImg = document.getElementById("lightbox-img");
-
       document.querySelectorAll(".tab-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
           document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
           btn.classList.add("active");
-          const src = btn.getAttribute("data-shot");
-          state.captionKey = btn.getAttribute("data-caption-key") || "cap_overview";
-          showcaseImg.src = src;
-          lightboxImg.src = src;
-          document.getElementById("showcase-caption").textContent = DICT[state.lang][state.captionKey] || "";
+          syncActiveShowcaseShot();
         });
       });
 
@@ -1149,7 +1168,7 @@ brew install --cask klear</pre>
       applyTheme(state.theme);
       applyLang(state.lang);
 
-      // Non-blocking live version check with silent fallback to v1.5.0
+      // Non-blocking live version check with silent fallback to v1.6.0
       fetch("https://api.github.com/repos/dluci8441-a11y/Klear/releases/latest")
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {

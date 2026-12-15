@@ -5790,17 +5790,23 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
     version_file = ROOT_DIR / "VERSION"
     assert version_file.is_file()
     expected_version = version_file.read_text(encoding="utf-8").strip().lstrip("v")
-    assert expected_version == "1.5.0"
+    assert expected_version == "1.6.0"
 
     en_clean = re.sub(r"<!--.*?-->", "", en_src, flags=re.S)
     zh_clean = re.sub(r"<!--.*?-->", "", zh_src, flags=re.S)
+    for shot in (
+        "docs/screenshots/en-overview-dark.png",
+        "docs/screenshots/en-space-lens-dark.png",
+        "docs/screenshots/en-ai-models-dark.png",
+    ):
+        assert shot in en_clean, f"Missing English screenshot ref in README.md: {shot}"
+        assert (ROOT_DIR / shot).is_file(), f"Missing screenshot file: {shot}"
     for shot in (
         "docs/screenshots/overview-dark.png",
         "docs/screenshots/space-lens-dark.png",
         "docs/screenshots/cleanup-light.png",
     ):
-        assert shot in en_clean, f"Missing screenshot ref in README.md: {shot}"
-        assert shot in zh_clean, f"Missing screenshot ref in README.zh-CN.md: {shot}"
+        assert shot in zh_clean, f"Missing Chinese screenshot ref in README.zh-CN.md: {shot}"
         assert (ROOT_DIR / shot).is_file(), f"Missing screenshot file: {shot}"
 
     # Verify every local image reference in both READMEs exists on disk
@@ -6254,7 +6260,7 @@ def test_v102_safety_perf_and_ui_regressions(tmp_path: Path, monkeypatch) -> Non
     app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
     client = TestClient(app)
     r_ov = client.get("/api/overview", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
-    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.5.0"
+    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.6.0"
     r_hist = client.get("/api/history", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
     assert r_hist.status_code == 200
     for rec in r_hist.json()["items"]:
@@ -7027,11 +7033,13 @@ def test_v150_styled_dmg_and_github_pages_landing():
     assert not re.search(r'<script[^>]+src=["\']https?://', html, re.IGNORECASE)
     assert not re.search(r'<link[^>]+rel=["\']stylesheet["\'][^>]+href=["\']https?://', html, re.IGNORECASE)
 
-    # Every relative <img src="..."> resolves cleanly inside docs/
-    for src in re.findall(r'<img[^>]+src=["\']([^"\']+)["\']', html):
+    # Every relative <img src="..."> and data-shot-en/zh resolves cleanly inside docs/
+    for src in re.findall(r'(?:src|data-shot-en|data-shot-zh)=["\']([^"\']+)["\']', html):
         if src.startswith(("http://", "https://", "data:")):
             continue
         assert (docs_dir / src).is_file(), f"Broken landing image in docs/index.html: {src}"
+    for pair_tok in ("data-shot-en=", "data-shot-zh=", "screenshots/en-overview-dark.png", "screenshots/en-space-lens-dark.png", "screenshots/en-ai-models-dark.png"):
+        assert pair_tok in html, f"Missing bilingual screenshot token in docs/index.html: {pair_tok}"
 
     # Expected bilingual & architecture-aware controls
     for marker in ("btn-dl-arm64", "btn-dl-x86", "brew-cmd", "btn-lang", "btn-theme", "xattr -dr com.apple.quarantine"):
@@ -7282,6 +7290,14 @@ def test_v160_external_volumes_and_container_xcode_readonly_notices(tmp_path):
         ), f"Read-only notice leaked into trashable cleanup items: {notice_path}"
         assert not guard.validate_for_trash(notice_path, scope="auto_cleanup").allowed
         assert not guard.validate_for_trash(str(sample_file), scope="auto_cleanup").allowed
+
+    # Verify v1.6.0 release notes extraction
+    from scripts.render_release_notes import render_release_notes
+
+    notes_16 = render_release_notes("v1.6.0", ROOT_DIR / "CHANGELOG.md")
+    assert "## Klear v1.6.0 (macOS Apple Silicon & Intel)" in notes_16
+    assert "External Volumes" in notes_16
+    assert "OrbStack" in notes_16
 
 
 

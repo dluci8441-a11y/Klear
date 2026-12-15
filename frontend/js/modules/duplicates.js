@@ -113,33 +113,33 @@ export function renderDuplicateTab() {
                   <div style="display:flex; align-items:center; gap:12px; min-width:0;">
                     ${
                       g.is_image
-                        ? `<button class="dup-thumb-btn" data-thumb-group="${gidx}" title="点击查看大图"><img src="${firstThumb}" loading="lazy" alt="缩略图" /></button>`
+                        ? `<button class="dup-thumb-btn" data-thumb-group="${gidx}" title="${tr("点击查看大图", "Preview image")}"><img src="${firstThumb}" loading="lazy" alt="${tr("缩略图", "Thumbnail")}" /></button>`
                         : `<div class="dup-thumb-btn">${icons.image}</div>`
                     }
                     <div style="min-width:0;">
                       <div class="scan-title-line">
                         <span>${escapeHtml(g.files[0].name)}</span>
-                        <span class="badge badge-muted">${g.files.length} 份内容 100% 相同</span>
+                        <span class="badge badge-muted">${tr(`${g.files.length} 份内容 100% 相同`, `${g.files.length} identical files`)}</span>
                         ${
                           g.has_different_names
-                            ? `<span class="badge badge-yellow">不同文件名</span>`
-                            : `<span class="badge badge-green">同名副本</span>`
+                            ? `<span class="badge badge-yellow">${tr("不同文件名", "Different Names")}</span>`
+                            : `<span class="badge badge-green">${tr("同名副本", "Same Name")}</span>`
                         }
-                        <span class="badge badge-red dup-group-sel-badge ${selectedInGroup > 0 ? "" : "hidden"}">已选清理 ${selectedInGroup} 份</span>
+                        <span class="badge badge-red dup-group-sel-badge ${selectedInGroup > 0 ? "" : "hidden"}">${tr(`已选清理 ${selectedInGroup} 份`, `Selected ${selectedInGroup}`)}</span>
                       </div>
                       <div class="muted tabular" style="margin-top:2px;">
-                        单文件 ${g.size_human} · 最多可省 <strong>${g.wasted_human}</strong>
+                        ${tr(`单文件 ${g.size_human} · 最多可省 <strong>${g.wasted_human}</strong>`, `Each ${g.size_human} · Save up to <strong>${g.wasted_human}</strong>`)}
                       </div>
                     </div>
                   </div>
                   <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
-                    <span class="muted">${isExpanded ? "收起" : "展开核对"}</span>
+                    <span class="muted">${isExpanded ? tr("收起", "Collapse") : tr("展开核对", "Expand")}</span>
                     <span style="display:inline-flex; transform:${isExpanded ? "rotate(180deg)" : "rotate(0deg)"}; transition:transform 0.15s;">${icons.chevronDown}</span>
                   </div>
                 </div>
                 ${
                   g.has_different_names
-                    ? `<div class="dup-diff-banner">${icons.alertTriangle} <span>这组文件内容完全相同，但文件名不同，可能是不同编号文件夹的配套素材，删除前请确认。</span></div>`
+                    ? `<div class="dup-diff-banner">${icons.alertTriangle} <span>${tr("这组文件内容完全相同，但文件名不同，可能是不同编号文件夹的配套素材，删除前请确认。", "Identical bytes with different file names — verify before trashing.")}</span></div>`
                     : ""
                 }
                 ${
@@ -152,12 +152,12 @@ export function renderDuplicateTab() {
                             const disabled = !f.can_trash || isLastSurvivor;
                             const rowCls = checked ? "is-trash" : "is-keep";
                             const statusBadge = !f.can_trash
-                              ? `<span class="badge badge-muted dup-row-status-badge">受保护</span>`
+                              ? `<span class="badge badge-muted dup-row-status-badge">${tr("受保护", "Protected")}</span>`
                               : checked
-                              ? `<span class="badge badge-red dup-row-status-badge">待移入废纸篓</span>`
-                              : `<span class="badge badge-green dup-row-status-badge">${isLastSurvivor ? "至少保留 1 份" : "将保留"}</span>`;
+                              ? `<span class="badge badge-red dup-row-status-badge">${tr("待移入废纸篓", "Will Trash")}</span>`
+                              : `<span class="badge badge-green dup-row-status-badge">${isLastSurvivor ? tr("至少保留 1 份", "Keep at least 1") : tr("将保留", "Keep")}</span>`;
                             const thumbHtml = g.is_image
-                              ? `<button class="dup-thumb-btn" data-thumb-g="${gidx}" data-thumb-f="${fidx}" title="点击放大预览图片"><img src="${api.thumbnailUrl(f.path)}" loading="lazy" alt="${escapeHtml(f.name)}" /></button>`
+                              ? `<button class="dup-thumb-btn" data-thumb-g="${gidx}" data-thumb-f="${fidx}" title="${tr("点击放大预览图片", "Preview image")}"><img src="${api.thumbnailUrl(f.path)}" loading="lazy" alt="${escapeHtml(f.name)}" /></button>`
                               : "";
 
                             return `
@@ -171,16 +171,16 @@ export function renderDuplicateTab() {
                                       ${statusBadge}
                                     </div>
                                     <div class="path-crumb" title="${escapeHtml(f.path)}">${escapeHtml(formatPathBreadcrumb(f.path))}</div>
-                                    <div class="muted tabular" style="margin-top:2px;">修改于 ${escapeHtml(formatFriendlyTime(f.mtime_iso))}</div>
+                                    <div class="muted tabular" style="margin-top:2px;">${tr("修改于 ", "Modified ")}${escapeHtml(formatFriendlyTime(f.mtime_iso))}</div>
                                     <details class="tech-details">
-                                      <summary>查看完整路径</summary>
+                                      <summary>${tr("查看完整路径", "Full path")}</summary>
                                       <div class="tech-details-body mono">${escapeHtml(f.path)}</div>
                                     </details>
                                   </div>
                                 </div>
                                 <div class="row-actions" style="opacity:1;">
-                                  <button class="icon-action-btn" data-dup-ql-g="${gidx}" data-dup-ql-f="${fidx}" title="快速预览（或选中行后按空格）">${icons.eye} <span>预览</span></button>
-                                  <button class="icon-action-btn" data-dup-reveal-g="${gidx}" data-dup-reveal-f="${fidx}" title="在访达中定位">${icons.folder} <span>定位</span></button>
+                                  <button class="icon-action-btn" data-dup-ql-g="${gidx}" data-dup-ql-f="${fidx}" title="${tr("快速预览（或选中行后按空格）", "Quick Look (or press Space)")}">${icons.eye} <span>${tr("预览", "Quick Look")}</span></button>
+                                  <button class="icon-action-btn" data-dup-reveal-g="${gidx}" data-dup-reveal-f="${fidx}" title="${tr("在访达中定位", "Reveal in Finder")}">${icons.folder} <span>${tr("定位", "Reveal")}</span></button>
                                 </div>
                               </div>
                             `;
@@ -193,61 +193,61 @@ export function renderDuplicateTab() {
             `;
           })
           .join("")
-      : `<div class="card empty-state">当前筛选条件下暂无重复文件</div>`
+      : `<div class="card empty-state">${tr("当前筛选条件下暂无重复文件", "No duplicate files under current filter.")}</div>`
     : "";
 
   const bodyHtml = d
     ? `
       <div class="banner banner-success">
         <div class="tabular">
-          发现 <strong>${d.total_groups}</strong> 组内容 100% 相同的文件 · 最多可节省 <strong>${d.total_wasted_human}</strong>（系统会强制每组至少保留 1 份，绝不会全部删光）
+          ${tr(`发现 <strong>${d.total_groups}</strong> 组内容 100% 相同的文件 · 最多可节省 <strong>${d.total_wasted_human}</strong>（系统会强制每组至少保留 1 份，绝不会全部删光）`, `Found <strong>${d.total_groups}</strong> duplicate groups · Save up to <strong>${d.total_wasted_human}</strong> (at least 1 copy is always kept per group)`)}
         </div>
         <details class="tech-details" style="margin-top:0;">
-          <summary>查看技术细节</summary>
-          <div class="tech-details-body tabular">已扫描文件 ${d.funnel.total_files_scanned} 个 → 同体积候选 ${d.funnel.stage1_size_candidates} 个 → 局部比对 ${d.funnel.stage2_partial_hash_candidates} 个 → 完全一致 ${d.funnel.stage3_exact_duplicate_files} 个</div>
+          <summary>${tr("查看技术细节", "Technical Details")}</summary>
+          <div class="tech-details-body tabular">${tr(`已扫描文件 ${d.funnel.total_files_scanned} 个 → 同体积候选 ${d.funnel.stage1_size_candidates} 个 → 局部比对 ${d.funnel.stage2_partial_hash_candidates} 个 → 完全一致 ${d.funnel.stage3_exact_duplicate_files} 个`, `Scanned ${d.funnel.total_files_scanned} files → Size matches ${d.funnel.stage1_size_candidates} → Partial hash ${d.funnel.stage2_partial_hash_candidates} → Exact duplicates ${d.funnel.stage3_exact_duplicate_files}`)}</div>
         </details>
       </div>
 
       <div class="category-tabs">
-        <button class="cat-pill ${state.dupFilter === "all" ? "active" : ""}" data-dfilter="all">全部重复 (${d.groups.length})</button>
-        <button class="cat-pill ${state.dupFilter === "same_name" ? "active" : ""}" data-dfilter="same_name">仅看同名重复 · 推荐优先清 (${sameNameCount})</button>
-        <button class="cat-pill ${state.dupFilter === "diff_name" ? "active" : ""}" data-dfilter="diff_name">不同名但内容相同 (${diffNameCount})</button>
+        <button class="cat-pill ${state.dupFilter === "all" ? "active" : ""}" data-dfilter="all">${tr(`全部重复 (${d.groups.length})`, `All Duplicates (${d.groups.length})`)}</button>
+        <button class="cat-pill ${state.dupFilter === "same_name" ? "active" : ""}" data-dfilter="same_name">${tr(`仅看同名重复 · 推荐优先清 (${sameNameCount})`, `Same Name · Recommended (${sameNameCount})`)}</button>
+        <button class="cat-pill ${state.dupFilter === "diff_name" ? "active" : ""}" data-dfilter="diff_name">${tr(`不同名但内容相同 (${diffNameCount})`, `Different Name (${diffNameCount})`)}</button>
       </div>
 
       <div class="dup-strategy-bar">
-        <button class="btn btn-sm" id="btn-keep-shallow" title="优先保留文稿/图片等浅层归档路径，自动勾选下载目录与深层副本">优先保留浅层/归档路径</button>
-        <button class="btn btn-sm" id="btn-keep-oldest">保留最早，选其余</button>
-        <button class="btn btn-sm" id="btn-keep-newest">保留最新，选其余</button>
-        <label class="toggle-pill" title="开启后，所有一键勾选策略仅作用于文件名完全相同的组，自动跳过不同名素材组">
+        <button class="btn btn-sm" id="btn-keep-shallow" title="${tr("优先保留文稿/图片等浅层归档路径，自动勾选下载目录与深层副本", "Prefer archive/shallow folders and select Downloads or deep copies")}">${tr("优先保留浅层/归档路径", "Keep Shallow / Archive")}</button>
+        <button class="btn btn-sm" id="btn-keep-oldest">${tr("保留最早，选其余", "Keep Oldest")}</button>
+        <button class="btn btn-sm" id="btn-keep-newest">${tr("保留最新，选其余", "Keep Newest")}</button>
+        <label class="toggle-pill" title="${tr("开启后，所有一键勾选策略仅作用于文件名完全相同的组，自动跳过不同名素材组", "When enabled, smart selectors only pick groups with matching file names")}">
           <input type="checkbox" id="cb-dup-same-name-only" ${state.dupSameNameOnly ? "checked" : ""} />
-          <span>仅在同名副本中勾选</span>
+          <span>${tr("仅在同名副本中勾选", "Same-name groups only")}</span>
         </label>
       </div>
 
       <div class="item-list">${groupsHtml}</div>
       ${
         hasMoreGroups
-          ? `<div class="load-more-row"><button class="btn" id="btn-dup-more">展开更多重复组 (还有 ${filteredGroups.length - visibleGroups.length} 组)</button></div>`
+          ? `<div class="load-more-row"><button class="btn" id="btn-dup-more">${tr(`展开更多重复组 (还有 ${filteredGroups.length - visibleGroups.length} 组)`, `Load More (${filteredGroups.length - visibleGroups.length} left)`)}</button></div>`
           : ""
       }
     `
-    : `<div class="card empty-state">选择一个文件夹（如「下载」或素材目录），帮您找出内容完全相同的重复图片与文件。每组都会强制至少保留 1 份，支持图片缩略图预览核对。</div>`;
+    : `<div class="card empty-state">${tr("选择一个文件夹（如「下载」或素材目录），帮您找出内容完全相同的重复图片与文件。每组都会强制至少保留 1 份，支持图片缩略图预览核对。", "Choose a folder (such as Downloads or an external drive) to find byte-identical duplicates. At least 1 copy per group is always locked.")}</div>`;
 
   container.innerHTML = `
     <div class="card">
       <div class="dup-header-bar">
         ${modeBarHtml}
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span class="muted tabular" title="${escapeHtml(defaultTarget)}">目标：<strong style="color:var(--text-primary);">${escapeHtml(formatSpaceIdleTargetLabel(defaultTarget))}</strong></span>
+          <span class="muted tabular" title="${escapeHtml(defaultTarget)}">${tr("目标：", "Target: ")}<strong style="color:var(--text-primary);">${escapeHtml(formatSpaceIdleTargetLabel(defaultTarget))}</strong></span>
           ${renderSpaceDirMenuHtml(defaultTarget, {
             extraPresets: [
-              { path: "~/Downloads", label: "下载 (~/Downloads)" },
-              { path: "~/Desktop", label: "桌面 (~/Desktop)" },
-              { path: "~/Documents", label: "文稿 (~/Documents)" },
-              { path: "~", label: "主目录 (~)" },
+              { path: "~/Downloads", label: tr("下载 (~/Downloads)", "Downloads (~/Downloads)") },
+              { path: "~/Desktop", label: tr("桌面 (~/Desktop)", "Desktop (~/Desktop)") },
+              { path: "~/Documents", label: tr("文稿 (~/Documents)", "Documents (~/Documents)") },
+              { path: "~", label: tr("主目录 (~)", "Home (~)") },
             ],
           })}
-          <label class="toggle-pill" title="关闭后可找出 1 KB ~ 1 MB 的零碎小文件">
+          <label class="toggle-pill" title="${tr("关闭后可找出 1 KB ~ 1 MB 的零碎小文件", "Disable to include 1 KB – 1 MB small files")}">
             <input type="checkbox" id="cb-dup-skip-small" ${state.dupSkipSmall ? "checked" : ""} />
             <span>${tr("跳过 <1 MB", "Skip <1 MB")}</span>
           </label>
@@ -348,7 +348,7 @@ export function renderDuplicateTab() {
     const selBadge = cardEl.querySelector(".dup-group-sel-badge");
     if (selBadge) {
       selBadge.classList.toggle("hidden", selectedInGroup === 0);
-      if (selectedInGroup > 0) selBadge.textContent = `已选清理 ${selectedInGroup} 份`;
+      if (selectedInGroup > 0) selBadge.textContent = tr(`已选清理 ${selectedInGroup} 份`, `Selected ${selectedInGroup}`);
     }
     const rowEls = [...cardEl.querySelectorAll(".dup-file-row")];
     rowEls.forEach((rowEl, fidx) => {
@@ -549,8 +549,8 @@ export function renderDuplicateTab() {
       });
       showToast(
         selectedFiles > 0
-          ? `已按策略选中 ${touchedGroups} 组共 ${selectedFiles} 个可清理副本（每组均保留至少 1 份）`
-          : "当前筛选范围内没有可勾选的副本"
+          ? tr(`已按策略选中 ${touchedGroups} 组共 ${selectedFiles} 个可清理副本（每组均保留至少 1 份）`, `Selected ${selectedFiles} copies across ${touchedGroups} groups (at least 1 kept per group)`)
+          : tr("当前筛选范围内没有可勾选的副本", "No selectable copies in current filter")
       );
       renderDuplicateTab();
     };
@@ -605,10 +605,10 @@ export function renderSimilarImagesTab(container, modeBarHtml) {
               <div class="dup-group-card" data-sim-group-idx="${gidx}">
                 <div class="dup-group-head" style="cursor:default;">
                   <div class="scan-title-line">
-                    <span>相似图片组（共 ${g.files.length} 张）</span>
-                    <span class="badge badge-blue">预计可释放 ${escapeHtml(g.reclaimable_human)}</span>
+                    <span>${tr(`相似图片组（共 ${g.files.length} 张）`, `Similar Photos (${g.files.length})`)}</span>
+                    <span class="badge badge-blue">${tr("预计可释放 ", "Est. reclaimable ")}${escapeHtml(g.reclaimable_human)}</span>
                   </div>
-                  <span class="muted tabular">画质最佳项已标绿推荐保留</span>
+                  <span class="muted tabular">${tr("画质最佳项已标绿推荐保留", "Best quality marked green")}</span>
                 </div>
                 <div class="similar-grid">
                   ${g.files
@@ -619,7 +619,7 @@ export function renderSimilarImagesTab(container, modeBarHtml) {
                       const cardCls = checked ? "is-trash" : f.is_recommended_keep ? "is-keep" : "";
                       return `
                         <div class="similar-card ${cardCls}" tabindex="0" data-ql-path="${escapeHtml(f.path)}" data-item-path="${escapeHtml(f.path)}">
-                          <button class="similar-thumb-wrap" data-sim-thumb-g="${gidx}" data-sim-thumb-f="${fidx}" title="点击查看大图">
+                          <button class="similar-thumb-wrap" data-sim-thumb-g="${gidx}" data-sim-thumb-f="${fidx}" title="${tr("点击查看大图", "Preview image")}">
                             <img class="similar-thumb-img" src="${api.thumbnailUrl(f.path)}" loading="lazy" alt="${escapeHtml(f.name)}" />
                           </button>
                           <div style="display:flex; flex-direction:column; gap:4px; min-width:0;">
@@ -631,20 +631,20 @@ export function renderSimilarImagesTab(container, modeBarHtml) {
                             </div>
                             ${
                               f.is_recommended_keep
-                                ? `<span class="badge badge-green sim-row-status-badge">画质更高 · 建议保留</span>`
+                                ? `<span class="badge badge-green sim-row-status-badge">${tr("画质更高 · 建议保留", "Best quality · Keep")}</span>`
                                 : isLastSurvivor
-                                  ? `<span class="badge badge-green sim-row-status-badge">最后 1 张已锁定</span>`
-                                  : `<span class="badge badge-muted sim-row-status-badge">较低画质/副本</span>`
+                                  ? `<span class="badge badge-green sim-row-status-badge">${tr("最后 1 张已锁定", "Last photo locked")}</span>`
+                                  : `<span class="badge badge-muted sim-row-status-badge">${tr("较低画质/副本", "Lower quality / copy")}</span>`
                             }
                           </div>
                           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:auto; padding-top:4px; border-top:1px solid var(--border);">
                             <label class="toggle-pill">
                               <input type="checkbox" class="sim-cb" data-sg="${gidx}" data-sf="${fidx}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} />
-                              <span class="sim-cb-label">${checked ? "清理此张" : "保留此张"}</span>
+                              <span class="sim-cb-label">${checked ? tr("清理此张", "Trash") : tr("保留此张", "Keep")}</span>
                             </label>
                             <div style="display:flex; align-items:center; gap:4px;">
-                              <button class="icon-action-btn" data-sim-ql-g="${gidx}" data-sim-ql-f="${fidx}" title="快速预览（或选中卡片后按空格）">${icons.eye}</button>
-                              <button class="icon-action-btn" data-sim-reveal-g="${gidx}" data-sim-reveal-f="${fidx}" title="在访达中定位">${icons.folder}</button>
+                              <button class="icon-action-btn" data-sim-ql-g="${gidx}" data-sim-ql-f="${fidx}" title="${tr("快速预览（或选中卡片后按空格）", "Quick Look (or press Space)")}">${icons.eye}</button>
+                              <button class="icon-action-btn" data-sim-reveal-g="${gidx}" data-sim-reveal-f="${fidx}" title="${tr("在访达中定位", "Reveal in Finder")}">${icons.folder}</button>
                             </div>
                           </div>
                         </div>
@@ -656,28 +656,28 @@ export function renderSimilarImagesTab(container, modeBarHtml) {
             `;
           })
           .join("")
-      : `<div class="card empty-state">未在该目录下发现画面相似的重复图片（已扫描 ${d.total_images_scanned} 张图片）。</div>`
-    : `<div class="card empty-state">选择相册或素材目录，自动识别同一画面不同格式（JPG/PNG/WebP）或不同分辨率的相似图片，并智能推荐保留画质最高的一张。</div>`;
+      : `<div class="card empty-state">${tr(`未在该目录下发现画面相似的重复图片（已扫描 ${d.total_images_scanned} 张图片）。`, `No similar photos found here (${d.total_images_scanned} images scanned).`)}</div>`
+    : `<div class="card empty-state">${tr("选择相册或素材目录，自动识别同一画面不同格式（JPG/PNG/WebP）或不同分辨率的相似图片，并智能推荐保留画质最高的一张。", "Choose a folder to detect visually similar photos across formats (JPG/PNG/WebP) and resolutions. Best quality is kept automatically.")}</div>`;
 
   container.innerHTML = `
     <div class="card">
       <div class="dup-header-bar">
         ${modeBarHtml}
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span class="muted tabular" title="${escapeHtml(defaultTarget)}">目标：<strong style="color:var(--text-primary);">${escapeHtml(formatSpaceIdleTargetLabel(defaultTarget))}</strong></span>
+          <span class="muted tabular" title="${escapeHtml(defaultTarget)}">${tr("目标：", "Target: ")}<strong style="color:var(--text-primary);">${escapeHtml(formatSpaceIdleTargetLabel(defaultTarget))}</strong></span>
           ${renderSpaceDirMenuHtml(defaultTarget, {
             extraPresets: [
-              { path: "~/Downloads", label: "下载 (~/Downloads)" },
-              { path: "~/Pictures", label: "图片 (~/Pictures)" },
-              { path: "~/Desktop", label: "桌面 (~/Desktop)" },
-              { path: "~", label: "主目录 (~)" },
+              { path: "~/Downloads", label: tr("下载 (~/Downloads)", "Downloads (~/Downloads)") },
+              { path: "~/Pictures", label: tr("图片 (~/Pictures)", "Pictures (~/Pictures)") },
+              { path: "~/Desktop", label: tr("桌面 (~/Desktop)", "Desktop (~/Desktop)") },
+              { path: "~", label: tr("主目录 (~)", "Home (~)") },
             ],
           })}
           <select class="select-input" id="sim-sensitivity-select">
-            <option value="strict" ${state.simSensitivity === "strict" ? "selected" : ""}>极度相似（推荐）</option>
-            <option value="relaxed" ${state.simSensitivity === "relaxed" ? "selected" : ""}>较为相似</option>
+            <option value="strict" ${state.simSensitivity === "strict" ? "selected" : ""}>${tr("极度相似（推荐）", "Very Similar (Recommended)")}</option>
+            <option value="relaxed" ${state.simSensitivity === "relaxed" ? "selected" : ""}>${tr("较为相似", "Loosely Similar")}</option>
           </select>
-          <button class="btn btn-primary btn-sm" id="btn-run-sim">${icons.search} ${d ? "重新识别" : "识别相似图片"}</button>
+          <button class="btn btn-primary btn-sm" id="btn-run-sim">${icons.search} ${d ? tr("重新识别", "Rescan") : tr("识别相似图片", "Find Similar Photos")}</button>
         </div>
       </div>
     </div>
@@ -731,19 +731,19 @@ export function renderSimilarImagesTab(container, modeBarHtml) {
         cb.disabled = !f.can_trash || isLastSurvivor;
       }
       const lbl = sc.querySelector(".sim-cb-label");
-      if (lbl) lbl.textContent = checked ? "清理此张" : "保留此张";
+      if (lbl) lbl.textContent = checked ? tr("清理此张", "Trash") : tr("保留此张", "Keep");
       const badge = sc.querySelector(".sim-row-status-badge");
       if (badge) {
         badge.classList.remove("badge-green", "badge-muted");
         if (f.is_recommended_keep) {
           badge.classList.add("badge-green");
-          badge.textContent = "画质更高 · 建议保留";
+          badge.textContent = tr("画质更高 · 建议保留", "Best quality · Keep");
         } else if (isLastSurvivor) {
           badge.classList.add("badge-green");
-          badge.textContent = "最后 1 张已锁定";
+          badge.textContent = tr("最后 1 张已锁定", "Last photo locked");
         } else {
           badge.classList.add("badge-muted");
-          badge.textContent = "较低画质/副本";
+          badge.textContent = tr("较低画质/副本", "Lower quality / copy");
         }
       }
     });
@@ -817,12 +817,12 @@ export function renderSimilarImagesTab(container, modeBarHtml) {
     renderActionDock(`
       <div class="dock-summary">
         <span class="status-dot ${nextCount > 0 ? "dot-blue" : "dot-muted"}"></span>
-        <span>已选 <strong>${nextCount}</strong> 张相似副本 · 预计释放 <strong>${formatSize(nextBytes)}</strong></span>
+        <span>${tr(`已选 <strong>${nextCount}</strong> 张相似副本 · 预计释放 <strong>${formatSize(nextBytes)}</strong>`, `Selected <strong>${nextCount}</strong> photos · Trash <strong>${formatSize(nextBytes)}</strong>`)}</span>
       </div>
       <div class="dock-actions">
-        <button class="btn btn-sm" id="btn-sim-pick-lower">自动勾选非最高画质副本</button>
-        <button class="btn btn-sm" id="btn-sim-clear">清空选择</button>
-        <button class="btn btn-danger" id="btn-sim-trash" ${nextCount === 0 ? "disabled" : ""}>${icons.trash} 移入废纸篓 (${nextCount})</button>
+        <button class="btn btn-sm" id="btn-sim-pick-lower">${tr("自动勾选非最高画质副本", "Auto-Pick Lower Quality")}</button>
+        <button class="btn btn-sm" id="btn-sim-clear">${tr("清空选择", "Clear")}</button>
+        <button class="btn btn-danger" id="btn-sim-trash" ${nextCount === 0 ? "disabled" : ""}>${icons.trash} ${tr(`移入废纸篓 (${nextCount})`, `Move to Trash (${nextCount})`)}</button>
       </div>
     `);
     bindSimDockEvents();
@@ -983,21 +983,21 @@ export async function runSimilarImagesScan(path) {
   const epoch = token.epoch;
   renderActionDock("");
   renderScanningOrb(
-    `正在识别画面相似图片：${path === "~" ? "主目录" : path}`,
-    "按视觉特征智能匹配不同格式、不同分辨率的同画面照片（仅本机计算）",
+    tr(`正在识别画面相似图片：${path === "~" ? "主目录" : path}`, `Scanning similar photos: ${path === "~" ? "Home" : path}`),
+    tr("按视觉特征智能匹配不同格式、不同分辨率的同画面照片（仅本机计算）", "Matching visually similar photos locally across formats and resolutions"),
     async () => {
       await cancelActiveScan(true, token.scanId);
       if (epoch !== state.viewEpoch || state.view !== "space" || state.spaceSubTab !== "dup") return;
       renderDuplicateTab();
-      showToast("已停止当前扫描");
+      showToast(tr("已停止当前扫描", "Scan stopped"));
     },
     null,
     {
       emblemKey: "space",
       stages: [
-        "正在收集可见图片路径与只读缩略特征",
-        "正在比对画面结构与色彩直方图",
-        "正在整理保留建议与可释放体积",
+        tr("正在收集可见图片路径与只读缩略特征", "Collecting image paths and perceptual features"),
+        tr("正在比对画面结构与色彩直方图", "Comparing visual structure and color histograms"),
+        tr("正在整理保留建议与可释放体积", "Ranking best-quality keepers and savings"),
       ],
     }
   );
@@ -1038,24 +1038,24 @@ export async function runDuplicateScan(path) {
   renderActionDock("");
   const minKb = state.dupSkipSmall ? 1024 : 1;
   renderScanningOrb(
-    `正在查找重复文件：${path === "~" ? "主目录" : path}`,
+    tr(`正在查找重复文件：${path === "~" ? "主目录" : path}`, `Finding duplicates: ${path === "~" ? "Home" : path}`),
     state.dupSkipSmall
-      ? "当前已跳过小于 1 MB 的零碎小文件，优先定位真正占空间的重复副本"
-      : "正在对比文件内容，确保 100% 完全相同才会分组展示",
+      ? tr("当前已跳过小于 1 MB 的零碎小文件，优先定位真正占空间的重复副本", "Skipping small files under 1 MB to focus on high-impact duplicates")
+      : tr("正在对比文件内容，确保 100% 完全相同才会分组展示", "Verifying exact SHA-256 byte matches before grouping"),
     async () => {
       await cancelActiveScan(true, token.scanId);
       if (epoch !== state.viewEpoch || state.view !== "space" || state.spaceSubTab !== "dup") return;
       renderDuplicateTab();
-      showToast("已停止当前查找");
+      showToast(tr("已停止当前查找", "Duplicate search stopped"));
     },
     null,
     {
       emblemKey: "space",
       scanId: token.scanId,
       stages: [
-        "正在按文件精确字节大小分组初筛",
-        "正在分段校验局部与完整 SHA-256 指纹",
-        "正在标记同名副本与跨路径保留优先项",
+        tr("正在按文件精确字节大小分组初筛", "Grouping files by exact byte size"),
+        tr("正在分段校验局部与完整 SHA-256 指纹", "Hashing partial & full SHA-256 digests"),
+        tr("正在标记同名副本与跨路径保留优先项", "Ranking archive paths & same-name copies"),
       ],
     }
   );

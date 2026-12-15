@@ -6,6 +6,24 @@ The format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ---
 
+## [1.6.0] - 2026-12-15
+
+### Added
+- **Safe External Volumes / SSDs in Space Lens & Duplicates**:
+  - Added `GET /api/space/volumes` and automatic mounted external drive chips & switcher menu entries in Space Lens, Large Files, Exact Duplicates, Similar Photos, Quick Look, Thumbnails, Finder Reveal, and Finder Drag-and-Drop.
+  - Enforced strict volume safety boundaries: `/Volumes` itself, macOS boot/system volumes (`Macintosh HD` / `System/Library/CoreServices`), Time Machine backups (`Backups.backupdb` / `.timemachine`), external volume roots themselves, `.Trashes` / `.Spotlight-V100` / `.fseventsd` metadata, and symlink escapes are all hard-blocked; `auto_cleanup` remains strictly locked to `HOME`.
+  - Trashing external volume items routes cleanly to the external drive's macOS Trash (`restore_available: false`, no misleading `~/.Trash` FDA prompt).
+- **Deep Container / VM & Xcode Simulator Runtime Read-Only Breakdown**:
+  - Added `_scan_container_vm_readonly_notices` covering **OrbStack**, **Colima**, **Podman**, **Lima**, and **UTM** (`read_only_notices` only, never trashable), with official safe CLI cleanup commands (`docker system prune`, `colima status && docker system prune`, `podman system prune -a`, `limactl list`).
+  - Expanded Xcode read-only notices with `Xcode/tvOS DeviceSupport`, `CoreSimulator/Profiles/Runtimes` (`xcrun simctl runtime delete --notUsedSinceDays 30`), and `CoreSimulator/Volumes`.
+
+### Changed
+- **100% English Space Lens & Duplicates UI + Bilingual Screenshot Parity**:
+  - Completed full `en` localization across `frontend/js/modules/space.js`, `frontend/js/modules/duplicates.js`, and `frontend/js/charts.js` (sunburst hover tooltips, large-file filters, duplicate group cards, similar photos selectors, and empty states).
+  - Updated `README.md` and the GitHub Pages showcase (`docs/index.html`) to automatically match English and Chinese screenshots across all 4 preview tabs.
+
+---
+
 ## [1.5.0] - 2026-12-14
 
 ### Added

@@ -52,8 +52,8 @@ Klear 将「不误删重要数据」放在所有功能之上，每一条清理�
 | 模块 | 核心能力 |
 | :--- | :--- |
 | **智能体检** | 一键评估本机可回收缓存、可用磁盘空间、内存压力、时间机器本地快照与废纸篓占用，扫描后以 2×2 毛玻璃 Bento 墙分类复核并支持一键安全清理。 |
-| **垃圾清理 + 8 款聊天 / AI 模型 / 项目构建专清** | 精细区分应用缓存（含 Apple 邮件下载附件副本）、浏览器纯 HTTP 缓存、系统日志、开发与 AI 缓存（`~/.cache`、Homebrew、npm、pip、uv、Bun、Deno、mise、Composer、NuGet、sccache、Xcode 缓存等）及 14 天以上安装包。<br>**聊天工具专清**识别 **微信、企业微信、飞书/Lark、钉钉、QQ (NTQQ)、Telegram、Slack、Discord**，死锁聊天数据库与密钥。<br>**AI 模型专清**按单模型粒度展示 **HuggingFace / MLX**、**LM Studio**、**ModelScope** 与 **Ollama** 本地权重体积（独立模型可安全移入废纸篓，Ollama 共享分片支持一键复制 `ollama rm` 命令）。<br>**项目构建专清**按工程清单精确校验 `node_modules`、`.venv`/`venv`、`target`、`.next`/`.nuxt`/`.turbo`、`Pods`、`.dart_tool`、`.svelte-kit` 与 `.parcel-cache`。 |
-| **空间透视** | **4 线程并发**驱动的交互式旭日图（支持访问历史内存秒开缓存与文件类型占比构成条）、14 天趋势曲线、APFS 快照可回收解读与命令复制、跨挂载隔离、跳过 iCloud 占位文件；内置 **大文件速查**、**重复文件** 与带智能选留策略的 **相似图片**。 |
+| **垃圾清理 + 8 款聊天 / AI 模型 / 项目构建专清** | 精细区分应用缓存（含 Apple 邮件下载附件副本）、浏览器纯 HTTP 缓存、系统日志、开发与 AI 缓存（`~/.cache`、Homebrew、npm、pip、uv、Bun、Deno、mise、Composer、NuGet、sccache、Xcode 缓存等）及 14 天以上安装包；支持 **Docker / OrbStack / Colima / Podman / Lima / UTM** 虚拟盘与 **Xcode 模拟器运行时/真机符号库** 深度只读拆解与官方命令行指引。<br>**聊天工具专清**识别 **微信、企业微信、飞书/Lark、钉钉、QQ (NTQQ)、Telegram、Slack、Discord**，死锁聊天数据库与密钥。<br>**AI 模型专清**按单模型粒度展示 **HuggingFace / MLX**、**LM Studio**、**ModelScope** 与 **Ollama** 本地权重体积（独立模型可安全移入废纸篓，Ollama 共享分片支持一键复制 `ollama rm` 命令）。<br>**项目构建专清**按工程清单精确校验 `node_modules`、`.venv`/`venv`、`target`、`.next`/`.nuxt`/`.turbo`、`Pods`、`.dart_tool`、`.svelte-kit` 与 `.parcel-cache`。 |
+| **空间透视** | **4 线程并发**驱动的交互式旭日图（支持访问历史内存秒开缓存与文件类型占比构成条）、**安全外接磁盘/移动 SSD 分析**（自动屏蔽系统启动卷、时间机器备份盘与 `.Trashes`/索引元数据）、14 天趋势曲线、APFS 快照可回收解读与命令复制、跨挂载隔离、跳过 iCloud 占位文件；内置 **大文件速查**、**重复文件** 与带智能选留策略的 **相似图片**。 |
 | **应用程序** | 完整 `.app` 卸载器（识别 Apple Silicon / Intel / Universal 架构，精确关联 `Info.plist` 与容器目录）、14 天以上未安装软件残留发现，以及支持「无损停用 / 一键恢复」的 `launchctl` 开机自启项管理。 |
 | **网络诊断** | 3 秒四段式连通诊断（本地接口、直连延迟、DNS 解析、代理出口）、零破坏修复失效系统代理开关、内网直连 `ExceptionsList` 一键补全、多源 UTC 系统时钟校准、带 SSRF 防护的单域名直连与代理双通道测速，以及静态+动态活跃代理/VPN 自动锁定。 |
 
@@ -148,7 +148,7 @@ python desktop_app.py
 ./build_app.sh
 ```
 
-构建 `Klear.app` 并调用 macOS 原生 `hdiutil` 自动封装拖拽安装镜像 `dist/Klear-v1.5.0-<arch>.dmg`（附 SHA-256 校验值）：
+构建 `Klear.app` 并调用 macOS 原生 `hdiutil` 自动封装拖拽安装镜像 `dist/Klear-v1.6.0-<arch>.dmg`（附 SHA-256 校验值）：
 
 ```bash
 ./build_app.sh --dmg
@@ -157,7 +157,7 @@ python desktop_app.py
 常用环境变量与参数：
 - `PYTHON_BIN=/opt/homebrew/bin/python3.11`：显式指定 Python 解释器路径
 - `KLEAR_SIGN_IDENTITY="Klear Local"`：指定本机代码签名证书（若未创建则自动平滑降级为 ad-hoc `-` 签名，确保任意 Mac 均可无痛构建）
-- `--version v1.5.0 --arch arm64`：覆盖镜像版本号或架构后缀
+- `--version v1.6.0 --arch arm64`：覆盖镜像版本号或架构后缀
 
 ---
 

@@ -728,4 +728,81 @@ test("space module renders external drives and i18n translates v1.6 read-only la
   assert.ok(space.renderSpaceDirMenuHtml("~").includes("External Drives"));
   assert.equal(i18n.localizeDynamicText("容器与虚拟机磁盘"), "Container & VM Disks");
   assert.equal(i18n.localizeDynamicText("Xcode 模拟器运行时"), "Xcode Simulator Runtimes");
+
+  // Full English rendering across Space Lens, Large Files, Exact Duplicates & Similar Photos
+  state.view = "space";
+  state.spaceSubTab = "lens";
+  state.spacePath = "~";
+  state.spaceData = {
+    real_path: "/Users/demo",
+    total_size_bytes: 5000,
+    total_size_human: "5000 B",
+    skipped_permission_count: 1,
+    breadcrumbs: [{ name: "~", path: "/Users/demo" }],
+    top_entries: [
+      { path: "/Users/demo/Projects", name: "Projects", size_bytes: 5000, size_human: "5000 B", percent: 100, is_dir: true, can_trash: true, children: [] },
+    ],
+    large_files: [
+      { path: "/Users/demo/Projects/a.dmg", name: "a.dmg", size_bytes: 2500, size_human: "2500 B", can_trash: true, mtime: 1700000000, mtime_iso: "2026-10-01T00:00:00Z" },
+    ],
+    file_type_breakdown: [],
+  };
+  space.renderSpaceLensTab();
+  const lensHtml = globalThis.document.getElementById("view-container").innerHTML;
+  assert.ok(lensHtml.includes("Folder actual size:"));
+  assert.ok(!lensHtml.includes("当前文件夹实际占用"));
+
+  space.renderSpaceLargeFilesTab();
+  const largeHtml = globalThis.document.getElementById("view-container").innerHTML;
+  assert.ok(largeHtml.includes("← Back to Space Lens"));
+  assert.ok(!largeHtml.includes("磁盘镜像") && !largeHtml.includes("当前文件夹下未发现"));
+
+  state.dupMode = "exact";
+  state.dupData = {
+    target_path: "/Users/demo/Downloads",
+    total_groups: 1,
+    total_wasted_human: "100 B",
+    funnel: { total_files_scanned: 2, stage1_size_candidates: 2, stage2_partial_hash_candidates: 2, stage3_exact_duplicate_files: 2 },
+    groups: [
+      {
+        group_id: "dg1",
+        has_different_names: false,
+        size_bytes: 100,
+        size_human: "100 B",
+        wasted_human: "100 B",
+        is_image: false,
+        files: [
+          { path: "/Users/demo/Downloads/a.bin", name: "a.bin", can_trash: true, mtime_iso: "2026-10-01T00:00:00Z" },
+          { path: "/Users/demo/Downloads/a_copy.bin", name: "a_copy.bin", can_trash: true, mtime_iso: "2026-10-02T00:00:00Z" },
+        ],
+      },
+    ],
+  };
+  state.dupExpanded.add("dg1");
+  duplicates.renderDuplicateTab();
+  const dupHtml = globalThis.document.getElementById("view-container").innerHTML;
+  assert.ok(dupHtml.includes("2 identical files") && dupHtml.includes("Same Name"));
+  assert.ok(!dupHtml.includes("同名副本") && !dupHtml.includes("展开核对"));
+
+  state.dupMode = "similar";
+  state.simData = {
+    target_path: "/Users/demo/Pictures",
+    total_images_scanned: 2,
+    total_groups: 1,
+    total_reclaimable_human: "100 B",
+    groups: [
+      {
+        group_id: "sg1",
+        reclaimable_human: "100 B",
+        files: [
+          { path: "/Users/demo/Pictures/1.jpg", name: "1.jpg", resolution: "4000x3000", format_label: "JPG", size_human: "200 B", size_bytes: 200, is_recommended_keep: true, can_trash: true },
+          { path: "/Users/demo/Pictures/2.jpg", name: "2.jpg", resolution: "1000x750", format_label: "JPG", size_human: "100 B", size_bytes: 100, is_recommended_keep: false, can_trash: true },
+        ],
+      },
+    ],
+  };
+  duplicates.renderDuplicateTab();
+  const simHtml = globalThis.document.getElementById("view-container").innerHTML;
+  assert.ok(simHtml.includes("Similar Photos (2)") && simHtml.includes("Best quality marked green"));
+  assert.ok(!simHtml.includes("画质最佳项") && !simHtml.includes("保留此张"));
 });
