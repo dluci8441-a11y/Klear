@@ -148,7 +148,7 @@ python desktop_app.py
 ./build_app.sh
 ```
 
-构建 `Klear.app` 并调用 macOS 原生 `hdiutil` 自动封装拖拽安装镜像 `dist/Klear-v1.7.1-<arch>.dmg`（附 SHA-256 校验值）：
+构建 `Klear.app` 并调用 macOS 原生 `hdiutil` 自动封装拖拽安装镜像 `dist/Klear-v1.8.0-<arch>.dmg`（附 SHA-256 校验值）：
 
 ```bash
 ./build_app.sh --dmg
@@ -157,7 +157,7 @@ python desktop_app.py
 常用环境变量与参数：
 - `PYTHON_BIN=/opt/homebrew/bin/python3.11`：显式指定 Python 解释器路径
 - `KLEAR_SIGN_IDENTITY="Klear Local"`：指定本机代码签名证书（若未创建则自动平滑降级为 ad-hoc `-` 签名，确保任意 Mac 均可无痛构建）
-- `--version v1.7.1 --arch arm64`：覆盖镜像版本号或架构后缀
+- `--version v1.8.0 --arch arm64`：覆盖镜像版本号或架构后缀
 
 ---
 

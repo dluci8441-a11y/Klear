@@ -384,6 +384,13 @@ APP_QUIT_ALIASES: dict[str, tuple[str, ...]] = {
     "vivaldi": ("com.vivaldi.vivaldi", "vivaldi"),
     "brave browser": ("com.brave.browser", "brave browser", "brave"),
     "firefox": ("org.mozilla.firefox", "firefox"),
+    "visual studio code": ("com.microsoft.vscode", "visual studio code", "code"),
+    "code": ("com.microsoft.vscode", "visual studio code", "code"),
+    "cursor": ("com.todesktop.230313mzl4w4u92", "cursor"),
+    "windsurf": ("com.exafunction.windsurf", "windsurf"),
+    "figma": ("com.figma.desktop", "figma"),
+    "notion": ("notion.id", "notion"),
+    "obsidian": ("md.obsidian", "obsidian"),
 }
 
 PROXY_PROTECTED_CONFIG_EXTS: frozenset[str] = frozenset(
@@ -483,6 +490,63 @@ BROWSER_SW_SAFE_LEAF_DIRS: frozenset[str] = frozenset(
     }
 )
 
+# Strictly technical, rebuildable leaf caches for modern AI IDEs & creative apps
+# (never touches User/, globalStorage/, workspaceStorage/, extensions, vaults, Cookies, or Login Data)
+IDE_CREATIVE_APP_CACHE_ROOTS: tuple[tuple[str, str, str], ...] = (
+    ("Visual Studio Code", "Library/Application Support/Code", "dev_ai_cache"),
+    ("Cursor", "Library/Application Support/Cursor", "dev_ai_cache"),
+    ("Windsurf", "Library/Application Support/Windsurf", "dev_ai_cache"),
+    ("Figma", "Library/Application Support/Figma", "app_residuals"),
+    ("Notion", "Library/Application Support/Notion", "app_residuals"),
+    ("Obsidian", "Library/Application Support/obsidian", "app_residuals"),
+)
+
+IDE_CREATIVE_SAFE_LEAF_DIRS: frozenset[str] = frozenset(
+    {
+        "cache",
+        "code cache",
+        "gpucache",
+        "cacheddata",
+        "cachedextensionvsixs",
+        "grshadercache",
+        "graphitedawncache",
+        "dawngraphitecache",
+        "dawnwebgpucache",
+        "shadercache",
+    }
+)
+
+IDE_CREATIVE_PROTECTED_SEGMENTS: frozenset[str] = frozenset(
+    {
+        "user",
+        "globalstorage",
+        "workspacestorage",
+        "extensions",
+        "plugins",
+        "cookies",
+        "local storage",
+        "indexeddb",
+        "session storage",
+        "network",
+        "preferences",
+        "local state",
+        "databases",
+        "blob_storage",
+        "vault",
+    }
+)
+
+IDE_CREATIVE_PROCESS_HINTS: tuple[
+    tuple[tuple[str | tuple[str, str], ...], tuple[str, ...], str], ...
+] = (
+    ((("application support", "code"), "com.microsoft.vscode"), ("visual studio code", "code helper", "code"), "Visual Studio Code"),
+    ((("application support", "cursor"), "com.todesktop.230313mzl4w4u92"), ("cursor",), "Cursor"),
+    ((("application support", "windsurf"), "com.exafunction.windsurf"), ("windsurf",), "Windsurf"),
+    ((("application support", "figma"), "com.figma.desktop"), ("figma",), "Figma"),
+    ((("application support", "notion"), "notion.id"), ("notion",), "Notion"),
+    ((("application support", "obsidian"), "md.obsidian"), ("obsidian",), "Obsidian"),
+)
+
 # Browser process hints keyed by segment-level path matchers
 # Each entry: (segment_matchers, proc_hints, display_name)
 # where segment_matchers is a tuple of either single exact segment strings or consecutive 2-segment tuples.
@@ -521,6 +585,10 @@ APP_PROCESS_HINTS: dict[str, tuple[str, ...]] = {
     "com.spotify.client": ("spotify",),
     "com.microsoft.vscode": ("code", "code helper", "visual studio code"),
     "com.todesktop.230313mzl4w4u92": ("cursor",),
+    "com.exafunction.windsurf": ("windsurf",),
+    "com.figma.desktop": ("figma",),
+    "notion.id": ("notion",),
+    "md.obsidian": ("obsidian",),
     "com.docker.docker": ("docker", "com.docker"),
     "io.github.clash-verge-rev.clash-verge-rev": ("clash verge", "clash-verge", "mihomo"),
     "mihomo-party": ("mihomo party", "clash party", "mihomo"),
@@ -706,6 +774,8 @@ SAFE_APP_RESIDUAL_DIR_REL_PATHS: tuple[str, ...] = (
     "Library/Application Support/BaiduNetdisk/Cache",
     "Library/Application Support/BaiduNetdisk/logs",
     "Library/Application Support/Adobe/Common/Media Cache Files",
+    "Library/Application Support/Adobe/Common/Media Cache",
+    "Library/Application Support/Adobe/Common/Peak Files",
     "Library/Application Support/LarkShell/update/update_downloading",
     "Library/Application Support/Google/GoogleUpdater/crx_cache",
     "Library/Application Support/com.apple.wallpaper/aerials/videos",
@@ -1948,6 +2018,30 @@ class SafetyGuard:
                 return True
         return False
 
+    def is_allowed_ide_creative_cache_path(self, real_path: str | Path) -> bool:
+        """Allow ONLY strictly technical, rebuildable leaf cache dirs for AI IDEs & creative apps."""
+        real_path_str = os.path.realpath(str(real_path))
+        rel = self._rel_to_home(real_path_str)
+        if not rel:
+            return False
+        parts_low = [p.lower() for p in Path(rel).parts]
+        for seg in parts_low:
+            if (
+                seg in IDE_CREATIVE_PROTECTED_SEGMENTS
+                or seg.endswith((".sqlite", ".sqlite3", ".db", ".vscdb", ".json"))
+            ):
+                return False
+
+        for _, root_rel, _ in IDE_CREATIVE_APP_CACHE_ROOTS:
+            root_real = os.path.realpath(self.home_dir / root_rel)
+            sub_rel = self._rel_under_root(real_path_str, root_real)
+            if not sub_rel:
+                continue
+            sub_parts = [p.lower() for p in Path(sub_rel).parts]
+            if len(sub_parts) == 1 and sub_parts[0] in IDE_CREATIVE_SAFE_LEAF_DIRS:
+                return True
+        return False
+
     @staticmethod
     def _extract_app_bundle_stems(pcmd: str) -> set[str]:
         if not pcmd:
@@ -2297,6 +2391,13 @@ class SafetyGuard:
 
         # Check browser processes first via exact segment / segment-pair matchers
         for matchers, proc_hints, display_name in BROWSER_PROCESS_HINTS:
+            if self._matches_browser_path(parts_lower, matchers):
+                for _pid, pname, pcmd, _pname_low, _bstems, _ptoks in procs:
+                    if any(self._matches_process_hint(h, pname, pcmd) for h in proc_hints):
+                        return display_name
+
+        # Check modern AI IDE & creative app processes via exact segment / segment-pair matchers
+        for matchers, proc_hints, display_name in IDE_CREATIVE_PROCESS_HINTS:
             if self._matches_browser_path(parts_lower, matchers):
                 for _pid, pname, pcmd, _pname_low, _bstems, _ptoks in procs:
                     if any(self._matches_process_hint(h, pname, pcmd) for h in proc_hints):
@@ -2655,13 +2756,16 @@ class SafetyGuard:
             if self.is_allowed_browser_profile_cache_path(real_path):
                 return None
 
+            if self.is_allowed_ide_creative_cache_path(real_path):
+                return None
+
             if self._is_strictly_under(real_path, self._downloads_root):
                 st_dl = safe_stat_status(p_obj)
-                if st_dl == "file" and p_obj.suffix.lower() in (".dmg", ".pkg", ".crdownload", ".download", ".part"):
+                if st_dl == "file" and p_obj.suffix.lower() in (".dmg", ".pkg", ".xip", ".crdownload", ".download", ".part"):
                     return None
                 if st_dl == "dir" and p_obj.suffix.lower() == ".download":
                     return None
-                return "Downloads 目录仅允许自动清理超期安装包（.dmg/.pkg）或未完成下载残留"
+                return "Downloads 目录仅允许自动清理超期安装包（.dmg/.pkg/.xip）或未完成下载残留"
 
             return "路径不在安全自动清理允许的根目录白名单内"
 

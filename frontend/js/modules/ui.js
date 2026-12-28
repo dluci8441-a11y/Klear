@@ -1,6 +1,6 @@
 /* Core UI primitives, theme/preferences sync, scan tokens, modals, and toasts. */
 import { api, icons, emblems, state, runtime, appHooks, isTrashInProgress } from "./state.js";
-import { getCurrentLang, applyStaticI18nToDOM, getViewMeta, tr } from "./i18n.js";
+import { getCurrentLang, applyStaticI18nToDOM, getViewMeta, tr, localizeDynamicText } from "./i18n.js";
 
 export function escapeHtml(str) {
   if (typeof globalThis.escapeHtml === "function") {
@@ -1091,6 +1091,65 @@ export function renderScanningOrb(title, subtitle, onCancel, targetEl = null, op
     };
     runtime.activeScanProgressPollTimer = setInterval(pollProgress, 350);
   }
+}
+
+export function startModalProgressPoll(scanId, statusElId, signal, isActiveFn) {
+  if (!scanId || typeof api.getScanProgress !== "function") {
+    return () => {};
+  }
+  let stopped = false;
+  let inFlight = false;
+  let timer = null;
+  const stop = () => {
+    stopped = true;
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+  const poll = async () => {
+    if (stopped || inFlight) return;
+    if (typeof isActiveFn === "function" && !isActiveFn()) {
+      stop();
+      return;
+    }
+    const el = document.getElementById(statusElId);
+    if (!el) return;
+    inFlight = true;
+    try {
+      const p = await api.getScanProgress(scanId, signal);
+      if (stopped || (typeof isActiveFn === "function" && !isActiveFn())) {
+        stop();
+        return;
+      }
+      const curEl = document.getElementById(statusElId);
+      if (curEl && p && p.found && (p.phase || Number(p.files_scanned) > 0)) {
+        const phaseTxt = localizeDynamicText(p.phase || "");
+        const itemTxt = p.current_item ? `${tr("：", ": ")}${formatPathBreadcrumb(p.current_item)}` : "";
+        const countTxt =
+          Number(p.files_scanned) > 0
+            ? tr(
+                `（已发现 ${Number(p.files_scanned).toLocaleString()} 项${Number(p.bytes_scanned) > 0 ? ` · ${p.bytes_human || formatSize(p.bytes_scanned)}` : ""}）`,
+                ` (${Number(p.files_scanned).toLocaleString()} found${Number(p.bytes_scanned) > 0 ? ` · ${p.bytes_human || formatSize(p.bytes_scanned)}` : ""})`
+              )
+            : "";
+        curEl.textContent = `${phaseTxt}${itemTxt}${countTxt}`;
+      }
+      if (p && p.found === true && p.done === true) {
+        stop();
+      }
+    } catch (_err) {
+      // Ignore transient poll errors
+    } finally {
+      inFlight = false;
+    }
+  };
+  timer = setInterval(poll, 350);
+  if (timer && typeof timer.unref === "function") {
+    timer.unref();
+  }
+  void poll();
+  return stop;
 }
 
 export function renderSkeletonCards(

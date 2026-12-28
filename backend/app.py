@@ -139,7 +139,7 @@ def _read_app_version() -> str:
                     return raw
         except OSError:
             continue
-    return "1.7.1"
+    return "1.8.0"
 
 
 APP_VERSION = _read_app_version()
@@ -452,11 +452,13 @@ def create_app(
     @app.get("/api/scan/cleanup")
     def scan_cleanup(scan_id: str | None = Query(default=None)) -> Any:
         sid, cancel_ev = _register_cancel(scan_id)
+        progress_cb, finish_progress = _init_progress(sid, phase="正在扫描低风险缓存与技术目录")
         try:
-            return cleanup_scanner.scan_all(cancel_event=cancel_ev)
+            return cleanup_scanner.scan_all(cancel_event=cancel_ev, progress_cb=progress_cb)
         except ScanCancelledError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         finally:
+            finish_progress()
             _unregister_cancel(sid, cancel_ev)
 
     @app.get("/api/scan/chat-apps")

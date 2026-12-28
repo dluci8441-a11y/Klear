@@ -146,7 +146,7 @@ Build a standalone `dist/Klear.app` bundle:
 ./build_app.sh
 ```
 
-Build and package a drag-to-install `dist/Klear-v1.7.1-<arch>.dmg` using native `hdiutil`:
+Build and package a drag-to-install `dist/Klear-v1.8.0-<arch>.dmg` using native `hdiutil`:
 
 ```bash
 ./build_app.sh --dmg
@@ -155,7 +155,7 @@ Build and package a drag-to-install `dist/Klear-v1.7.1-<arch>.dmg` using native 
 Optional environment variables & flags:
 - `PYTHON_BIN=/opt/homebrew/bin/python3.11` — choose a specific Python interpreter
 - `KLEAR_SIGN_IDENTITY="Klear Local"` — sign with a local keychain code-signing certificate (falls back automatically to ad-hoc `-` signing if absent)
-- `--version v1.7.1 --arch arm64` — override version or architecture tag in the DMG filename
+- `--version v1.8.0 --arch arm64` — override version or architecture tag in the DMG filename
 
 ---
 

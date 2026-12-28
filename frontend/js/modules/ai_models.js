@@ -11,9 +11,10 @@ import {
   bindShiftRangeSelect,
   invalidateAfterDataMutation,
   copyPlainText,
+  startModalProgressPoll,
 } from "./ui.js";
 import { confirmTrashItems, revealByPath, showCombinedReceipt } from "./actions.js";
-import { tr } from "./i18n.js";
+import { tr, localizeDynamicText } from "./i18n.js";
 
 const AI_PROVIDER_LABELS = {
   huggingface: ["HuggingFace / MLX", "HuggingFace / MLX"],
@@ -42,6 +43,12 @@ export async function loadAIModelsAsync() {
   state.aiModelsError = null;
   renderAIModelsModalContent();
 
+  const stopPoll = startModalProgressPoll(
+    scanId,
+    "ai-scan-live-status",
+    controller ? controller.signal : undefined,
+    () => Boolean(state.aiModelsModalOpen && state.aiModelsScanId === scanId && state.aiModelsLoading)
+  );
   try {
     const res = await api.scanAIModels(controller ? controller.signal : undefined, scanId);
     if (state.aiModelsScanSeq !== seq) return;
@@ -63,6 +70,8 @@ export async function loadAIModelsAsync() {
     if (state.aiModelsModalOpen) {
       renderAIModelsModalContent();
     }
+  } finally {
+    stopPoll();
   }
 }
 
@@ -106,7 +115,10 @@ export function renderAIModelsModalContent(restoreScrollTop = null) {
     : `<div class="muted" style="font-size:12px;">${tr("按单模型粒度展示 HuggingFace / MLX / LM Studio / Ollama / ModelScope", "Inspect individual local weights for HuggingFace, MLX, LM Studio, Ollama & ModelScope")}</div>`;
 
   const listHtml = state.aiModelsLoading
-    ? `<div class="card empty-state" style="padding:28px;"><span class="btn-spinner"></span> ${tr("正在按单个模型盘点本地 AI 权重体积…", "Scanning local AI model weights…")}</div>`
+    ? `<div class="card empty-state" style="padding:28px; display:flex; flex-direction:column; align-items:center; gap:10px;">
+         <div><span class="btn-spinner"></span> <span id="ai-scan-live-status">${tr("正在按单个模型盘点本地 AI 权重体积…", "Scanning local AI model weights…")}</span></div>
+         <button type="button" class="btn btn-sm" id="btn-ai-stop-scan">${icons.stop} ${tr("停止扫描", "Stop Scan")}</button>
+       </div>`
     : state.aiModelsError
       ? `<div class="banner banner-danger">${escapeHtml(state.aiModelsError)}</div>`
       : !data
@@ -277,6 +289,26 @@ export function renderAIModelsModalContent(restoreScrollTop = null) {
   if (restoreScrollTop !== null && Number.isFinite(restoreScrollTop)) {
     const scroller = modalBody.querySelector(".chat-modal-scroll");
     if (scroller) scroller.scrollTop = restoreScrollTop;
+  }
+
+  const stopAiBtn = document.getElementById("btn-ai-stop-scan");
+  if (stopAiBtn) {
+    stopAiBtn.onclick = () => {
+      const sid = state.aiModelsScanId;
+      if (state.aiModelsScanController) {
+        try {
+          state.aiModelsScanController.abort();
+        } catch {}
+      }
+      state.aiModelsScanController = null;
+      state.aiModelsScanId = null;
+      state.aiModelsLoading = false;
+      if (sid && typeof api.cancelScan === "function") {
+        api.cancelScan(sid);
+      }
+      renderAIModelsModalContent();
+      showToast(tr("已停止当前扫描", "Scan stopped"));
+    };
   }
 }
 

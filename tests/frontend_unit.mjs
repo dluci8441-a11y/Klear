@@ -997,3 +997,146 @@ test("9. v1.7.1 modal class isolation, shortcut guards, and English i18n parity"
   const netHtml = globalThis.document.getElementById("view-container").innerHTML;
   assert.ok(!/[\u4e00-\u9fff]/.test(netHtml), `Unexpected Chinese in Network view: ${netHtml}`);
 });
+
+test("10. v1.8.0 TCC notices, Dry-Run export, upgraded update card, and modal live progress", async () => {
+  state.lang = "en";
+  state.view = "cleanup";
+  state.cleanupData = {
+    total_reclaimable_bytes: 4096,
+    total_reclaimable_human: "4.0 KB",
+    categories: [{ key: "dev_ai_cache", label: "开发与 AI 工具缓存", count: 1, size_bytes: 4096, size_human: "4.0 KB" }],
+    items: [
+      {
+        id: "cursor-gpu",
+        category: "dev_ai_cache",
+        category_label: "开发与 AI 工具缓存",
+        name: "Cursor 技术缓存 (GPUCache)",
+        path: "/Users/demo/Library/Application Support/Cursor/GPUCache",
+        size_bytes: 4096,
+        size_human: "4.0 KB",
+        what_is_it: "Cursor 界面渲染、脚本编译或扩展安装包缓存（绝不触碰设置、登录态、工作区与笔记库）。",
+        risk_level: "low",
+        after_delete: "账号登录、插件、设置与本地项目完全保留，下次启动应用时按需重建技术缓存。",
+        default_checked: true,
+        is_blocked: false,
+        is_system_resident: false,
+      },
+    ],
+    read_only_notices: [],
+    tcc_restricted_dirs: [
+      { label: "Apple 邮件库 (Mail)", path: "/Users/demo/Library/Mail", display_path: "~/Library/Mail" },
+      { label: "信息 (Messages) 附件库", path: "/Users/demo/Library/Messages", display_path: "~/Library/Messages" },
+    ],
+    needs_fda: true,
+  };
+  cleanup.renderCleanupView();
+  const cleanHtml = globalThis.document.getElementById("view-container").innerHTML;
+  const cleanListHtml = globalThis.document.getElementById("cleanup-list-slot").innerHTML;
+  assert.ok(cleanHtml.includes("cleanup-tcc-banner"));
+  assert.ok(cleanHtml.includes("~/Library/Mail") && cleanHtml.includes("Grant FDA"));
+  assert.ok(cleanListHtml.includes("Cursor Technical Cache (GPUCache)"));
+  assert.ok(!/[\u4e00-\u9fff]/.test(cleanHtml), `Unexpected Chinese in Cleanup EN view: ${cleanHtml}`);
+  assert.ok(!/[\u4e00-\u9fff]/.test(cleanListHtml), `Unexpected Chinese in Cleanup EN rows: ${cleanListHtml}`);
+
+  // Space Lens renders TCC banner even when skipped_permission_count === 2 (< 5)
+  state.view = "space";
+  state.spacePath = "/Users/demo/Library";
+  state.spaceData = {
+    current_path: "/Users/demo/Library",
+    real_path: "/Users/demo/Library",
+    parent_path: "/Users/demo",
+    breadcrumbs: [{ name: "~", path: "/Users/demo" }, { name: "Library", path: "/Users/demo/Library" }],
+    total_size_bytes: 1024 * 1024,
+    total_size_human: "1.0 MB",
+    top_entries: [],
+    large_files: [],
+    skipped_permission_count: 2,
+    skipped_symlink_count: 0,
+    file_type_breakdown: [],
+    tcc_restricted_dirs: [
+      { label: "Safari 浏览器受保护数据", path: "/Users/demo/Library/Safari", display_path: "~/Library/Safari" },
+    ],
+  };
+  space.renderSpaceLensTab();
+  const spaceHtml = globalThis.document.getElementById("view-container").innerHTML;
+  assert.ok(spaceHtml.includes("space-tcc-banner"));
+  assert.ok(spaceHtml.includes("~/Library/Safari") && spaceHtml.includes("does not mean 0 B"));
+  assert.ok(!/[\u4e00-\u9fff]/.test(spaceHtml), `Unexpected Chinese in Space EN view: ${spaceHtml}`);
+
+  // Dry-Run Trash Plan review & export for >20 items
+  let exportedFile = null;
+  globalThis.window.KlearAPI.saveExportFile = async (fname, content) => {
+    exportedFile = { fname, content };
+    return { ok: true, cancelled: false, path: `/tmp/${fname}` };
+  };
+  const manyItems = Array.from({ length: 25 }, (_, i) => ({
+    name: `cache-${i + 1}`,
+    path: `/Users/demo/Library/Caches/item-${i + 1}`,
+    size_bytes: 1024 * (i + 1),
+  }));
+  actions.confirmTrashItems(manyItems, async () => {});
+  const dryBody = globalThis.document.getElementById("modal-body").innerHTML;
+  assert.ok(dryBody.includes("btn-dryrun-copy") && dryBody.includes("btn-dryrun-export") && dryBody.includes("btn-dryrun-expand"));
+  globalThis.document.getElementById("btn-dryrun-export").click();
+  await new Promise((r) => _origSetTimeout(r, 15));
+  assert.ok(exportedFile && exportedFile.fname.endsWith(".txt"));
+  assert.ok(exportedFile.content.includes("/Users/demo/Library/Caches/item-25"));
+  ui.closeModal();
+
+  // Upgraded Update Panel in Preferences
+  globalThis.window.KlearAPI.checkUpdate = async () => ({
+    checked: true,
+    current_version: "1.8.0",
+    latest_version: "1.9.0",
+    has_update: true,
+    release_url: "https://github.com/dluci8441-a11y/Klear/releases/tag/v1.9.0",
+    published_at: "2026-12-30T10:00:00Z",
+    arch: "arm64",
+    dmg_url: "https://github.com/dluci8441-a11y/Klear/releases/download/v1.9.0/Klear-v1.9.0-arm64.dmg",
+    dmg_filename: "Klear-v1.9.0-arm64.dmg",
+    release_notes: "- Improved scan speed\n- New TCC banner",
+    brew_upgrade_command: "brew upgrade --cask klear",
+    error: null,
+  });
+  actions.openPreferencesModal();
+  globalThis.document.getElementById("btn-check-update").click();
+  await new Promise((r) => _origSetTimeout(r, 20));
+  const updHtml = globalThis.document.getElementById("pref-update-status").innerHTML;
+  assert.ok(updHtml.includes("pref-update-card") && updHtml.includes("Download Apple Silicon (.dmg)"));
+  assert.ok(updHtml.includes("btn-copy-brew-upgrade") && updHtml.includes("Improved scan speed"));
+  ui.closeModal();
+
+  // Dev Artifacts & AI Models live modal progress polling
+  let devResolve;
+  let aiResolve;
+  globalThis.window.KlearAPI.getScanProgress = async (scanId) => ({
+    scan_id: scanId,
+    phase: scanId.startsWith("dev_") ? "正在检索工程构建产物" : "正在识别本地 AI 模型目录",
+    current_item: scanId.startsWith("dev_") ? "/Users/demo/Projects/web" : "HuggingFace / MLX",
+    files_scanned: 7,
+    bytes_scanned: 2048,
+    bytes_human: "2.0 KB",
+    done: false,
+    found: true,
+  });
+  globalThis.window.KlearAPI.scanDevArtifacts = () => new Promise((r) => { devResolve = r; });
+  globalThis.window.KlearAPI.scanAIModels = () => new Promise((r) => { aiResolve = r; });
+
+  state.devArtifactsData = null;
+  devArtifacts.openDevArtifactsModal();
+  await new Promise((r) => _origSetTimeout(r, 25));
+  const devLiveText = globalThis.document.getElementById("dev-scan-live-status").textContent;
+  assert.ok(devLiveText.includes("Scanning developer artifacts") && devLiveText.includes("7 found"), `Unexpected devLiveText: ${JSON.stringify(devLiveText)}`);
+  devResolve({ target_path: "~", items: [], total_reclaimable_bytes: 0, total_reclaimable_human: "0 B" });
+  await new Promise((r) => _origSetTimeout(r, 15));
+  ui.closeModal();
+
+  state.aiModelsData = null;
+  aiModels.openAIModelsModal();
+  await new Promise((r) => _origSetTimeout(r, 25));
+  const aiLiveText = globalThis.document.getElementById("ai-scan-live-status").textContent;
+  assert.ok(aiLiveText.includes("Scanning local AI model folders") && aiLiveText.includes("7 found"));
+  aiResolve({ items: [], total_bytes: 0, total_human: "0 B", trashable_bytes: 0, trashable_human: "0 B", cli_managed_bytes: 0, cli_managed_human: "0 B" });
+  await new Promise((r) => _origSetTimeout(r, 15));
+  ui.closeModal();
+});

@@ -1129,6 +1129,47 @@ export function renderSpaceLensTab() {
       ? `<button class="btn btn-sm" id="btn-jump-large-files">${tr(`查看 ${largeCount} 个大文件 →`, `View ${largeCount} Large Files →`)}</button>`
       : "";
 
+  const spaceTccDirs = d && Array.isArray(d.tcc_restricted_dirs) ? d.tcc_restricted_dirs : [];
+  const spaceTccNoticeHtml =
+    d && Number(d.skipped_permission_count || 0) > 0
+      ? `
+        <details class="tcc-notice-banner tcc-notice-inline" id="space-tcc-banner">
+          <summary class="tcc-notice-summary">
+            <span class="tcc-notice-main">
+              ${icons.shield}
+              <span>${tr(
+                `因 macOS TCC 权限限制跳过了 <strong>${d.skipped_permission_count}</strong> 个受保护目录（未计入当前占用，不代表 0 B）`,
+                `Skipped <strong>${d.skipped_permission_count}</strong> TCC/permission-restricted folder(s) (excluded from total — does not mean 0 B)`
+              )}</span>
+            </span>
+            <span class="tcc-notice-actions">
+              <button type="button" class="btn btn-sm" id="btn-space-tcc-fda">${tr("前往授权 FDA", "Grant FDA")}</button>
+            </span>
+          </summary>
+          ${
+            spaceTccDirs.length
+              ? `
+                <div class="tcc-notice-body">
+                  <div class="tcc-dir-chips">
+                    ${spaceTccDirs
+                      .map(
+                        (t) => `
+                          <div class="tcc-dir-chip" title="${escapeHtml(t.path || t.display_path || "")}">
+                            <strong>${escapeHtml(localizeDynamicText(t.label || ""))}</strong>
+                            <span class="mono muted">${escapeHtml(t.display_path || formatPathBreadcrumb(t.path || ""))}</span>
+                          </div>
+                        `
+                      )
+                      .join("")}
+                  </div>
+                </div>
+              `
+              : ""
+          }
+        </details>
+      `
+      : "";
+
   const resultHtml = d
     ? `
       <div class="card">
@@ -1140,6 +1181,7 @@ export function renderSpaceLensTab() {
             ${jumpLargeBtnHtml}
           </div>
         </div>
+        ${spaceTccNoticeHtml}
         <div id="space-status-strip-slot">${renderSpaceStatusStripHtml(getActiveSpaceTrend(), state.snapshotsData)}</div>
         ${renderSpaceTypeBreakdownHtml(d.file_type_breakdown)}
         <div class="space-hero-grid">
@@ -1188,6 +1230,19 @@ export function renderSpaceLensTab() {
   }
 
   if (d) {
+    const spaceTccFdaBtn = document.getElementById("btn-space-tcc-fda");
+    if (spaceTccFdaBtn) {
+      spaceTccFdaBtn.onclick = async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        try {
+          await api.openFdaSettings();
+          showToast(tr("已打开系统设置「完全磁盘访问权限」，请勾选 Klear 并重启 Klear 生效", "Opened Full Disk Access settings — enable Klear and relaunch"));
+        } catch (err) {
+          showToast((err && err.message) || tr("无法打开系统设置", "Could not open System Settings"));
+        }
+      };
+    }
     const jumpBtn = document.getElementById("btn-jump-large-files");
     if (jumpBtn) {
       jumpBtn.onclick = () => {

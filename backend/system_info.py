@@ -817,6 +817,9 @@ def check_github_latest_release(
     """User-triggered manual check against GitHub Releases API (never called in background)."""
     clean_cur = str(current_version or "0.0.0").strip().lstrip("vV") or "0.0.0"
     default_releases_url = f"https://github.com/{repo}/releases"
+    allowed_download_prefix = f"https://github.com/{repo}/releases/download/"
+    arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x86_64"
+    brew_upgrade_cmd = "brew upgrade --cask klear"
     api_url = f"https://api.github.com/repos/{repo}/releases/latest"
     req = urllib.request.Request(
         api_url,
@@ -844,6 +847,11 @@ def check_github_latest_release(
                 "has_update": False,
                 "release_url": default_releases_url,
                 "published_at": "",
+                "arch": arch,
+                "dmg_url": "",
+                "dmg_filename": "",
+                "release_notes": "",
+                "brew_upgrade_command": brew_upgrade_cmd,
                 "error": f"GitHub API 返回状态码 {status}",
             }
         data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
@@ -857,6 +865,32 @@ def check_github_latest_release(
             if raw_html.startswith(default_releases_url)
             else default_releases_url
         )
+        dmg_url = ""
+        dmg_filename = ""
+        assets = data.get("assets")
+        if isinstance(assets, list):
+            expected_suffix = f"-{arch}.dmg"
+            for asset in assets:
+                if not isinstance(asset, dict):
+                    continue
+                aname = str(asset.get("name") or "").strip()
+                aurl = str(asset.get("browser_download_url") or "").strip()
+                if aname.lower().endswith(expected_suffix) and aurl.startswith(allowed_download_prefix):
+                    dmg_url = aurl
+                    dmg_filename = aname
+                    break
+        raw_body = str(data.get("body") or "")
+        clean_lines: list[str] = []
+        for raw_ln in raw_body.splitlines():
+            ln = re.sub(r"<[^>]+>", "", raw_ln).strip()
+            if not ln:
+                continue
+            if ln.startswith("```"):
+                continue
+            clean_lines.append(ln)
+            if sum(len(x) + 1 for x in clean_lines) >= 1200:
+                break
+        release_notes = "\n".join(clean_lines)[:1200]
         has_update = bool(
             latest_clean and parse_semver_tuple(latest_clean) > parse_semver_tuple(clean_cur)
         )
@@ -867,6 +901,11 @@ def check_github_latest_release(
             "has_update": has_update,
             "release_url": release_url,
             "published_at": str(data.get("published_at") or "").strip(),
+            "arch": arch,
+            "dmg_url": dmg_url,
+            "dmg_filename": dmg_filename,
+            "release_notes": release_notes,
+            "brew_upgrade_command": brew_upgrade_cmd,
             "error": None,
         }
     except urllib.error.HTTPError as exc:
@@ -877,6 +916,11 @@ def check_github_latest_release(
             "has_update": False,
             "release_url": default_releases_url,
             "published_at": "",
+            "arch": arch,
+            "dmg_url": "",
+            "dmg_filename": "",
+            "release_notes": "",
+            "brew_upgrade_command": brew_upgrade_cmd,
             "error": f"GitHub API 请求受限或失败 (HTTP {exc.code})",
         }
     except Exception as exc:
@@ -887,5 +931,10 @@ def check_github_latest_release(
             "has_update": False,
             "release_url": default_releases_url,
             "published_at": "",
+            "arch": arch,
+            "dmg_url": "",
+            "dmg_filename": "",
+            "release_notes": "",
+            "brew_upgrade_command": brew_upgrade_cmd,
             "error": str(exc) or "网络连接超时或无法访问 GitHub",
         }

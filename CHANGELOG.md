@@ -6,6 +6,23 @@ The format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.
 
 ---
 
+## [1.8.0] - 2026-12-28
+
+### Added
+- **macOS TCC Transparency Notices (Junk Cleanup & Space Lens)**:
+  - Probes key macOS TCC-protected directories (`~/Library/Mail`, `Mail Downloads`, `~/Library/Messages`, `~/Library/Safari`, `MobileSync/Backup`, `~/.Trash`) when Full Disk Access (FDA) is not granted, surfacing exact skipped paths in both Junk Cleanup and Space Lens (even when fewer than 5 directories are restricted) so unreadable folders are never mistaken for `0 B`, paired with a 1-click **Grant FDA** System Settings shortcut.
+- **AI IDE & Creative App Technical Caches + `.xip` Installer Cleanup**:
+  - Safely detects and clears strictly rebuildable leaf caches (`Cache`, `Code Cache`, `GPUCache`, `CachedData`, `CachedExtensionVSIXs`, shader caches) for **Visual Studio Code**, **Cursor**, **Windsurf**, **Figma**, **Notion**, and **Obsidian** under `~/Library/Application Support`, while hard-locking settings (`User/`), `globalStorage/`, `workspaceStorage/`, extensions, vaults, logins, and running app processes (with 1-click graceful quit).
+  - Expanded Adobe media caches (`Media Cache`, `Peak Files`, medium risk / unchecked by default) and added aged `.xip` installers (>14 days) to `~/Downloads` installer cleanup.
+- **Upgraded In-App Update Panel**:
+  - Manual **Check Updates** in Preferences now displays a clean Release Notes summary card, direct architecture-matched `.dmg` download link (`Apple Silicon` / `Intel`, strictly allowlisted to official GitHub Releases downloads), and a 1-click `brew upgrade --cask klear` copy button — with zero extra network calls and zero background polling.
+- **Dry-Run Pre-Trash Path List Review & Export**:
+  - Added **Copy Paths**, **Export .txt** (via native macOS `NSSavePanel` in desktop mode), and inline **Show All** expansion inside the Trash confirmation modal so cautious users can inspect or archive the complete list of paths before moving items to Trash.
+- **Real-Time Live Progress Across All Major Scans**:
+  - Wired server-side progress reporting into Junk Cleanup (`/api/scan/cleanup`) and live `/api/scan/progress` polling + **Stop Scan** controls into both the **Developer Project Artifacts** and **Local AI Models** modals.
+
+---
+
 ## [1.7.1] - 2026-12-15
 
 ### Fixed

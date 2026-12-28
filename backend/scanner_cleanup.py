@@ -15,10 +15,10 @@ import os
 import plistlib
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .models import CleanupItem, CleanupScanResponse
 from .proxy_registry import PROXY_LOG_CANDIDATE_DIRS
@@ -28,6 +28,8 @@ from .safety_guard import (
     BROWSER_PROFILE_SAFE_LEAF_DIRS,
     BROWSER_SW_SAFE_LEAF_DIRS,
     DEV_AI_CACHE_REL_PATHS,
+    IDE_CREATIVE_APP_CACHE_ROOTS,
+    IDE_CREATIVE_SAFE_LEAF_DIRS,
     PROXY_CONFIG_KEYWORDS,
     SafetyGuard,
     ScanCancelledError,
@@ -360,6 +362,13 @@ KNOWN_GUI_QUIT_BUNDLES: dict[str, str] = {
     "adobe after effects": "com.adobe.AfterEffects",
     "adobe media encoder": "com.adobe.ame.application",
     "adobe audition": "com.adobe.Audition",
+    "visual studio code": "com.microsoft.VSCode",
+    "code": "com.microsoft.VSCode",
+    "cursor": "com.todesktop.230313mzl4w4u92",
+    "windsurf": "com.exafunction.windsurf",
+    "figma": "com.figma.Desktop",
+    "notion": "notion.id",
+    "obsidian": "md.obsidian",
 }
 
 
@@ -454,6 +463,22 @@ APP_RESIDUAL_DIR_SPECS: tuple[tuple[str, str, str, str, str, str], ...] = (
         "默认不勾选；清理后再次打开剪辑工程时软件会重新生成音频波形缓存。",
     ),
     (
+        "Library/Application Support/Adobe/Common/Media Cache",
+        "Adobe 媒体索引数据库缓存 (Media Cache · 中风险)",
+        "创作媒体缓存",
+        "medium",
+        "Adobe 音视频剪辑软件生成的临时媒体元数据索引（绝不触碰工程文件与原始素材）。",
+        "默认不勾选；清理后再次打开工程时软件会自动按需重建索引。",
+    ),
+    (
+        "Library/Application Support/Adobe/Common/Peak Files",
+        "Adobe 音频波形峰值缓存 (Peak Files · 中风险)",
+        "创作媒体缓存",
+        "medium",
+        "Premiere Pro / Audition 渲染时间线音频波形时生成的 .pek 缓存文件（绝不触碰源音频）。",
+        "默认不勾选；清理后打开旧工程时会重新扫描生成波形图。",
+    ),
+    (
         "Library/Application Support/Google/GoogleUpdater/crx_cache",
         "GoogleUpdater 扩展更新缓存 (crx_cache)",
         "软件残留更新包",
@@ -525,32 +550,45 @@ class CleanupScanner:
             return False, None
         return True, bid
 
-    def scan_all(self, cancel_event: threading.Event | None = None) -> CleanupScanResponse:
+    def scan_all(
+        self,
+        cancel_event: threading.Event | None = None,
+        progress_cb: Callable[[str, str, int, int], None] | None = None,
+    ) -> CleanupScanResponse:
         def _check_cancel() -> None:
             if cancel_event is not None and cancel_event.is_set():
                 raise ScanCancelledError("已停止当前扫描")
 
         _check_cancel()
+        if progress_cb is not None:
+            progress_cb("正在检查运行中进程与安全边界", "", 0, 0)
         # Pre-warm running processes snapshot once before parallel sub-scanner fan-out
         self.guard._get_running_processes()
 
-        tasks = [
-            lambda: self._scan_app_caches(cancel_event=cancel_event),
-            lambda: self._scan_app_residuals(cancel_event=cancel_event),
-            lambda: self._scan_browser_http_caches(cancel_event=cancel_event),
-            lambda: self._scan_browser_profile_caches(cancel_event=cancel_event),
-            lambda: self._scan_user_logs(cancel_event=cancel_event),
-            self._scan_proxy_logs,
-            self._scan_old_installers,
-            self._scan_incomplete_downloads,
-            lambda: self._scan_dev_ai_caches(cancel_event=cancel_event),
+        named_tasks: list[tuple[str, Callable[[], list[CleanupItem]]]] = [
+            ("用户应用缓存", lambda: self._scan_app_caches(cancel_event=cancel_event)),
+            ("软件更新与媒体缓存", lambda: self._scan_app_residuals(cancel_event=cancel_event)),
+            ("浏览器 HTTP 缓存", lambda: self._scan_browser_http_caches(cancel_event=cancel_event)),
+            ("浏览器技术缓存", lambda: self._scan_browser_profile_caches(cancel_event=cancel_event)),
+            ("AI IDE 与创作工具技术缓存", lambda: self._scan_ide_creative_caches(cancel_event=cancel_event)),
+            ("用户运行日志", lambda: self._scan_user_logs(cancel_event=cancel_event)),
+            ("代理膨胀日志", self._scan_proxy_logs),
+            ("下载目录旧安装包", self._scan_old_installers),
+            ("未完成下载残留", self._scan_incomplete_downloads),
+            ("开发与 AI 工具缓存", lambda: self._scan_dev_ai_caches(cancel_event=cancel_event)),
         ]
         items: list[CleanupItem] = []
+        running_bytes = 0
         with ThreadPoolExecutor(max_workers=4) as pool:
-            futures = [pool.submit(fn) for fn in tasks]
-            for fut in futures:
+            fut_map = {pool.submit(fn): label for label, fn in named_tasks}
+            for fut in as_completed(fut_map):
                 _check_cancel()
-                items.extend(fut.result())
+                label = fut_map[fut]
+                batch = fut.result()
+                items.extend(batch)
+                running_bytes += sum(i.size_bytes for i in batch)
+                if progress_cb is not None:
+                    progress_cb("正在扫描低风险缓存与技术目录", label, len(items), running_bytes)
         _check_cancel()
 
         # Deduplicate by realpath and eliminate parent/child overlap (keep deeper specific entries)
@@ -600,7 +638,12 @@ class CleanupScanner:
                 }
             )
 
+        if progress_cb is not None:
+            progress_cb("正在核对只读空间与 TCC 权限边界", "", len(deduped), total_bytes)
         readonly_notices, readonly_needs_fda = self._scan_readonly_notices(cancel_event=cancel_event)
+        tcc_restricted = self._probe_tcc_restricted_dirs()
+        if progress_cb is not None:
+            progress_cb("扫描完成", "", len(deduped), total_bytes)
         return CleanupScanResponse(
             scanned_at=datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
             total_reclaimable_bytes=total_bytes,
@@ -608,8 +651,45 @@ class CleanupScanner:
             categories=cat_summary,
             items=deduped,
             read_only_notices=readonly_notices,
-            needs_fda=readonly_needs_fda,
+            tcc_restricted_dirs=tcc_restricted,
+            needs_fda=bool(readonly_needs_fda or tcc_restricted),
         )
+
+    def _probe_tcc_restricted_dirs(self) -> list[dict[str, str]]:
+        """Non-destructively probe macOS TCC-protected directories so missing FDA is never mistaken for 0 B."""
+        tcc_specs: tuple[tuple[str, str], ...] = (
+            ("Apple 邮件库 (Mail)", "Library/Mail"),
+            ("Apple 邮件下载附件缓存", "Library/Containers/com.apple.mail/Data/Library/Mail Downloads"),
+            ("信息 (Messages) 附件库", "Library/Messages"),
+            ("Safari 浏览器受保护数据", "Library/Safari"),
+            ("iOS / iPadOS 本地设备备份", "Library/Application Support/MobileSync/Backup"),
+            ("系统废纸篓 (~/.Trash)", ".Trash"),
+        )
+        restricted: list[dict[str, str]] = []
+        for label, rel_path in tcc_specs:
+            target = self.home / rel_path
+            st = safe_stat_status(target)
+            if st == "missing" or st == "symlink":
+                continue
+            denied = st == "permission_denied"
+            if not denied and st == "dir":
+                try:
+                    with os.scandir(target) as it:
+                        next(it, None)
+                except PermissionError:
+                    denied = True
+                except OSError as exc:
+                    if exc.errno in (1, 13):
+                        denied = True
+            if denied:
+                restricted.append(
+                    {
+                        "label": label,
+                        "path": str(target),
+                        "display_path": f"~/{rel_path}",
+                    }
+                )
+        return restricted
 
     def _scan_docker_readonly_notice(self) -> list[dict[str, Any]]:
         """Return read-only disk usage notices for Docker VM images (never added to trashable items)."""
@@ -1312,6 +1392,85 @@ class CleanupScanner:
             )
         return results
 
+    def _scan_ide_creative_caches(self, cancel_event: threading.Event | None = None) -> list[CleanupItem]:
+        """Scan strictly technical, rebuildable leaf caches for AI IDEs & creative tools."""
+        results: list[CleanupItem] = []
+        targets: list[tuple[str, str, Path, str, Any]] = []
+
+        for app_label, rel_root, category_key in IDE_CREATIVE_APP_CACHE_ROOTS:
+            if cancel_event is not None and cancel_event.is_set():
+                raise ScanCancelledError("已停止当前扫描")
+            root = self.home / rel_root
+            if safe_stat_status(root) != "dir":
+                continue
+            try:
+                with os.scandir(root) as it:
+                    for entry in it:
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise ScanCancelledError("已停止当前扫描")
+                        if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                            continue
+                        if entry.name.lower() not in IDE_CREATIVE_SAFE_LEAF_DIRS:
+                            continue
+                        cdir = Path(entry.path)
+                        chk = self.guard.validate_for_scan(str(cdir), scope="auto_cleanup")
+                        if not chk.allowed:
+                            continue
+                        targets.append((app_label, category_key, cdir, entry.name, chk))
+            except OSError:
+                continue
+
+        if not targets:
+            return results
+
+        size_map = batch_du_size_bytes(
+            [cdir for _, _, cdir, _, _ in targets],
+            cancel_event=cancel_event,
+            timeout=6.0,
+            max_workers=4,
+            chunk_size=12,
+        )
+
+        for app_label, category_key, cdir, leaf_name, chk in targets:
+            size_b = size_map.get(str(cdir), 0)
+            if size_b < 1024:
+                continue
+            running = chk.running_app or self.guard.detect_running_app_for_path(chk.real_path)
+            is_blocked = bool(running)
+            block_reason = (
+                f"检测到「{running or app_label}」正在运行，已禁止清理并请先退出应用（已保护配置与工作区）"
+                if is_blocked
+                else None
+            )
+            can_quit, quit_bid = self._resolve_quit_capability(
+                running or (app_label if is_blocked else None), is_resident=False
+            )
+            cat_label = "开发与 AI 工具缓存" if category_key == "dev_ai_cache" else "创作与效率工具缓存"
+            results.append(
+                CleanupItem(
+                    id=_item_id(category_key, chk.real_path),
+                    category=category_key,
+                    category_label=cat_label,
+                    name=f"{app_label} 技术缓存 ({leaf_name})",
+                    path=chk.real_path,
+                    size_bytes=size_b,
+                    size_human=format_bytes(size_b),
+                    what_is_it=(
+                        f"{app_label} 界面渲染、脚本编译或扩展安装包缓存（绝不触碰设置、登录态、工作区与笔记库）。"
+                    ),
+                    risk_level="low",
+                    after_delete="账号登录、插件、设置与本地项目完全保留，下次启动应用时按需重建技术缓存。",
+                    default_checked=(not is_blocked),
+                    running_app=running,
+                    running_bundle_id=quit_bid,
+                    can_graceful_quit=can_quit,
+                    is_blocked=is_blocked,
+                    block_reason=block_reason,
+                    scope="auto_cleanup",
+                )
+            )
+        return results
+
     def _scan_user_logs(self, cancel_event: threading.Event | None = None) -> list[CleanupItem]:
         results: list[CleanupItem] = []
         logs_dir = self.home / "Library" / "Logs"
@@ -1516,7 +1675,7 @@ class CleanupScanner:
                     if entry.name.startswith("."):
                         continue
                     fpath = Path(entry.path)
-                    if fpath.suffix.lower() not in (".dmg", ".pkg"):
+                    if fpath.suffix.lower() not in (".dmg", ".pkg", ".xip"):
                         continue
                     try:
                         st = fpath.stat(follow_symlinks=False)

@@ -330,6 +330,41 @@ class SpaceScanner:
             if abort_event.is_set() or (cancel_event is not None and cancel_event.is_set()):
                 raise ScanCancelledError("已停止当前扫描")
 
+        def _format_tcc_restricted_entry(raw_p: str) -> dict[str, str]:
+            known_tcc_labels = (
+                ("Library/Mail", "Apple 邮件库 (Mail)"),
+                ("Library/Containers/com.apple.mail/Data/Library/Mail Downloads", "Apple 邮件下载附件缓存"),
+                ("Library/Messages", "信息 (Messages) 附件库"),
+                ("Library/Safari", "Safari 浏览器受保护数据"),
+                ("Library/Application Support/MobileSync/Backup", "iOS / iPadOS 本地设备备份"),
+                (".Trash", "系统废纸篓 (~/.Trash)"),
+            )
+            rel = self.guard._rel_to_home(raw_p)
+            display_path = f"~/{rel}" if rel else raw_p
+            label = Path(raw_p).name or display_path
+            if rel:
+                rel_low = rel.lower()
+                for prefix, friendly in known_tcc_labels:
+                    if rel_low == prefix.lower() or rel_low.startswith(prefix.lower() + "/"):
+                        label = friendly
+                        break
+            return {
+                "label": label,
+                "path": raw_p,
+                "display_path": display_path,
+            }
+
+        perm_denied_paths: list[str] = []
+        perm_denied_seen: set[str] = set()
+        perm_lock = threading.Lock()
+
+        def _record_perm_denied(raw_p: str) -> None:
+            with perm_lock:
+                if len(perm_denied_paths) >= 12 or raw_p in perm_denied_seen:
+                    return
+                perm_denied_seen.add(raw_p)
+                perm_denied_paths.append(raw_p)
+
         def _scan_top_subdir(
             top_name: str,
             top_dir_path: Path,
@@ -426,10 +461,12 @@ class SpaceScanner:
                                         stack.append(Path(entry.path))
                                 except PermissionError:
                                     local_perm += 1
+                                    _record_perm_denied(entry.path)
                                 except OSError:
                                     continue
                     except PermissionError:
                         local_perm += 1
+                        _record_perm_denied(str(cur))
                     except OSError:
                         continue
                 return sub_sz
@@ -488,10 +525,12 @@ class SpaceScanner:
                                     direct_children.append((entry.name, entry.path, True, sub_sz))
                         except PermissionError:
                             local_perm += 1
+                            _record_perm_denied(entry.path)
                         except OSError:
                             continue
             except PermissionError:
                 local_perm += 1
+                _record_perm_denied(str(top_dir_path))
             except OSError:
                 pass
 
@@ -562,10 +601,12 @@ class SpaceScanner:
                             top_subdirs.append((entry.name, entry.path))
                     except PermissionError:
                         skipped_perm += 1
+                        _record_perm_denied(entry.path)
                     except OSError:
                         continue
         except PermissionError:
             skipped_perm += 1
+            _record_perm_denied(str(target_path))
 
         if top_files or top_file_bytes:
             _flush_progress("正在统计目录体积", Path(real_target).name or "~", top_files, top_file_bytes, force=True)
@@ -759,6 +800,7 @@ class SpaceScanner:
             )
         type_breakdown.sort(key=lambda b: (-b.size_bytes, b.key))
 
+        tcc_restricted_dirs = [_format_tcc_restricted_entry(p) for p in perm_denied_paths]
         return SpaceLensResponse(
             current_path=raw_target,
             real_path=real_target,
@@ -773,6 +815,7 @@ class SpaceScanner:
             scanned_at=datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
             space_trend=space_trend,
             file_type_breakdown=type_breakdown,
+            tcc_restricted_dirs=tcc_restricted_dirs,
         )
 
     def scan_duplicates(

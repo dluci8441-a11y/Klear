@@ -10,9 +10,10 @@ import {
   formatFriendlyTime,
   bindShiftRangeSelect,
   invalidateAfterDataMutation,
+  startModalProgressPoll,
 } from "./ui.js";
 import { confirmTrashItems, revealByPath, showCombinedReceipt } from "./actions.js";
-import { tr } from "./i18n.js";
+import { tr, localizeDynamicText } from "./i18n.js";
 
 const DEV_TYPE_LABELS = {
   node_modules: ["Node.js (node_modules)", "Node.js (node_modules)"],
@@ -56,6 +57,12 @@ export async function loadDevArtifactsAsync(targetPath = null) {
   state.devArtifactsPath = scanRoot;
   renderDevArtifactsModalContent();
 
+  const stopPoll = startModalProgressPoll(
+    scanId,
+    "dev-scan-live-status",
+    controller ? controller.signal : undefined,
+    () => Boolean(state.devModalOpen && state.devScanId === scanId && state.devArtifactsLoading)
+  );
   try {
     const res = await api.scanDevArtifacts(scanRoot, 0, controller ? controller.signal : undefined, scanId);
     if (state.devScanSeq !== seq) return;
@@ -77,6 +84,8 @@ export async function loadDevArtifactsAsync(targetPath = null) {
     if (state.devModalOpen) {
       renderDevArtifactsModalContent();
     }
+  } finally {
+    stopPoll();
   }
 }
 
@@ -131,7 +140,10 @@ export function renderDevArtifactsModalContent(restoreScrollTop = null) {
     : "";
 
   const listHtml = state.devArtifactsLoading
-    ? `<div class="card empty-state" style="padding:28px;"><span class="btn-spinner"></span> ${tr("正在识别已声明工程清单的构建缓存（node_modules / .venv / target / .next / Pods）…", "Scanning project build artifacts (node_modules / .venv / target / .next / Pods)…")}</div>`
+    ? `<div class="card empty-state" style="padding:28px; display:flex; flex-direction:column; align-items:center; gap:10px;">
+         <div><span class="btn-spinner"></span> <span id="dev-scan-live-status">${tr("正在识别已声明工程清单的构建缓存（node_modules / .venv / target / .next / Pods）…", "Scanning project build artifacts (node_modules / .venv / target / .next / Pods)…")}</span></div>
+         <button type="button" class="btn btn-sm" id="btn-dev-stop-scan">${icons.stop} ${tr("停止扫描", "Stop Scan")}</button>
+       </div>`
     : state.devArtifactsError
       ? `<div class="banner banner-danger">${escapeHtml(state.devArtifactsError)}</div>`
       : !data
@@ -313,6 +325,26 @@ export function renderDevArtifactsModalContent(restoreScrollTop = null) {
   if (restoreScrollTop !== null && Number.isFinite(restoreScrollTop)) {
     const scroller = modalBody.querySelector(".chat-modal-scroll");
     if (scroller) scroller.scrollTop = restoreScrollTop;
+  }
+
+  const stopDevBtn = document.getElementById("btn-dev-stop-scan");
+  if (stopDevBtn) {
+    stopDevBtn.onclick = () => {
+      const sid = state.devScanId;
+      if (state.devScanController) {
+        try {
+          state.devScanController.abort();
+        } catch {}
+      }
+      state.devScanController = null;
+      state.devScanId = null;
+      state.devArtifactsLoading = false;
+      if (sid && typeof api.cancelScan === "function") {
+        api.cancelScan(sid);
+      }
+      renderDevArtifactsModalContent();
+      showToast(tr("已停止当前扫描", "Scan stopped"));
+    };
   }
 }
 

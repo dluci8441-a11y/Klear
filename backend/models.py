@@ -105,6 +105,7 @@ class CleanupScanResponse(BaseModel):
     categories: list[dict[str, Any]]
     items: list[CleanupItem]
     read_only_notices: list[dict[str, Any]] = Field(default_factory=list)
+    tcc_restricted_dirs: list[dict[str, str]] = Field(default_factory=list)
     needs_fda: bool = False
 
 
@@ -221,6 +222,7 @@ class SpaceLensResponse(BaseModel):
     scanned_at: str
     space_trend: dict[str, Any] | None = None
     file_type_breakdown: list[SpaceTypeBucket] = Field(default_factory=list)
+    tcc_restricted_dirs: list[dict[str, str]] = Field(default_factory=list)
 
 
 class DuplicateScanRequest(BaseModel):

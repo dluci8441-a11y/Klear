@@ -570,7 +570,7 @@ export function renderCleanupRow(item, idxAttrName, idxVal) {
   const lockTitle = localizeDynamicText(item.block_reason || (item.running_app ? tr(`${item.running_app} 正在运行，已锁定保护`, `${item.running_app} is running and locked`) : tr("受系统保护", "Protected")));
   const leftIndicator = item.is_blocked
     ? `<span class="space-lock-cell" title="${escapeHtml(lockTitle)}" aria-label="${tr("受保护", "Protected")}">${icons.lock}</span>`
-    : `<input type="checkbox" class="cleanup-cb" ${idxAttrName}="${idxVal}" ${checked ? "checked" : ""} aria-label="${tr("选择", "Select")} ${escapeHtml(item.name)}" />`;
+    : `<input type="checkbox" class="cleanup-cb" ${idxAttrName}="${idxVal}" ${checked ? "checked" : ""} aria-label="${tr("选择", "Select")} ${escapeHtml(localizeDynamicText(item.name))}" />`;
   const quitBtnHtml =
     item.running_app && item.is_blocked && item.can_graceful_quit && !item.is_system_resident
       ? `<button type="button" class="btn btn-sm" data-quit-app-cleanup="1" data-quit-bid="${escapeHtml(item.running_bundle_id || "")}" data-quit-name="${escapeHtml(item.running_app)}">${tr("优雅退出", "Quit App")}</button>`
@@ -587,7 +587,7 @@ export function renderCleanupRow(item, idxAttrName, idxVal) {
           ${leftIndicator}
           <div style="min-width:0; flex:1;">
             <div class="cleanup-row-line1">
-              <span class="cleanup-row-name">${escapeHtml(item.name)}</span>
+              <span class="cleanup-row-name">${escapeHtml(localizeDynamicText(item.name))}</span>
               ${singleBadge}
             </div>
             <div class="cleanup-row-line2">
@@ -818,7 +818,46 @@ export function renderCleanupView() {
     `
     : "";
 
+  const tccDirs = Array.isArray(d.tcc_restricted_dirs) ? d.tcc_restricted_dirs : [];
+  const tccNoticeHtml = tccDirs.length
+    ? `
+      <details class="tcc-notice-banner" id="cleanup-tcc-banner">
+        <summary class="tcc-notice-summary">
+          <span class="tcc-notice-main">
+            ${icons.shield}
+            <span>${tr(
+              `未授权完全磁盘访问权限（FDA）：已跳过 <strong>${tccDirs.length}</strong> 个受 macOS TCC 保护的目录（未计入扫描体积，不代表无占用）`,
+              `Full Disk Access (FDA) not granted: skipped <strong>${tccDirs.length}</strong> macOS TCC-protected directories (not counted — does not mean 0 B)`
+            )}</span>
+          </span>
+          <span class="tcc-notice-actions">
+            <button type="button" class="btn btn-sm" id="btn-cleanup-tcc-fda">${tr("前往授权 FDA", "Grant FDA")}</button>
+          </span>
+        </summary>
+        <div class="tcc-notice-body">
+          <div class="muted" style="margin-bottom:8px;">${tr(
+            "macOS 隐私机制会阻止未获 FDA 授权的应用读取以下目录（扫描时无法统计或显示为空，绝非实际没有占用）：",
+            "macOS TCC blocks apps without Full Disk Access from reading these folders (unreadable does not mean empty):"
+          )}</div>
+          <div class="tcc-dir-chips">
+            ${tccDirs
+              .map(
+                (t) => `
+                  <div class="tcc-dir-chip" title="${escapeHtml(t.path || t.display_path || "")}">
+                    <strong>${escapeHtml(localizeDynamicText(t.label || ""))}</strong>
+                    <span class="mono muted">${escapeHtml(t.display_path || formatPathBreadcrumb(t.path || ""))}</span>
+                  </div>
+                `
+              )
+              .join("")}
+          </div>
+        </div>
+      </details>
+    `
+    : "";
+
   container.innerHTML = `
+    ${tccNoticeHtml}
     ${dockerNoticesHtml}
     <div class="sticky-bar">
       <div class="cleanup-filter-bar">
@@ -829,6 +868,20 @@ export function renderCleanupView() {
     <div id="cleanup-list-slot" style="display:flex; flex-direction:column; gap:10px;"></div>
     ${residentDrawerHtml}
   `;
+
+  const cleanupTccFdaBtn = document.getElementById("btn-cleanup-tcc-fda");
+  if (cleanupTccFdaBtn) {
+    cleanupTccFdaBtn.onclick = async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      try {
+        await api.openFdaSettings();
+        showToast(tr("已打开系统设置「完全磁盘访问权限」，请勾选 Klear 并重启 Klear 生效", "Opened Full Disk Access settings — enable Klear and relaunch"));
+      } catch (err) {
+        showToast((err && err.message) || tr("无法打开系统设置", "Could not open System Settings"));
+      }
+    };
+  }
 
   const roDrawer = document.getElementById("cleanup-readonly-drawer");
   if (roDrawer) {
@@ -1091,10 +1144,11 @@ export async function runCleanupScan() {
     container,
     {
       emblemKey: "cleanup",
+      scanId: token.scanId,
       stages: [
         tr("正在检索常规应用与浏览器纯缓存", "Scanning app & browser disk caches"),
-        tr("正在扫描开发工具与 AI 模型缓存", "Scanning developer & AI model caches"),
-        tr("正在同步核查聊天工具空间分布", "Inspecting chat app temp footprints"),
+        tr("正在扫描 AI IDE、创作工具与开发缓存", "Scanning AI IDE, creative & developer caches"),
+        tr("正在同步核查聊天工具空间与 TCC 权限", "Inspecting chat footprints & TCC boundaries"),
       ],
     }
   );

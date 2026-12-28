@@ -5790,7 +5790,7 @@ def test_batch4_opensource_governance_dmg_and_repo_cleanliness():
     version_file = ROOT_DIR / "VERSION"
     assert version_file.is_file()
     expected_version = version_file.read_text(encoding="utf-8").strip().lstrip("v")
-    assert expected_version == "1.7.1"
+    assert expected_version == "1.8.0"
 
     en_clean = re.sub(r"<!--.*?-->", "", en_src, flags=re.S)
     zh_clean = re.sub(r"<!--.*?-->", "", zh_src, flags=re.S)
@@ -6260,7 +6260,7 @@ def test_v102_safety_perf_and_ui_regressions(tmp_path: Path, monkeypatch) -> Non
     app = create_app(home_dir=home, data_dir=data, app_dirs=[apps_dir], session_token=tok)
     client = TestClient(app)
     r_ov = client.get("/api/overview", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
-    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.7.1"
+    assert r_ov.status_code == 200 and r_ov.json()["app_version"] == "1.8.0"
     r_hist = client.get("/api/history", headers={"X-Klear-Token": tok, "Host": "127.0.0.1:18765"})
     assert r_hist.status_code == 200
     for rec in r_hist.json()["items"]:
@@ -7626,6 +7626,171 @@ def test_v171_audit_regressions(tmp_path):
     notes_171 = render_release_notes("v1.7.1", ROOT_DIR / "CHANGELOG.md")
     assert "## Klear v1.7.1 (macOS Apple Silicon & Intel)" in notes_171
     assert "External Volumes" in notes_171 or "external" in notes_171.lower()
+
+
+def test_v180_tcc_ide_caches_and_update_metadata(tmp_path):
+    """Regression coverage for v1.8.0 TCC transparency, AI IDE/creative caches, .xip, and update panel metadata."""
+    import json
+    import platform
+    import urllib.request
+    from backend.safety_guard import SafetyGuard
+    from backend.scanner_cleanup import CleanupScanner
+    from backend.scanner_space import SpaceScanner
+    from backend import system_info
+    from scripts.render_release_notes import render_release_notes
+
+    home = tmp_path / "home"
+    apps_dir = tmp_path / "Applications"
+    home.mkdir(parents=True)
+    apps_dir.mkdir(parents=True)
+
+    # 1. AI IDE & Creative App technical caches allowlist vs hard-locked configs/vaults
+    cursor_gpu = home / "Library" / "Application Support" / "Cursor" / "GPUCache"
+    cursor_user = home / "Library" / "Application Support" / "Cursor" / "User" / "settings.json"
+    code_vsix = home / "Library" / "Application Support" / "Code" / "CachedExtensionVSIXs"
+    code_db = home / "Library" / "Application Support" / "Code" / "globalStorage" / "state.vscdb"
+    windsurf_cc = home / "Library" / "Application Support" / "Windsurf" / "Code Cache"
+    figma_cc = home / "Library" / "Application Support" / "Figma" / "Code Cache"
+    notion_gpu = home / "Library" / "Application Support" / "Notion" / "GPUCache"
+    notion_cookies = home / "Library" / "Application Support" / "Notion" / "Cookies"
+    obsidian_cache = home / "Library" / "Application Support" / "obsidian" / "Cache"
+    obsidian_ls = home / "Library" / "Application Support" / "obsidian" / "Local Storage"
+    adobe_mc = home / "Library" / "Application Support" / "Adobe" / "Common" / "Media Cache"
+    adobe_pk = home / "Library" / "Application Support" / "Adobe" / "Common" / "Peak Files"
+
+    for d in (cursor_gpu, code_vsix, windsurf_cc, figma_cc, notion_gpu, obsidian_cache, obsidian_ls, adobe_mc, adobe_pk):
+        d.mkdir(parents=True)
+        (d / "blob.bin").write_bytes(b"a" * 4096)
+    cursor_user.parent.mkdir(parents=True)
+    cursor_user.write_text('{"editor.fontSize": 14}', encoding="utf-8")
+    code_db.parent.mkdir(parents=True)
+    code_db.write_bytes(b"SQLITE")
+    notion_cookies.parent.mkdir(parents=True, exist_ok=True)
+    notion_cookies.write_bytes(b"COOKIE")
+
+    # Downloads: old .xip allowed (medium risk), .txt rejected
+    dl = home / "Downloads"
+    dl.mkdir(parents=True)
+    old_xip = dl / "Xcode_16.xip"
+    old_xip.write_bytes(b"x" * 4096)
+    old_ts = time.time() - (20 * 86400)
+    os.utime(old_xip, (old_ts, old_ts))
+    dl_txt = dl / "notes.txt"
+    dl_txt.write_text("keep me", encoding="utf-8")
+    os.utime(dl_txt, (old_ts, old_ts))
+
+    # Simulate running Cursor process
+    guard = SafetyGuard(
+        home_dir=home,
+        app_dirs=[apps_dir],
+        running_processes_fn=lambda: [(9001, "Cursor", "/Applications/Cursor.app/Contents/MacOS/Cursor")],
+        open_files_fn=lambda _p: [],
+    )
+    for ok_dir in (cursor_gpu, code_vsix, windsurf_cc, figma_cc, notion_gpu, obsidian_cache):
+        assert guard.is_allowed_ide_creative_cache_path(ok_dir) is True
+        assert guard.validate_for_scan(str(ok_dir), scope="auto_cleanup").allowed is True
+    for bad_target in (cursor_user, code_db, notion_cookies, obsidian_ls, cursor_gpu.parent):
+        assert guard.is_allowed_ide_creative_cache_path(bad_target) is False
+        assert guard.validate_for_scan(str(bad_target), scope="auto_cleanup").allowed is False
+
+    assert guard.validate_for_scan(str(old_xip), scope="auto_cleanup").allowed is True
+    assert guard.validate_for_scan(str(dl_txt), scope="auto_cleanup").allowed is False
+
+    # 2. CleanupScanner live progress + TCC restricted directory probe + SpaceScanner TCC tracking
+    tcc_mail = home / "Library" / "Mail"
+    tcc_mail.mkdir(parents=True)
+    (tcc_mail / "V10").mkdir()
+    os.chmod(tcc_mail, 0o000)
+    try:
+        prog_events = []
+        clean_res = CleanupScanner(guard).scan_all(
+            progress_cb=lambda phase, cur, cnt, bts: prog_events.append((phase, cur, cnt, bts))
+        )
+        assert prog_events and all(len(e) == 4 and isinstance(e[2], int) and isinstance(e[3], int) for e in prog_events)
+        assert clean_res.needs_fda is True
+        assert any(t["display_path"] == "~/Library/Mail" for t in clean_res.tcc_restricted_dirs)
+
+        by_path = {os.path.realpath(it.path): it for it in clean_res.items}
+        c_item = by_path[os.path.realpath(cursor_gpu)]
+        assert c_item.is_blocked is True
+        assert c_item.can_graceful_quit is True
+        assert c_item.running_bundle_id == "com.todesktop.230313mzl4w4u92"
+        assert c_item.default_checked is False
+
+        v_item = by_path[os.path.realpath(code_vsix)]
+        assert v_item.is_blocked is False and v_item.default_checked is True and v_item.category == "dev_ai_cache"
+        o_item = by_path[os.path.realpath(obsidian_cache)]
+        assert o_item.is_blocked is False and o_item.category == "app_residuals"
+        assert by_path[os.path.realpath(adobe_mc)].risk_level == "medium"
+        assert by_path[os.path.realpath(adobe_mc)].default_checked is False
+        assert by_path[os.path.realpath(adobe_pk)].risk_level == "medium"
+        xip_item = by_path[os.path.realpath(old_xip)]
+        assert xip_item.category == "old_installers" and xip_item.risk_level == "medium" and xip_item.default_checked is False
+
+        space_res = SpaceScanner(guard).scan_space_lens(target_dir=str(home / "Library"), min_large_mb=1)
+        assert space_res.skipped_permission_count >= 1
+        assert any(t["display_path"] == "~/Library/Mail" and "Mail" in t["label"] for t in space_res.tcc_restricted_dirs)
+    finally:
+        os.chmod(tcc_mail, 0o700)
+
+    # 3. Upgraded update metadata (arch-matched DMG allowlist, sanitized release notes, brew upgrade)
+    expected_arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "x86_64"
+    good_dmg_url = f"https://github.com/dluci8441-a11y/Klear/releases/download/v1.9.0/Klear-v1.9.0-{expected_arch}.dmg"
+    evil_dmg_url = f"https://evil.example.com/Klear-v1.9.0-{expected_arch}.dmg"
+
+    def _run_update_mock(payload_dict):
+        class _FakeResp:
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def read(self, n=-1):
+                return json.dumps(payload_dict).encode("utf-8")
+
+        class _FakeOpener:
+            def open(self, req, timeout=8):
+                return _FakeResp()
+
+        orig_build = urllib.request.build_opener
+        orig_proxy = system_info._resolve_system_proxy_map
+        try:
+            system_info._resolve_system_proxy_map = lambda: {}
+            urllib.request.build_opener = lambda *h: _FakeOpener()
+            return system_info.check_github_latest_release("1.8.0")
+        finally:
+            urllib.request.build_opener = orig_build
+            system_info._resolve_system_proxy_map = orig_proxy
+
+    upd_ok = _run_update_mock(
+        {
+            "tag_name": "v1.9.0",
+            "html_url": "https://github.com/dluci8441-a11y/Klear/releases/tag/v1.9.0",
+            "published_at": "2026-12-30T10:00:00Z",
+            "body": "## Highlights\n<b>TCC Notice</b>\n- Faster scan",
+            "assets": [{"name": f"Klear-v1.9.0-{expected_arch}.dmg", "browser_download_url": good_dmg_url}],
+        }
+    )
+    assert upd_ok["has_update"] is True
+    assert upd_ok["arch"] == expected_arch
+    assert upd_ok["dmg_url"] == good_dmg_url
+    assert upd_ok["dmg_filename"] == f"Klear-v1.9.0-{expected_arch}.dmg"
+    assert "TCC Notice" in upd_ok["release_notes"] and "<b>" not in upd_ok["release_notes"]
+    assert upd_ok["brew_upgrade_command"] == "brew upgrade --cask klear"
+
+    upd_evil = _run_update_mock(
+        {
+            "tag_name": "v1.9.0",
+            "html_url": "https://evil.example.com/releases",
+            "assets": [{"name": f"Klear-v1.9.0-{expected_arch}.dmg", "browser_download_url": evil_dmg_url}],
+        }
+    )
+    assert upd_evil["dmg_url"] == ""
+    assert upd_evil["release_url"] == "https://github.com/dluci8441-a11y/Klear/releases"
+
+    notes_180 = render_release_notes("v1.8.0", ROOT_DIR / "CHANGELOG.md")
+    assert "## Klear v1.8.0 (macOS Apple Silicon & Intel)" in notes_180
+    assert "TCC" in notes_180 and "Cursor" in notes_180
 
 
 

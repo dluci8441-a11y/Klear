@@ -3,6 +3,7 @@ import { api, icons, state, runtime, appHooks, normSearch, isModalOpen } from ".
 import { tr, getCurrentLang, localizeDynamicText } from "./i18n.js";
 import {
   escapeHtml,
+  copyPlainText,
   openModal,
   closeModal,
   showToast,
@@ -53,6 +54,19 @@ export async function excludeByPath(path, reloadFn) {
   }
 }
 
+export function buildDryRunTrashPlanText(items, totalBytes = 0) {
+  const safeItems = Array.isArray(items) ? items : [];
+  const header = tr(
+    `# Klear 待移入废纸篓路径清单（Dry-Run 审阅）\n# 项数：${safeItems.length} · 预计释放：${formatSize(totalBytes)} · 所有项目仅移入 macOS 废纸篓`,
+    `# Klear Dry-Run Trash Plan\n# Items: ${safeItems.length} · Estimated Size: ${formatSize(totalBytes)} · Moves safely to macOS Trash only`
+  );
+  const lines = safeItems.map((it, idx) => {
+    const sz = typeof it.size_bytes === "number" && Number.isFinite(it.size_bytes) ? `[${formatSize(it.size_bytes)}] ` : "";
+    return `${idx + 1}. ${sz}${it.path || it.name || ""}`;
+  });
+  return `${header}\n\n${lines.join("\n")}\n`;
+}
+
 export function confirmTrashItems(items, onConfirm, modalOpts = {}) {
   const hasSize = items.some(
     (i) => typeof i.size_bytes === "number" && Number.isFinite(i.size_bytes)
@@ -61,17 +75,36 @@ export function confirmTrashItems(items, onConfirm, modalOpts = {}) {
   const modalTitle = hasSize
     ? tr(`确认移入废纸篓（共 ${items.length} 项 · 预计 ${formatSize(totalBytes)}）`, `Move ${items.length} Items to Trash (${formatSize(totalBytes)})`)
     : tr(`确认移入废纸篓（共 ${items.length} 项）`, `Move ${items.length} Items to Trash`);
-  const listHtml = items
-    .slice(0, 20)
-    .map((i) => `<div class="cmd-box">${escapeHtml(i.name)} — ${escapeHtml(formatPathBreadcrumb(i.path))}</div>`)
-    .join("");
-  const extra = items.length > 20 ? `<div class="muted">${tr(`... 另有 ${items.length - 20} 项`, `... and ${items.length - 20} more`)}</div>` : "";
+  const renderDryRunRows = (expanded) => {
+    const limit = expanded ? Math.min(items.length, 200) : 20;
+    const rowsHtml = items
+      .slice(0, limit)
+      .map((i) => `<div class="cmd-box">${escapeHtml(i.name)} — ${escapeHtml(formatPathBreadcrumb(i.path))}</div>`)
+      .join("");
+    const remaining = items.length - limit;
+    const extraHtml =
+      remaining > 0
+        ? `<div class="muted" style="margin-top:4px;">${tr(`... 另有 ${remaining} 项（可导出完整 .txt 清单核对全部路径）`, `... and ${remaining} more (export full .txt list to inspect every path)`)}</div>`
+        : "";
+    return `${rowsHtml}${extraHtml}`;
+  };
+  const expandBtnHtml =
+    items.length > 20
+      ? `<button type="button" class="btn btn-sm" id="btn-dryrun-expand">${tr(`展开查看全部 (${items.length})`, `Show All (${items.length})`)}</button>`
+      : "";
   openModal(
     modalTitle,
     `
       <p>${tr("所有选定项目都将安全移入 <strong>macOS 废纸篓</strong>（100% 可在访达中还原，绝不永久销毁）。移入前将自动复核文件是否被占用。", "Selected items will move safely to <strong>macOS Trash</strong> (100% restorable in Finder, never permanently deleted). File occupancy is verified first.")}</p>
-      ${listHtml}
-      ${extra}
+      <div class="dryrun-toolbar">
+        <span class="muted" style="font-size:12px;">${tr("清理前清单审阅 (Dry-Run)", "Pre-Trash Path Review (Dry-Run)")}</span>
+        <div class="dryrun-actions">
+          ${expandBtnHtml}
+          <button type="button" class="btn btn-sm" id="btn-dryrun-copy">${icons.copy} ${tr("复制路径清单", "Copy Paths")}</button>
+          <button type="button" class="btn btn-sm" id="btn-dryrun-export">${icons.folderOpen} ${tr("导出清单 (.txt)", "Export .txt")}</button>
+        </div>
+      </div>
+      <div class="dryrun-list-wrap" id="dryrun-list-wrap">${renderDryRunRows(false)}</div>
     `,
     `
       <button class="btn" id="modal-cancel-btn">${tr("取消", "Cancel")}</button>
@@ -81,8 +114,53 @@ export function confirmTrashItems(items, onConfirm, modalOpts = {}) {
     modalOpts
   );
   let isBusy = false;
+  let isExpanded = false;
   const cancelBtn = document.getElementById("modal-cancel-btn");
   const confirmBtn = document.getElementById("modal-confirm-trash");
+  const dryCopyBtn = document.getElementById("btn-dryrun-copy");
+  const dryExportBtn = document.getElementById("btn-dryrun-export");
+  const dryExpandBtn = document.getElementById("btn-dryrun-expand");
+
+  if (dryExpandBtn) {
+    dryExpandBtn.onclick = () => {
+      if (isBusy) return;
+      isExpanded = !isExpanded;
+      const wrap = document.getElementById("dryrun-list-wrap");
+      if (wrap) wrap.innerHTML = renderDryRunRows(isExpanded);
+      dryExpandBtn.textContent = isExpanded
+        ? tr("收起预览", "Show Fewer")
+        : tr(`展开查看全部 (${items.length})`, `Show All (${items.length})`);
+    };
+  }
+  if (dryCopyBtn) {
+    dryCopyBtn.onclick = async () => {
+      if (isBusy) return;
+      const ok = await copyPlainText(buildDryRunTrashPlanText(items, totalBytes));
+      showToast(
+        ok
+          ? tr(`已复制全部 ${items.length} 条待清理路径清单`, `Copied all ${items.length} paths to clipboard`)
+          : tr("无法写入剪贴板，请改用「导出清单」", "Clipboard unavailable — use Export .txt instead")
+      );
+    };
+  }
+  if (dryExportBtn) {
+    dryExportBtn.onclick = async () => {
+      if (isBusy) return;
+      const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const content = buildDryRunTrashPlanText(items, totalBytes);
+      if (typeof api.saveExportFile === "function") {
+        const res = await api.saveExportFile(`klear-trash-plan-${stamp}.txt`, content, "text/plain;charset=utf-8");
+        if (res && res.cancelled) return;
+        if (res && res.ok) {
+          showToast(tr(`已导出待清理路径清单（共 ${items.length} 项）`, `Exported path list (${items.length} items)`));
+          return;
+        }
+      }
+      const ok = await copyPlainText(content);
+      showToast(ok ? tr("已复制完整清单到剪贴板", "Copied full path list to clipboard") : tr("导出清单失败", "Failed to export path list"));
+    };
+  }
+
   cancelBtn.onclick = () => {
     if (!isBusy) closeModal();
   };
@@ -91,6 +169,9 @@ export function confirmTrashItems(items, onConfirm, modalOpts = {}) {
     isBusy = true;
     cancelBtn.disabled = true;
     confirmBtn.disabled = true;
+    if (dryCopyBtn) dryCopyBtn.disabled = true;
+    if (dryExportBtn) dryExportBtn.disabled = true;
+    if (dryExpandBtn) dryExpandBtn.disabled = true;
     confirmBtn.innerHTML = `<span class="btn-spinner"></span> ${tr("正在安全移入废纸篓...", "Moving to Trash...")}`;
     const body = document.getElementById("modal-body");
     if (body && !document.getElementById("trash-progress-box")) {
@@ -773,7 +854,7 @@ export function openPreferencesModal() {
     { id: "purple", label: tr("星云紫", "Purple"), color: "#7b4dff" },
   ];
   const p = state.prefs;
-  const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.7.1");
+  const appVersionLabel = escapeHtml((state.overview && state.overview.app_version) || "1.8.0");
 
   const renderPinnedChipsHtml = (dirs) => {
     if (!dirs || !dirs.length) {
@@ -984,13 +1065,46 @@ export function openPreferencesModal() {
             `Check failed: ${(res && res.error) || "Check network or proxy"}`
           );
         } else if (res.has_update) {
+          const archLabel = res.arch === "arm64" ? "Apple Silicon" : "Intel";
+          const pubDate = res.published_at ? String(res.published_at).slice(0, 10) : "";
+          const brewCmd = res.brew_upgrade_command || "brew upgrade --cask klear";
+          const notesHtml = res.release_notes
+            ? `<pre class="pref-update-notes">${escapeHtml(res.release_notes)}</pre>`
+            : "";
+          const dmgBtnLabel = res.dmg_url
+            ? tr(`下载 ${archLabel} (.dmg)`, `Download ${archLabel} (.dmg)`)
+            : tr("前往下载更新", "Download Release");
           updStatusEl.innerHTML = `
-            <span>${tr(`发现新版本 v${escapeHtml(res.latest_version)}（当前 v${escapeHtml(res.current_version)}）`, `New release available: v${escapeHtml(res.latest_version)} (current v${escapeHtml(res.current_version)})`)}</span>
-            <button type="button" class="btn btn-sm btn-primary" id="btn-open-release">${tr("前往下载更新", "Download Release")}</button>
+            <div class="pref-update-card">
+              <div class="pref-update-head">
+                <span class="badge badge-blue">v${escapeHtml(res.latest_version)}</span>
+                <strong>${tr(`发现新版本（当前 v${escapeHtml(res.current_version)}）`, `Update available (current v${escapeHtml(res.current_version)})`)}</strong>
+                ${pubDate ? `<span class="muted tabular">${escapeHtml(pubDate)}</span>` : ""}
+              </div>
+              ${notesHtml}
+              <div class="pref-update-cta">
+                <button type="button" class="btn btn-sm btn-primary" id="btn-open-release">${dmgBtnLabel}</button>
+                <button type="button" class="btn btn-sm" id="btn-copy-brew-upgrade">${icons.copy} ${tr("复制 brew upgrade", "Copy brew upgrade")}</button>
+                <button type="button" class="btn btn-sm" id="btn-open-release-notes">${tr("查看发布说明 ↗", "Release Page ↗")}</button>
+              </div>
+            </div>
           `;
           const relBtn = document.getElementById("btn-open-release");
           if (relBtn) {
             relBtn.onclick = () => {
+              api.openReleasePage(res.dmg_url || res.release_url || "").catch(() => {});
+            };
+          }
+          const brewBtn = document.getElementById("btn-copy-brew-upgrade");
+          if (brewBtn) {
+            brewBtn.onclick = async () => {
+              const ok = await copyPlainText(brewCmd);
+              showToast(ok ? tr(`已复制「${brewCmd}」`, `Copied "${brewCmd}"`) : brewCmd);
+            };
+          }
+          const notesPageBtn = document.getElementById("btn-open-release-notes");
+          if (notesPageBtn) {
+            notesPageBtn.onclick = () => {
               api.openReleasePage(res.release_url || "").catch(() => {});
             };
           }
